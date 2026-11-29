@@ -3,6 +3,59 @@
 Versi kanonik: `APP_VERSION` di `src/ui/app.py`.
 Riwayat lengkap per-commit: `git log --oneline`.
 
+## v3.19.3 — ENGINE v4.1.0 — PARITAS BASIS DEVIASI H (SALDO SISTEM 42.17)
+
+User: *"coba cek kenapa sumpit bjmhas ini kena flag di tanggal 16 namun
+ditanggal 25 yang merupakan kolom H atau key = 25 deviasi nya sudah turun
+dibanding tanggal 16-24. Ini harusnya aman dan gak kena flag karna deviasi
+di tanggal 25 atau kolom H nya ternyata turun meskipiun tgl 16-24
+meningkat coba cek dan deep analisa apakah masukan ku benar atau punya
+kelemahan?"*
+
+**Masukan user BENAR** — kasus SUMPIT (V.30) · BJMHAS · PCS:
+
+- **Akar masalah (FP-4)**: DUA definisi Deviasi tanggal H hidup
+  berdampingan — (a) tabel utama 📦/🧩 + popup baris H = `SO_H − SALDO
+  SISTEM 42.17` (folder `6. 42.17`, mode default "4217") = **31.163**;
+  (b) baris `3.DEVIASI` frame yang dibaca engine v4.0.0 = `SO − SALDO
+  AKHIR running-stock` ≈ **58.394** (saldo running masih minus (20.338)
+  — snapshot 42.17 yang ditarik user = +6.893). Titik H engine masih
+  "di level baru" (54.846–62.890 tgl 16–24) → G1/G3 lolos → ⚑ tgl 16
+  padahal popup menampilkan 31.163 (SUDAH TURUN). Premis v4.0.0 "deret
+  identik popup" patah tepat di baris H setiap kali saldo sistem 42.17 ≠
+  running-stock.
+- **Fix — `anomali_shift.py` v4.1.0**: `detect_shift_anomalies(data, h,
+  saldo_sistem_map=None, saldo_sistem_mode="4217")` — bila map non-kosong
+  & mode "4217" & pasangan punya baris `3.DEVIASI` di H → TITIK H deret
+  diganti `abs(Σ '1.SO' tanggal H − saldo sistem)` — formula PERSIS
+  kolom Deviasi tabel utama & popup baris H (baris `1.SO` kini ikut
+  diekstrak `_pair_frames`; kunci peta dinormalisasi
+  `_norm_ss_name`/`_norm_ss_resto` — mirror konvensi lookup tabel
+  utama/popup). Kasus user: titik H 31.163 < band level baru ±36.549 →
+  run PUTUS G1/G3 → **TIDAK di-flag** (tamat = tak dianalisa — prinsip
+  FP-3: "tampil saat sudah tamat").
+- **Dua arah jujur**: saldo sistem −20.338 (42.17 bilang gap masih
+  besar) → dev_h 58.394 TETAP ter-flag dengan angka = kolom Deviasi
+  tabel utama — override bukan sekadar pemati, ia memindahkan basis ke
+  angka yang DILIHAT USER. Mode "pivot" / map kosong/None → perilaku
+  v4.0.0 utuh (pemanggil lama/test tak berubah).
+- **MEMO single-entry diperluas**: kunci (identitas frame, h, identitas
+  map, mode) — map kosong objek-`{}` BERBEDA (radar vs deviasi_view)
+  dinormalisasi `None` supaya keduanya tetap BERBAGI hasil.
+- **Wiring**: radar `_refresh` meneruskan map+mode + **LISTENER MODE
+  saldo sistem bersama** (toggle 42.17 ↔ Pivot di tab 📦/🧩 kini memicu
+  deteksi ulang radar — dulu baris basi memakai mode lama);
+  `deviasi_view` CEK "Shift Deviasi" meneruskan map+mode (paritas
+  radar ↔ label CEK + memo shared — app meneruskan objek peta sama ke
+  kedua view).
+- **Tests §116** (8 cek): A1 repro kasus user (tanpa peta: tgl 16
+  durasi 10 dev_h 58.394 BM 33.000; dengan peta 6.893: baris LENYAP) ·
+  A2 pasangan tanpa entri peta tak tersentuh · A3 mode "pivot" tanpa
+  override · A4 saldo −20.338 tetap flag (dua arah) · A5 memo
+  identitas + normalisasi map kosong · A6 Σ SO dobel di H dijumlah +
+  resto ber-titik ternormalisasi · B1 radar wiring map (baris lenyap) ·
+  B2 listener mode toggle (pivot → baris kembali, Deviasi H 58.394).
+
 ## v3.19.2 — KOLOM "KETERANGAN PO" POPUP DIHAPUS + DEAD CODE
 
 User: *"pop up di tab pivot kolom keterangan PO hapus aja. POP up di

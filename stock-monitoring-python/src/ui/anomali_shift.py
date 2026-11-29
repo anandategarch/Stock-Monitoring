@@ -1,6 +1,6 @@
 """
-anomali_shift.py — Engine deteksi 🚨 SHIFT DEVIASI (v4.0.0 — REDESIGN
-AKURASI: dua false positive user diperbaiki total).
+anomali_shift.py — Engine deteksi 🚨 SHIFT DEVIASI (v4.1.0 — PARITAS
+BASIS DEVIASI H DGN TABEL UTAMA/POPUP: override saldo sistem 42.17).
 
 MASALAH v3.x (laporan user, 2 kasus nyata + 1 kasus tren):
   FP-1 "SPIKE 1 HARI SALAH DIHITUNG 2 HARI" (STEROFOAM DIMSUM V.20 ·
@@ -18,6 +18,29 @@ MASALAH v3.x (laporan user, 2 kasus nyata + 1 kasus tren):
   FP-3 "TAMPIL SAAT SUDAH TAMAT": radar menampilkan pasangan yang
   deviasinya SUDAH turun kembali ke baseline sebelum tanggal H —
   baris basi (tidak aktif) tetap dianalisa.
+  FP-4 "BASIS DEVIASI H TAK SENADA" (v4.1.0 — kasus user SUMPIT
+  (V.30) · BJMHAS · PCS): ⚑ tgl 16 padahal popup Detail Deviasi
+  menampilkan Deviasi tgl 25 (kolom H) SUDAH TURUN (31.163 vs level
+  54.846-62.890 tgl 16-24). Akar: DUA definisi Deviasi di tanggal H
+  hidup berdampingan — (a) tabel utama 📦/🧩 & popup baris H =
+  SO_H − SALDO SISTEM 42.17 (folder '6. 42.17', mode default "4217"
+  — override v3.11) = 31.163; (b) baris '3.DEVIASI' frame =
+  SO − SALDO AKHIR running-stock ≈ 58.394 (saldo masih minus
+  (20.338) di running-stock — snapshot 42.17 yang ditarik user saat
+  analisa mengatakan +6.893). Engine v4.0.0 membaca (b) → G1/G3
+  melihat deviasi H "masih di level baru" → baris keluar, angka
+  BERTENTANGAN dengan popup yang dilihat user. Premis v4.0.0 "deret
+  identik dgn popup" hanya benar utk tanggal < H — PATAH tepat di
+  baris H setiap kali saldo sistem 42.17 ≠ running-stock.
+  FIX: titik H deret engine kini MENGIKUTI basis tabel utama —
+  detect_shift_anomalies(data, h, saldo_sistem_map, mode): bila map
+  non-kosong & mode "4217" & pasangan punya baris 3.DEVIASI di H →
+  nilai titik H DIGANTI abs(SO_H − saldo sistem) — formula PERSIS
+  kolom Deviasi tab 📦/🧩 & popup baris H (Σ '1.SO' tanggal H −
+  nilai peta; pasangan tanpa baris di H / tanpa entri peta → nilai
+  running-stock tetap). Mode "pivot" = TANPA override (paritas mode
+  tabel utama). Tanpa map (pemanggil lama/test) → perilaku v4.0.0
+  utuh.
 
 DESAIN v4.0.0 — 4 GERBONG VALIDASI (semua harus lolos):
   (G1) STABILITAS BERSAMBUNG — "≥2 hari di level baru" kini berarti
@@ -38,29 +61,37 @@ DESAIN v4.0.0 — 4 GERBONG VALIDASI (semua harus lolos):
        terbesar ≤ H) harus masih berada di level baru. Spike yang
        sudah turun kembali SEBELUM H tidak ditampilkan lagi (pola user
        v3.18.3: "jika deviasi meningkat di 1 hari dan trend besok nya
-       mulai turun maka gak perlu dijadikan analisa").
+       mulai turun maka gak perlu dijadikan analisa"). v4.1.0: bila
+       tanggal terakhir = H & saldo sistem 42.17 aktif, nilai titik H
+       = basis tabel utama (SO_H − saldo sistem) — FP-4.
   (G4) AMANG — level ≥ ×2 baseline (RATIO_CUT) DAN jarak absolut
        level−baseline ≥ MIN_ABS_DELTA (5) agar pasangan malingdang
        (baseline 0,3 → level 1,0 = "×3,3") tidak dibisingkan noise.
 
   Sumber data: baris '3.DEVIASI' dari frame long append1 per pasangan
   (kb × kr × satn) — SAMA persis dengan yang ditampilkan popup Detail
-  Deviasi (double-click radar), jadi angka radar & popup tak mungkin
-  saling bertentangan (akar FP-1 lama: engine membangun deret sendiri
-  dengan pengisian/penyelarasan berbeda → "Deviasi H 6.004" padahal
-  popup menampilkan 4).
+  Deviasi (double-click radar) untuk tanggal < H, DAN identik dengan
+  kolom Deviasi tabel utama di tanggal H lewat override saldo sistem
+  42.17 (v4.1.0 — baris '1.SO' ikut terekam untuk formula Σ SO(H) −
+  sistem), jadi angka radar & popup tak mungkin saling bertentangan
+  (akar FP-1 lama: engine membangun deret sendiri dengan pengisian/
+  penyelarasan berbeda → "Deviasi H 6.004" padahal popup menampilkan
+  4; akar FP-4: titik H basis running-stock padahal popup 42.17).
 
 Konstanta antarmuka (dipertahankan — view anomali_radar_view.py tak
 perlu berubah): RATIO_CUT (legenda ambang) + detect_shift_anomalies(
-data, h) → DataFrame record: resto · barang · satuan · kb · kr ·
+data, h, saldo_sistem_map=None, saldo_sistem_mode="4217") → DataFrame
+record: resto · barang · satuan · kb · kr ·
 satn · tgl_shift · durasi · baseline · n_baseline · level · ratio ·
 z · delta · dev_h · dev_h_tgl · in_qty · in_tgl · in_match · in_nomor
 · in_nomor_po · bm_qty · bm_tgl · kategori (BARU v4.0.0 — utk filter
 kategori lintas-tab Radar ↔ Deviasi GR/PCS) + shift_segment_text(rec,
 fmt_num) (narasi label CEK 'Shift Deviasi' & kolom radar — port utuh
-dari v3.18) + MEMO single-entry {(identitas frame, h) → hasil} (port
-dari v3.18.1 — konsumen Radar + pivot Deviasi GR + PCS memanggil dgn
-(data, H) SAMA per run → deteksi berat cukup SEKALI).
+dari v3.18) + MEMO single-entry {(identitas frame, h, identitas map,
+mode) → hasil} (port dari v3.18.1 — konsumen Radar + pivot Deviasi
+GR + PCS memanggil dgn argumen SAMA per run → deteksi berat cukup
+SEKALI; map kosong/None dinormalisasi None supaya pemanggil radar &
+deviasi_view ber-map-kosong (objek {} berbeda) tetap BERBAGI memo).
 
 Metrik (dipertahankan dari v3.18 — definisi sama, kini jujur):
   tgl_shift   = tanggal MULAI run naik-bersambung (Tanggal Kejadian)
@@ -72,7 +103,10 @@ Metrik (dipertahankan dari v3.18 — definisi sama, kini jujur):
   z           = (level − baseline) ÷ MAD baseline (∞ bila MAD=0)
   delta       = level − baseline
   dev_h       = |dev| tanggal terekam TERAKHIR ≤ H (nilai terkini,
-                BUKAN akumulasi) · dev_h_tgl = tanggalnya
+                BUKAN akumulasi) · dev_h_tgl = tanggalnya — v4.1.0:
+                bila tanggalnya = H & saldo sistem 42.17 aktif, nilainya
+                = basis tabel utama (SO_H − saldo sistem, bukan
+                running-stock '3.DEVIASI')
   IN-match    = total '4.IN' pasangan ±1 hari sekitar tgl_shift
                 (in_qty, in_tgl, in_nomor IT/RI, in_nomor_po);
                 cocok bila |in_qty − delta| ≤ 25% delta (cut-off input
@@ -87,6 +121,7 @@ bulan-lalu tanggal negatif diabaikan) — lihat catatan commit v4.0.0.
 from __future__ import annotations
 
 import math
+import re
 
 import pandas as pd
 
@@ -110,6 +145,12 @@ _RECORD_COLUMNS = [
 _JENIS_DEV = "3.DEVIASI"
 _JENIS_IN = "4.IN"
 _JENIS_BM = "5.BARANG MASUK"
+_JENIS_SO = "1.SO"          # v4.1.0 — Σ SO per tanggal (basis override H)
+
+# v4.1.0 — mode saldo sistem (mirror SharedSaldoSistemMode deviasi_view:
+# "4217" default = peta folder '6. 42.17' menimpa; "pivot" = tanpa
+# override — basis H engine mengikuti mode yang dilihat user di tabel).
+_SS_MODE_4217 = "4217"
 
 
 # ---------------------------------------------------------------------------
@@ -151,16 +192,37 @@ def _norm_satuan(s) -> str:
     return str(s or "").strip().upper()
 
 
+# v4.1.0 — normalisasi kunci peta saldo sistem 42.17 (mirror lokal
+# _norm_name_lalu/_norm_resto_lalu nominal_common — konvensi join yang
+# sama dgn lookup override deviasi_view._compute_pivot & popup baris H,
+# supaya pasangan yang dioverride tabel utama PASTI juga teroveride
+# di titik H deret engine; definisi lokal = modul tetap berdiri
+# sendiri saat diimpor test).
+def _norm_ss_name(s) -> str:
+    return re.sub(r"\s+", " ", str(s or "").strip().upper())
+
+
+def _norm_ss_resto(s) -> str:
+    r = str(s or "").strip().upper()
+    if "." in r:
+        r = r.split(".")[-1].strip()
+    return r
+
+
 # ---------------------------------------------------------------------------
 # ekstraksi deret per pasangan dari frame long
 # ---------------------------------------------------------------------------
 def _pair_frames(df: pd.DataFrame):
-    """{(kb, kr, satn): {"tgl": {tgl: |dev|}, "disp": {...}, "kategori": str,
-    "in": {tgl: [qty, nomor, po]}, "bm": {tgl: qty}}}.
+    """{(kb, kr, satn): {"tgl": {tgl: |dev|}, "so": {tgl: Σ SO},
+    "disp": {...}, "kategori": str, "in": {tgl: [qty, nomor, po]},
+    "bm": {tgl: qty}}}.
 
     Hanya baris Tanggal ≥ 1 (baris bulan-lalu ber-tanggal negatif
-    diabaikan — konvensi frame append1). Pure pandas, thread-safe
-    (dipanggil worker _refresh radar).
+    diabaikan — konvensi frame append1). v4.1.0 — baris '1.SO' ikut
+    diekstrak (rec["so"] Σ per tanggal — basis override titik H
+    abs(SO_H − saldo sistem 42.17), formula identik kolom Deviasi
+    tabel utama/popup baris H). Pure pandas, thread-safe (dipanggil
+    worker _refresh radar).
     """
     out: dict = {}
     if df is None or getattr(df, "empty", True):
@@ -190,7 +252,7 @@ def _pair_frames(df: pd.DataFrame):
     sat_s = satuan.map(_norm_satuan)
 
     m = tnum.notna() & (tnum >= 1) & (jenis.isin(
-        [_JENIS_DEV, _JENIS_IN, _JENIS_BM]))
+        [_JENIS_DEV, _JENIS_IN, _JENIS_BM, _JENIS_SO]))
     if not bool(m.any()):
         return out
 
@@ -201,8 +263,8 @@ def _pair_frames(df: pd.DataFrame):
             barang[m].tolist(), resto[m].tolist()):
         key = (kb, kr, sat)
         rec = out.setdefault(key, {
-            "tgl": {}, "disp": {"barang": br, "resto": rs,
-                                 "satuan": sat},
+            "tgl": {}, "so": {}, "disp": {"barang": br, "resto": rs,
+                                     "satuan": sat},
             "kategori": "", "in": {}, "bm": {},
         })
         t = int(t)
@@ -219,6 +281,10 @@ def _pair_frames(df: pd.DataFrame):
                     slot[2].append(po)
         elif j == _JENIS_BM:
             rec["bm"][t] = rec["bm"].get(t, 0.0) + abs(v)
+        elif j == _JENIS_SO:
+            # v4.1.0 — Σ SO per tanggal (RAW, bukan abs — SO = hasil
+            # hitung fisik non-negatif; mirror pivot popup sum).
+            rec["so"][t] = rec["so"].get(t, 0.0) + v
         if kat and not rec["kategori"]:
             rec["kategori"] = str(kat)
     return out
@@ -291,24 +357,44 @@ def _detect_one(tgl_dev: dict[int, float], h: int) -> dict | None:
 # ---------------------------------------------------------------------------
 # API — dipanggil anomali_radar_view._refresh (worker thread) +
 # deviasi_view._compute_pivot (label CEK 'Shift Deviasi').
-# MEMO single-entry v3.18.1 (port): {(identitas frame is, h) → hasil} —
-# konsumen Radar + Deviasi GR + PCS memanggil dgn (data, H) SAMA per run
-# → deteksi berat (scan per pasangan) cukup SEKALI; frame dipegang kuat
-# oleh memo (dilepas saat entri baru menimpa — satu frame saja).
+# MEMO single-entry v3.18.1 (port): {(identitas frame is, h, identitas
+# map, mode) → hasil} — konsumen Radar + Deviasi GR + PCS memanggil dgn
+# argumen SAMA per run → deteksi berat (scan per pasangan) cukup SEKALI;
+# frame & map dipegang kuat oleh memo (dilepas saat entri baru menimpa —
+# satu pasangan objek saja). Map kosong/None dinormalisasi None dulu
+# supaya radar (map {} objek A) & deviasi_view (map {} objek B) tetap
+# BERBAGI hasil saat tak ada data 42.17.
 # ---------------------------------------------------------------------------
-def detect_shift_anomalies(data: pd.DataFrame, h: int) -> pd.DataFrame:
+def detect_shift_anomalies(
+        data: pd.DataFrame, h: int,
+        saldo_sistem_map: dict | None = None,
+        saldo_sistem_mode: str | None = "4217") -> pd.DataFrame:
     """Deteksi pasangan shift deviasi aktif dari frame long `data` s/d
     tanggal `h`. Return DataFrame kosong (kolom lengkap) bila tak ada /
-    `h` tak valid. Pure — thread-safe."""
+    `h` tak valid. Pure — thread-safe.
+
+    v4.1.0 — `saldo_sistem_map` (peta {(Nama Barang, NAMA RESTO): nilai}
+    folder '6. 42.17' — snapshot ditarik user saat analisa) +
+    `saldo_sistem_mode` ("4217" default / "pivot"): bila map non-kosong
+    & mode "4217", TITIK H deret per pasangan diganti basis tabel utama
+    abs(Σ '1.SO' tanggal H − saldo sistem) — formula PERSIS kolom
+    Deviasi tab 📦/🧩 & popup baris H (FP-4: angka radar tak lagi
+    bertentangan dgn popup saat saldo sistem 42.17 ≠ running-stock).
+    Mode "pivot" / map kosong/None → titik H running-stock (perilaku
+    v4.0.0 utuh — pemanggil lama/test tak berubah)."""
     try:
         _hk = int(h)
     except (TypeError, ValueError):
         return pd.DataFrame([], columns=_RECORD_COLUMNS)
+    _ss = saldo_sistem_map if saldo_sistem_map else None
+    _mode = _SS_MODE_4217 if saldo_sistem_mode is None \
+        else str(saldo_sistem_mode)
     _m = _MEMO.get("e")
-    if _m is not None and _m[0] is data and _m[1] == _hk:
-        return _m[2]
-    out = _detect_impl(data, _hk)
-    _MEMO["e"] = (data, _hk, out)
+    if (_m is not None and _m[0] is data and _m[1] == _hk
+            and _m[2] is _ss and _m[3] == _mode):
+        return _m[4]
+    out = _detect_impl(data, _hk, _ss, _mode)
+    _MEMO["e"] = (data, _hk, _ss, _mode, out)
     return out
 
 
@@ -316,12 +402,38 @@ def detect_shift_anomalies(data: pd.DataFrame, h: int) -> pd.DataFrame:
 _MEMO: dict = {}
 
 
-def _detect_impl(data: pd.DataFrame, h: int) -> pd.DataFrame:
+def _detect_impl(data: pd.DataFrame, h: int,
+                 ss_map: dict | None = None,
+                 ss_mode: str = _SS_MODE_4217) -> pd.DataFrame:
     rows: list[dict] = []
     if data is None or getattr(data, "empty", True):
         return pd.DataFrame(rows, columns=_RECORD_COLUMNS)
 
+    # v4.1.0 — lookup peta saldo sistem 42.17 (kunci normalisasi MIRROR
+    # deviasi_view._compute_pivot/_ss_lookup & deviasi_popup._ss_lookup:
+    # _norm_ss_name + _norm_ss_resto — pasangan yang dioverride tabel
+    # utama PASTI teroverride di deret engine; map dipegang penuh oleh
+    # pemanggil, cukup dict items).
+    ss_lookup: dict | None = None
+    if ss_map and ss_mode == _SS_MODE_4217:
+        ss_lookup = {
+            f"{_norm_ss_name(b)}\x1f{_norm_ss_resto(r)}": v
+            for (b, r), v in ss_map.items()
+        }
+
     for (kb, kr, satn), p in _pair_frames(data).items():
+        # v4.1.0 — OVERRIDE TITIK H (FP-4): pasangan ber-baris deviasi di
+        # tanggal H & ber-entri saldo sistem 42.17 → nilai H = basis
+        # tabel utama abs(SO_H − saldo sistem) — run G1/G3 & dev_h kini
+        # menilai angka YANG DILIHAT USER di kolom Deviasi/popup, bukan
+        # running-stock basi. Tanpa baris di H (deret tamat lebih awal /
+        # pasangan tanpa entri peta) → nilai running-stock tetap.
+        if ss_lookup is not None and h in p["tgl"]:
+            _ss_v = ss_lookup.get(
+                f"{_norm_ss_name(p['disp']['barang'])}\x1f"
+                f"{_norm_ss_resto(p['disp']['resto'])}")
+            if _ss_v is not None and not pd.isna(_ss_v):
+                p["tgl"][h] = abs(p["so"].get(h, 0.0) - float(_ss_v))
         det = _detect_one(p["tgl"], h)
         if det is None:
             continue

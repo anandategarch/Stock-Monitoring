@@ -25617,6 +25617,203 @@ def main():
     _top115.destroy()
     root.update()
 
+    # ==================================================================
+    print()
+    print("== §116. (v4.1.0) ENGINE — PARITAS BASIS DEVIASI H (SALDO "
+          "SISTEM 42.17) — FP-4 SUMPIT · BJMHAS ==")
+
+    # Kasus user (popup Detail Deviasi): deret |dev| tgl 3-15 baseline
+    # 5.716-21.202 · lompatan tgl 16 (54.846) dgn BM 33.000 tanpa IN ·
+    # level 54.846-62.890 tgl 16-24 · tgl 25 (KOLG H) running-stock
+    # '3.DEVIASI' masih ~58.394 (saldo running -20.338) PADAHAL saldo
+    # sistem 42.17 (popup baris H) = 6.893 → Deviasi tabel utama/popup
+    # H = 38.056 - 6.893 = 31.163 (SUDAH TURUN — user: "harusnya aman
+    # gak kena flag").
+    from src.ui.anomali_shift import (
+        detect_shift_anomalies as _det116,
+    )
+
+    def _r116(t, nilai, jenis="3.DEVIASI", barang="SUMPIT (V.30)",
+              resto="BJMHAS", sat="PCS"):
+        return {"Nama Barang": barang, "NAMA RESTO": resto, "Tanggal": t,
+                "JENIS": jenis, "NILAI": float(nilai), "SATUAN": sat}
+
+    _dev116 = {3: 8232, 4: 5716, 5: 10353, 6: 11741, 7: 13381,
+               8: 13771, 9: 15100, 10: 15749, 11: 16740, 12: 17718,
+               13: 18901, 14: 20274, 15: 21202, 16: 54846, 17: 55288,
+               18: 56720, 19: 57429, 20: 58566, 21: 60030, 22: 61215,
+               23: 60197, 24: 62890, 25: 58394}
+    _so116 = {3: 34532, 4: 26030, 5: 24506, 6: 31556, 7: 26089,
+              8: 18457, 9: 41579, 10: 36814, 11: 31940, 12: 27723,
+              13: 31954, 14: 26819, 15: 20561, 16: 49393, 17: 44548,
+              18: 40699, 19: 36340, 20: 34269, 21: 28196, 22: 21098,
+              23: 44794, 24: 42552, 25: 38056}
+    _rows116 = ([_r116(t, -v) for t, v in _dev116.items()]
+                + [_r116(t, v, jenis="1.SO") for t, v in _so116.items()])
+    # pasangan lain tanpa entri peta 42.17 — kontrol (tak tersentuh
+    # override) + BM 33.000 tgl 16 (bukti sebab popup user).
+    _rows116 += ([_r116(t, -100.0, barang="KOPI", resto="MLGPAR")
+                 for t in range(1, 24)]
+                 + [_r116(t, -800.0, barang="KOPI", resto="MLGPAR")
+                    for t in (24, 25, 26)]
+                 + [_r116(16, 33000.0, jenis="5.BARANG MASUK")])
+    _df116 = pd.DataFrame(_rows116)
+    _mapA116 = {("SUMPIT (V.30)", "BJMHAS"): 6893.0}
+
+    _out_nomap116 = _det116(_df116, 25)      # tanpa peta → running-stock
+    _out_map116 = _det116(_df116, 25,
+                           saldo_sistem_map=_mapA116)  # basis 42.17
+    _sn116 = (_out_nomap116[_out_nomap116["kb"] == "SUMPIT (V.30)"])
+    _d116 = (_sn116[["tgl_shift", "durasi", "dev_h"]].to_dict("records")
+             if len(_sn116) else "")
+    check("(v4.1.0) §116-A1: KASUS USER SUMPIT · BJMHAS — tanpa peta "
+          "42.17 titik H = running-stock '3.DEVIASI' 58.394 → v4.0.0 "
+          "flag tgl 16 (10 hari; BM 33.000 rekap — sebab popup) — dgn "
+          "peta saldo sistem 6.893 titik H = 31.163 (basis tabel utama "
+          "= abs(SO_H 38.056 − sistem) → di bawah band level baru → run "
+          "PUTUS G1/G3 → TIDAK di-flag (jawaban user 'harusnya aman')",
+          len(_out_nomap116) == 2
+          and len(_sn116) == 1
+          and int(_sn116.iloc[0]["tgl_shift"]) == 16
+          and int(_sn116.iloc[0]["durasi"]) == 10
+          and float(_sn116.iloc[0]["dev_h"]) == 58394.0
+          and int(_sn116.iloc[0]["dev_h_tgl"]) == 25
+          and float(_sn116.iloc[0]["bm_qty"]) == 33000.0
+          and len(_out_map116[
+              _out_map116["kb"] == "SUMPIT (V.30)"]) == 0,
+          f"nomap={_d116} "
+          f"map={len(_out_map116)} baris "
+          f"({_out_map116[['kb', 'tgl_shift']].to_dict('records')})")
+    check("(v4.1.0) §116-A2: pasangan TANPA entri peta (KOPI · MLGPAR — "
+          "data s/d tgl 26 > H) tak tersentuh override — tetap terdeteksi "
+          "via running-stock (fallback peta = perilaku lama tabel utama)",
+          len(_out_map116[
+              _out_map116["kb"] == "KOPI"]) == 1
+          and int(_out_map116[
+              _out_map116["kb"] == "KOPI"].iloc[0]["tgl_shift"]) == 24,
+          f"got {_out_map116[['kb', 'tgl_shift']].to_dict('records')}")
+
+    _out_pivot116 = _det116(_df116, 25,
+                            saldo_sistem_map=_mapA116,
+                            saldo_sistem_mode="pivot")
+    check("(v4.1.0) §116-A3: MODE 'pivot' = TANPA override 42.17 (paritas "
+          "mode combobox tabel utama) — SUMPIT kembali ter-flag seperti "
+          "jalur running-stock (mode dilihat user = mode dinilai engine)",
+          len(_out_pivot116[
+              _out_pivot116["kb"] == "SUMPIT (V.30)"]) == 1
+          and float(_out_pivot116[
+              _out_pivot116["kb"] == "SUMPIT (V.30)"
+          ].iloc[0]["dev_h"]) == 58394.0,
+          f"got {_out_pivot116[['kb', 'dev_h']].to_dict('records')}")
+
+    _out_gap116 = _det116(
+        _df116, 25,
+        saldo_sistem_map={("SUMPIT (V.30)", "BJMHAS"): -20338.0})
+    check("(v4.1.0) §116-A4: override BUKAN sekadar pemati — saldo sistem "
+          "-20.338 (42.17 bilang gap MASIH besar) → dev_h = "
+          "abs(38.056 − (−20.338)) = 58.394 → baris TETAP keluar dgn "
+          "angka = kolom Deviasi tabel utama (dua arah jujur)",
+          len(_out_gap116[
+              _out_gap116["kb"] == "SUMPIT (V.30)"]) == 1
+          and float(_out_gap116[
+              _out_gap116["kb"] == "SUMPIT (V.30)"
+          ].iloc[0]["dev_h"]) == 58394.0,
+          f"got {_out_gap116[['kb', 'dev_h']].to_dict('records')}")
+
+    # A5 — MEMO single-entry diperluas (identitas frame, h, identitas
+    # map, mode): pemanggil radar & deviasi_view BERBAGI hasil bila
+    # argumen sama — map kosong objek BERBEDA (radar {} vs view {})
+    # dinormalisasi None → tetap hit; map/mode beda → hitung ulang.
+    _df_m116 = pd.DataFrame([_r116(t, -v) for t, v in _dev116.items()]
+                             + [_r116(t, v, jenis="1.SO")
+                                for t, v in _so116.items()])
+    _o1_116 = _det116(_df_m116, 25, saldo_sistem_map={})
+    # literal {} KEDUA = objek {} BERBEDA (radar {} vs view {}) — inti
+    # asersi: identitas objek beda tetap BERBAGI memo.
+    _o2_116 = _det116(_df_m116, 25, saldo_sistem_map={})
+    _o3_116 = _det116(_df_m116, 25, saldo_sistem_map=_mapA116)
+    _o4_116 = _det116(_df_m116, 25, saldo_sistem_map=_mapA116)
+    _o5_116 = _det116(_df_m116, 25, saldo_sistem_map=_mapA116,
+                       saldo_sistem_mode="pivot")
+    _o6_116 = _det116(_df_m116, 25)
+    check("(v4.1.0) §116-A5: memo — objek {} kosong BERBEDA tetap "
+          "BERBAGI hasil (is — normalisasi None) · (data, h, map-objek-"
+          "sama, mode-sama) hit (is) · map/mode berbeda → hitung ulang "
+          "(beda objek hasil) · pemanggil lama tanpa map tak tergeser "
+          "hasil map (memo tak bocor antar-basis)",
+          _o1_116 is _o2_116
+          and _o3_116 is _o4_116
+          and _o3_116 is not _o1_116
+          and _o5_116 is not _o3_116
+          and _o6_116 is not _o3_116
+          and len(_o3_116) == 0 and len(_o5_116) == 1
+          and len(_o6_116) == 1,
+          f"share-={_o1_116 is _o2_116} hit={_o3_116 is _o4_116} "
+          f"n3={len(_o3_116)} n5={len(_o5_116)} n6={len(_o6_116)}")
+
+    # A6 — formula paritas penuh: Σ '1.SO' dobel di H dijumlah (pivot
+    # popup sum) + resto ber-titik ternormalisasi kunci peta (mirror
+    # _norm_resto_lalu — 'B.1001.MLGPAR' → 'MLGPAR').
+    _rows_a116 = ([_r116(t, -v, resto="B.1001.MLGPAR")
+                   for t, v in _dev116.items()]
+                  + [_r116(t, v, resto="B.1001.MLGPAR",
+                           jenis="1.SO")
+                     for t, v in _so116.items() if t < 25]
+                  + [_r116(25, 30000.0, resto="B.1001.MLGPAR",
+                           jenis="1.SO")]
+                  + [_r116(25, 8056.0, resto="B.1001.MLGPAR",
+                           jenis="1.SO")])
+    _out_a116 = _det116(
+        pd.DataFrame(_rows_a116), 25,
+        saldo_sistem_map={("SUMPIT (V.30)", "B.1001.MLGPAR"): 6893.0})
+    check("(v4.1.0) §116-A6: Σ baris '1.SO' dobel tanggal H dijumlah "
+          "(30.000 + 8.056 = 38.056 → titik H 31.163) + kunci peta resto "
+          "ber-titik ('B.1001.MLGPAR' → 'MLGPAR') ter-normalisasi "
+          "persis konvensi tabel utama/popup — baris SUMPIT tak "
+          "di-flag",
+          len(_out_a116) == 0,
+          f"got {_out_a116[['kb', 'tgl_shift']].to_dict('records')}")
+
+    # ---- B. GUI RADAR — wiring map+mode & listener mode bersama -----
+    from src.ui.anomali_radar_view import AnomaliRadarView as _ARV116
+    from src.ui.deviasi_view import SharedSaldoSistemMode as _SSS116
+    _ss116 = _SSS116("4217")
+    _top116 = tk.Toplevel(root)
+    _top116.geometry("1500x820+15+15")
+    _rv116 = _ARV116(
+        _top116, go_to_proses=lambda: None, go_to_deviasi=lambda *a: None,
+        h_state=None, saldo_sistem_state=_ss116)
+    _rv116.pack(fill="both", expand=True)
+    root.update()
+    root.update_idletasks()
+    _rv116.load_data(_df116, saldo_sistem_map=_mapA116)
+    wait_view(root, _rv116)
+    check("(v4.1.0) §116-B1: RADAR wiring map+mode — load_data dgn peta "
+          "42.17 (mode '4217') → deret engine basis tabel utama → baris "
+          "SUMPIT LENYAP dari radar (KOPI tetap — tanpa entri peta)",
+          len(_rv116.tree.get_children("")) == 1
+          and _rv116._rows_by_iid[
+              _rv116.tree.get_children("")[0]]["rec"]["kb"] == "KOPI",
+          f"n={len(_rv116.tree.get_children(''))}")
+    # toggle mode 42.17 → Pivot di tab 📦 (state bersama) → listener
+    # radar deteksi ulang dgn basis baru.
+    _ok116 = _ss116.set("pivot")
+    wait_view(root, _rv116)
+    _kids116 = _rv116.tree.get_children("")
+    check("(v4.1.0) §116-B2: listener MODE saldo sistem bersama — "
+          "toggle 'pivot' (dari tab 📦/🧩) → radar deteksi ulang → "
+          "SUMPIT kembali muncul dgn Deviasi H = 58.394 (basis "
+          "running-stock) — baris radar SELALU konsisten mode tabel",
+          _ok116 and len(_kids116) == 2
+          and any(_rv116.tree.set(k, "Deviasi") == "58.394"
+                  for k in _kids116)
+          and any(int(_rv116._rows_by_iid[k]["rec"]["tgl_shift"]) == 16
+                  for k in _kids116),
+          f"n={len(_kids116)} "
+          f"{[_rv116.tree.set(k, 'Deviasi') for k in _kids116]}")
+    _top116.destroy()
+    root.update()
+
     root.destroy()   # v3.11.6 — ditunda dari akhir §89 (§91 butuh GUI)
 
     print()

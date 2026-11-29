@@ -192,6 +192,13 @@ class AnomaliRadarView(tk.Frame):
         if self._kategori_state is not None:
             self._kategori_state.subscribe(
                 self._on_shared_kategori_changed)
+        # v4.1.0 — listener MODE saldo sistem bersama (pola listener H):
+        # toggle 42.17 ↔ Pivot di tab 📦/🧩 mengubah basis Deviasi H yang
+        # dinilai engine → radar wajib deteksi ulang (tanpa ini baris
+        # radar basi memakai mode lama).
+        if self.saldo_sistem_state is not None:
+            self.saldo_sistem_state.subscribe(
+                self._on_shared_saldo_sistem_changed)
 
     # ------------------------------------------------------------------
     # LAYOUT
@@ -435,15 +442,34 @@ class AnomaliRadarView(tk.Frame):
         else:
             self._dirty = True
 
+    # v4.1.0 — mode saldo sistem berubah (tab 📦/🧩 toggle 42.17/Pivot):
+    # basis Deviasi H engine ikut mode (paritas kolom Sistem tabel
+    # utama) → deteksi ulang (pola _on_shared_h_changed).
+    def _on_shared_saldo_sistem_changed(self, new_mode):
+        self.saldo_sistem_mode = str(new_mode)
+        if self.data is None or self.data.empty:
+            return
+        if self.winfo_ismapped():
+            self._refresh()
+        else:
+            self._dirty = True
+
     def _refresh(self, sync: bool = False):
         if self._busy:
             return
         self._busy = True
         data, h = self.data, self.tanggal_h
         harga_map, konversi_map = self.harga_map, self.konversi_map
+        # v4.1.0 — basis Deviasi H deret engine mengikuti peta saldo
+        # sistem 42.17 + mode tabel utama (paritas kolom Deviasi tab
+        # 📦/🧩 & popup baris H — FP-4 SUMPIT · BJMHAS).
+        ss_map, ss_mode = self.saldo_sistem_map, self.saldo_sistem_mode
 
         def work():
-            anoms = detect_shift_anomalies(data, h)
+            anoms = detect_shift_anomalies(
+                data, h,
+                saldo_sistem_map=ss_map,
+                saldo_sistem_mode=ss_mode)
             # v3.18.2 — peta SO/SALDO/DEVIASI per (kb, kr, satn) utk
             # snapshot follow-up baris radar (nilai per tanggal — pola
             # snap deviasi_view; pure, thread-safe).

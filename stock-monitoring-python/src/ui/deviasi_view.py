@@ -3788,7 +3788,17 @@ class DeviasiView(tk.Frame):
         # potensi_po_map/com_gap_map di atas).
         _sh_map: dict = {}
         try:
-            _anom = detect_shift_anomalies(data, h)
+            # v4.1.0 — basis Deviasi H engine mengikuti peta saldo sistem
+            # 42.17 + mode tabel utama (PARITAS dgn tab 🚨 Radar & kolom
+            # Deviasi tabel ini sendiri — FP-4: tanpa ini radar & label
+            # CEK bisa saling bertentangan saat 42.17 ≠ running-stock;
+            # memo single-entry BERBAGI dgn radar karena app meneruskan
+            # objek peta yang sama ke kedua view).
+            _anom = detect_shift_anomalies(
+                data, h,
+                saldo_sistem_map=getattr(self, "saldo_sistem_map", None),
+                saldo_sistem_mode=getattr(self, "saldo_sistem_mode",
+                                          "4217"))
         except Exception:  # noqa: BLE001 — segmen ≠ tabel gagal
             _LOG.debug("deviasi: peta shift anomali gagal dibangun",
                        exc_info=True)
