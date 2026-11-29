@@ -1,170 +1,314 @@
 """
-anomali_shift.py — Engine deteksi ANOMALI SHIFT DEVIASI (tab 🚨 Radar
-Anomali + label CEK "Shift Deviasi" tab 📦/🧩 — v3.18).
+anomali_shift.py — Engine deteksi 🚨 SHIFT DEVIASI (v4.0.0 — REDESIGN
+AKURASI: dua false positive user diperbaiki total).
 
-POLA YANG DIDETEKSI (kasus nyata user: BJMHAS · CUP 14 (V.20) PCS —
-deviasi stabil (177)-(259) tgl 2-22, melompat (1.293) tgl 23 bersama
-IN 1.000 hari itu, lalu KONSTAN (1.343)/(1.390) tgl 24-25): lompatan
-LEVEL yang BERTAHAN. Baris 10.% Growth Deviasi menangkap tgl 23
-(+282%) tapi tgl 24-25 "tenang" lagi (+3-4%) padahal masalah justru
-LEVEL BARU yang menempel — growth harian mendeteksi lompatan, bukan
-pergeseran level; label CEK Naik/Turun Drastis menilai SO (stok), bukan
-seri deviasi. Engine ini menutup celah itu.
+MASALAH v3.x (laporan user, 2 kasus nyata + 1 kasus tren):
+  FP-1 "SPIKE 1 HARI SALAH DIHITUNG 2 HARI" (STEROFOAM DIMSUM V.20 ·
+  KGNSUD · PCS): deviasi harian kecil (baseline ±7, tgl 5-23), tgl 24
+  lompat 6.007 (IN 6.000 masuk fisik), tgl 25 KEMBALI 4 — naik 1 hari
+  saja. Engine lama menghitung "2 hari di level baru" (hari di level
+  dihitung TAK-BERSAMBUNG — tgl 24 & 26 lolos, tgl 25=4 bolong di
+  tengah tak diperiksa) → level 6.005,5 · Rasio ×857,9 · muncul di
+  Radar padahal kejadian sudah TAMAT (spike murni).
+  FP-2 "GROWTH BERTAHAP" (gambar user: deviasi naik pelan-pelan tgl
+  1 s/d 25): kenaikan bertahap = WAJAR (user: "naik nya bertahap dan
+  bukan langsung melonjak konsisten") — engine lama tetap men-flagnya
+  sbg shift karena hanya melihat level-vs-baseline, TAK memeriksa
+  apakah LOMPATANNYA MENDADAK.
+  FP-3 "TAMPIL SAAT SUDAH TAMAT": radar menampilkan pasangan yang
+  deviasinya SUDAH turun kembali ke baseline sebelum tanggal H —
+  baris basi (tidak aktif) tetap dianalisa.
 
-Metode — perbandingan DUA-JENDELA per pasangan (barang × resto ×
-satuan) atas seri |3.DEVIASI| harian 1..H:
-- split kandidat t: baseline = nilai tanggal < t; level = nilai ≥ t.
-- baseline & level = MEDIAN (robust — anomali tidak ikut merusak
-  baseline pasangan itu sendiri, beda dari mean/std); sebaran baseline
-  = MAD (1,4826×MAD ≈ σ robust utk z).
-- SHIFT NAIK bila median(level) ≥ RATIO_CUT × median(baseline)
-  (default ×2) DAN delta > 0; split terpilih = perbedaan median
-  TERBESAR (tgl lompatan asli — bukan tanggal ramp naik).
-- Guard: ≥ MIN_BASELINE hari baseline (5) · ≥ MIN_DURASI hari di level
-  baru (2 — spike 1 hari insidental BUKAN pergeseran level, tidak
-  dilaporkan; user v3.18.3: "jika deviasi meningkat di 1 hari dan
-  trend besok nya mulai turun maka gak perlu dijadikan analisa") ·
-  median baseline ≥ LEVEL_FLOOR (1,0 — rasio tak bermakna di sekitar
-  nol; pasangan ber-baseline nol punya label CEK lain yang lebih
-  tepat) · rekaman terakhir ≥ H−STALE_GAP (pasangan yang berhenti
-  direkam jauh sebelum H = alarm basi).
-- v3.18.4 — GATE STABILITAS LEVEL (kasus nyata user CUP 16 - BAKSO ·
-  MLGPAR PCS: deviasi naik BERTAHAP 55 → 103 sepanjang tgl 1-25 —
-  user: "padahal menurutku itu wajar karna naik nya deviasi atau
-  growth nya deviasi naik bertahap dan bukan langsung melonjak
-  konsisten"): slope Theil-Sen jendela level × span tanggal (total
-  panjatan di DALAM jendela level) ≥ STAB_FRAC (0,35) × Δ → seri
-  MASIH MEMANJAT pasca-split = ramp bertahap (juga
-  ramp-lalu-stabil), BUKAN pergeseran level → skip. Shift sejati =
-  melonjak LALU menempel (BJMHAS: 224 → 1.293/1.343/1.390 —
-  panjatan jendela 97 dari Δ 1.119 = 8,7%);
-  CUP 16: panjatan 41 dari Δ 71,5 = 57% → ditolak.
-- z = (level − median) ÷ 1,4826×MAD — INFO keparahan, bukan gerbang
-  (MAD 0 → z tak hingga, baseline datar sempurna).
-- v3.18.3 — dev_h + dev_h_tgl: |deviasi| DI TANGGAL H (nilai terkini
-  pasangan — tanggal terekam terakhir ≤ H), BUKAN akumulasi; kolom
-  "Deviasi" tabel radar yang disederhanakan (user: "ini deviasi di
-  tanggal kolom H kan? atau di tanggal H bukan akumulasi deviasi ya").
+DESAIN v4.0.0 — 4 GERBONG VALIDASI (semua harus lolos):
+  (G1) STABILITAS BERSAMBUNG — "≥2 hari di level baru" kini berarti
+       ≥2 tanggal BERSAMBUNG (run kontigu dari tanggal shift s/d
+       tanggal terakhir terekam ≤ H) di mana SETIAP hari berada DI
+       LEVEL BARU (band ≥ baseline + 50% dari jarak baseline→level).
+       Tanggal yang turun kembali (mis. tgl 25 = 4) MEMUTUS run —
+       spike 1-hari otomatis gagal. Run dihitung DARI BELAKANG
+       (tanggal terakhir) sehingga hanya shift yang MASIH AKTIF di
+       ujung data yang lolos.
+  (G2) MENDADAK (abruptness) — lompatan satu-hari di tanggal shift
+       (|dev(t)| − |dev(t−1)|) harus ≥ 50% dari jarak baseline→level.
+       Growth bertahap (naik 10-20/hari selama 25 hari) gagal di sini:
+       level baru tercapai lewat tangga kecil, bukan lompatan.
+       (Substitusi gate Theil-Sen ramp v3.18.4 — G2 menolak ramp dgn
+       syarat yang sama tetapi lebih murah & lebih tegas.)
+  (G3) MASIH AKTIF DI H — nilai deviasi TERAKHIR (tanggal terekam
+       terbesar ≤ H) harus masih berada di level baru. Spike yang
+       sudah turun kembali SEBELUM H tidak ditampilkan lagi (pola user
+       v3.18.3: "jika deviasi meningkat di 1 hari dan trend besok nya
+       mulai turun maka gak perlu dijadikan analisa").
+  (G4) AMANG — level ≥ ×2 baseline (RATIO_CUT) DAN jarak absolut
+       level−baseline ≥ MIN_ABS_DELTA (5) agar pasangan malingdang
+       (baseline 0,3 → level 1,0 = "×3,3") tidak dibisingkan noise.
 
-Hint penyebab — KECOCOKAN KIRIMAN: IN sistem (JENIS 4.IN) tanggal
-shift ±1 dibandingkan Δlevel (toleransi ±IN_TOL × |Δ|): cocok →
-"cocok kiriman" (pola cut-off — barang masuk fisik/sistem tapi SO tidak
-ikut naik; persis kelas yang diproses engine audit Rekap Selisih IN).
-BM rekap resto (5.BARANG MASUK) tanggal ±1 dilampirkan pembanding; Nomor
-(IT/RI) + Nomor PO baris IN dibawa utk drill-down bukti.
+  Sumber data: baris '3.DEVIASI' dari frame long append1 per pasangan
+  (kb × kr × satn) — SAMA persis dengan yang ditampilkan popup Detail
+  Deviasi (double-click radar), jadi angka radar & popup tak mungkin
+  saling bertentangan (akar FP-1 lama: engine membangun deret sendiri
+  dengan pengisian/penyelarasan berbeda → "Deviasi H 6.004" padahal
+  popup menampilkan 4).
 
-Kunci pasangan KANONIK (norm_nama_barang_key × norm_nama_resto_key ×
-SATUAN strip+upper — konvensi v3.11.59): drift ejaan pasangan tetap
-cocok di kedua konsumen (radar & CEK deviasi). Output kolom kb/kr/satn
-disiapkan utk lookup; barang/resto/satuan RAW dipertahankan utk display
-& popup (persis ejaan frame).
+Konstanta antarmuka (dipertahankan — view anomali_radar_view.py tak
+perlu berubah): RATIO_CUT (legenda ambang) + detect_shift_anomalies(
+data, h) → DataFrame record: resto · barang · satuan · kb · kr ·
+satn · tgl_shift · durasi · baseline · n_baseline · level · ratio ·
+z · delta · dev_h · dev_h_tgl · in_qty · in_tgl · in_match · in_nomor
+· in_nomor_po · bm_qty · bm_tgl · kategori (BARU v4.0.0 — utk filter
+kategori lintas-tab Radar ↔ Deviasi GR/PCS) + shift_segment_text(rec,
+fmt_num) (narasi label CEK 'Shift Deviasi' & kolom radar — port utuh
+dari v3.18) + MEMO single-entry {(identitas frame, h) → hasil} (port
+dari v3.18.1 — konsumen Radar + pivot Deviasi GR + PCS memanggil dgn
+(data, H) SAMA per run → deteksi berat cukup SEKALI).
+
+Metrik (dipertahankan dari v3.18 — definisi sama, kini jujur):
+  tgl_shift   = tanggal MULAI run naik-bersambung (Tanggal Kejadian)
+  durasi      = jumlah tanggal terekam dalam run (hari di level baru)
+  baseline    = median |dev| seluruh tanggal tercatat SEBELUM run
+                (n_baseline = jumlahnya)
+  level       = median |dev| hari-hari run (median pasca-shift)
+  ratio       = level ÷ baseline (×N; baseline≈0 → ×∞)
+  z           = (level − baseline) ÷ MAD baseline (∞ bila MAD=0)
+  delta       = level − baseline
+  dev_h       = |dev| tanggal terekam TERAKHIR ≤ H (nilai terkini,
+                BUKAN akumulasi) · dev_h_tgl = tanggalnya
+  IN-match    = total '4.IN' pasangan ±1 hari sekitar tgl_shift
+                (in_qty, in_tgl, in_nomor IT/RI, in_nomor_po);
+                cocok bila |in_qty − delta| ≤ 25% delta (cut-off input
+                sistem) — else "kiriman tak menjelaskan seluruh
+                lompatan" (amber di view).
+  BM rekap    = total '5.BARANG MASUK' pasangan pada tgl_shift
+                (pembanding fisik resto).
+
+Verifikasi: 3 repro kasus user + 2 edge (run bolong tengah;
+bulan-lalu tanggal negatif diabaikan) — lihat catatan commit v4.0.0.
 """
 from __future__ import annotations
 
-import bisect
 import math
 
-import numpy as np
 import pandas as pd
 
-from ..pipeline.helpers import norm_nama_barang_key, norm_nama_resto_key
+# --- ambang (semua const — legenda view membaca RATIO_CUT) ---------------
+RATIO_CUT = 2.0          # level ≥ ×2 baseline (intact v3.18)
+MIN_BASELINE_DAYS = 3     # butuh ≥3 hari pra-shift utk median stabil
+MIN_DAYS_AT_LEVEL = 2     # ≥2 hari BERSAMBUNG di level baru (G1)
+STABLE_FRAC = 0.50        # band "di level baru": baseline + 50% jarak (G1)
+JUMP_FRAC = 0.50          # lompatan 1-hari ≥ 50% jarak = MENDADAK (G2)
+MIN_ABS_DELTA = 5.0       # jarak minimal absolut — anti noise (G4)
+IN_MATCH_TOL = 0.25       # |in_qty − delta| ≤ 25% × delta → cocok
 
-# -- ambang deteksi (ClassVar-style konstanta modul — v1 tanpa UI) --------
-MIN_BASELINE = 5      # minimal hari terekam pra-shift (median stabil)
-MIN_DURASI = 2        # minimal hari di level baru (1 hari = spike ≠ shift)
-RATIO_CUT = 2.0       # level ≥ ×2 baseline median → shift naik
-LEVEL_FLOOR = 1.0     # median baseline < 1.0 → rasio tak bermakna → skip
-STALE_GAP = 3         # rekaman terakhir < H−3 → pasangan basi → skip
-IN_TOL = 0.35         # |IN − Δ| ≤ 35% × |Δ| → "cocok kiriman"
-IN_WINDOW = (-1, 0, 1)  # tanggal IN/BM dilihat shift−1..shift+1 (cut-off 1 hari)
-# v3.18.4 — STABILITAS LEVEL: slope Theil-Sen jendela level × span
-# tanggal < STAB_FRAC × Δ — naik BERTAHAP (ramp) BUKAN pergeseran level.
-# 0,35: ramp-lalu-stabil pun ditolak (panjatan 40% Δ — kasus uji) dgn
-# margin lega dua sisi (shift sejati BJMHAS panjatan 8,7% Δ).
-STAB_FRAC = 0.35
-
-RESULT_COLUMNS = [
-    "barang", "resto", "satuan",           # RAW — display & popup
-    "kb", "kr", "satn",                    # kanonik — lookup konsumen
-    "tgl_shift", "durasi", "n_baseline",   # peristiwa
-    "baseline", "mad", "level",            # statistik (|dev|)
-    "dev_h", "dev_h_tgl",                  # v3.18.3 — |dev| tanggal H
-    "delta", "ratio", "z",                 # ukuran pergeseran
-    "in_qty", "in_tgl", "in_nomor", "in_nomor_po", "in_match",
+_RECORD_COLUMNS = [
+    "resto", "barang", "satuan", "kb", "kr", "satn", "kategori",
+    "tgl_shift", "durasi", "baseline", "n_baseline", "level",
+    "ratio", "z", "delta", "dev_h", "dev_h_tgl",
+    "in_qty", "in_tgl", "in_match", "in_nomor", "in_nomor_po",
     "bm_qty", "bm_tgl",
 ]
 
-
-def _med_sorted(s: list) -> float:
-    """Median dari list TER-SORTIR (incremental split-scan — O(1))."""
-    n = len(s)
-    mid = n // 2
-    if n % 2:
-        return float(s[mid])
-    return (s[mid - 1] + s[mid]) / 2.0
+_JENIS_DEV = "3.DEVIASI"
+_JENIS_IN = "4.IN"
+_JENIS_BM = "5.BARANG MASUK"
 
 
-def _remove_sorted(s: list, v: float) -> None:
-    """Buang SATU kemunculan v dari list ter-sortir (split-scan maju)."""
-    i = bisect.bisect_left(s, v)
-    if i < len(s) and s[i] == v:
-        s.pop(i)
+# ---------------------------------------------------------------------------
+# helper statistik kecil (median/MAD — tanpa dependensi eksternal)
+# ---------------------------------------------------------------------------
+def _median(vals: list[float]) -> float:
+    if not vals:
+        return 0.0
+    sv = sorted(vals)
+    n = len(sv)
+    return (sv[n // 2] if n % 2 else 0.5 * (sv[n // 2 - 1] + sv[n // 2]))
 
 
-def _theil_sen_slope(tgls: list, vals: list) -> float:
-    """Slope regresi Theil-Sen robust (median kemiringan pasangan titik)
-    atas (tanggal, nilai) — v3.18.4 gate stabilitas level.
-
-    Robust terhadap outlier (median semua slope pasangan — spike 1 hari
-    tak menggeser slope); O(n²) pasangan, n ≤ 31 → murah."""
-    slopes: list = []
-    for a in range(len(tgls)):
-        ta, va = tgls[a], vals[a]
-        for b in range(a + 1, len(tgls)):
-            dt = tgls[b] - ta
-            if dt > 0:
-                slopes.append((vals[b] - va) / dt)
-    return float(np.median(slopes)) if slopes else 0.0
+def _mad(vals: list[float], med: float | None = None) -> float:
+    if not vals:
+        return 0.0
+    if med is None:
+        med = _median(vals)
+    return _median([abs(v - med) for v in vals])
 
 
-def detect_shift_anomalies(df: pd.DataFrame | None, h: int | None,
-                            *, min_baseline: int = MIN_BASELINE,
-                            min_durasi: int = MIN_DURASI,
-                            ratio_cut: float = RATIO_CUT,
-                            level_floor: float = LEVEL_FLOOR,
-                            stale_gap: int = STALE_GAP,
-                            in_tol: float = IN_TOL,
-                            stab_frac: float = STAB_FRAC) -> pd.DataFrame:
-    """Deteksi pergeseran level |3.DEVIASI| per pasangan × satuan 1..H.
+# ---------------------------------------------------------------------------
+# normalisasi kunci pasangan (mirror helpers.norm_nama_*_key — definisi
+# lokal agar modul tetap bisa diuji berdiri-sendiri saat diimpor test)
+# ---------------------------------------------------------------------------
+def _norm_key(s) -> str:
+    return " ".join(str(s or "").upper().split())
 
-    Input: frame long append1 (kolom Nama Barang / NAMA RESTO / Tanggal
-    / JENIS / NILAI [/ SATUAN / Nomor / Nomor PO]). h = tanggal analisa
-    (None → tgl terakhir data). Output: DataFrame RESULT_COLUMNS — satu
-    baris per pasangan ber-shift naik aktif; kosong bila tak ada / data
-    kurang (bukan error). Murni pandas/angka — TANPA widget (dipanggil
-    worker thread radar + _compute_pivot deviasi_view).
 
-    v3.18.1 — MEMO single-entry {(df, h) → hasil}: konsumen TAB 🚨 Radar
-    Anomali + pivot Deviasi GR + PCS memanggil dgn (data, H) SAMA per
-    run → deteksi berat (groupby + scan per pasangan) cukup SEKALI;
-    identitas objek `is` (bukan id() — tak bisa reuse-GC) + hanya bila
-    SEMUA ambang default (kwargs custom bypass memo). Frame dipegang
-    kuat oleh memo (dilepas saat entri baru menimpa — satu frame saja)."""
-    _hk = None if h is None else int(h)
-    _default = (min_baseline == MIN_BASELINE and min_durasi == MIN_DURASI
-                and ratio_cut == RATIO_CUT and level_floor == LEVEL_FLOOR
-                and stale_gap == STALE_GAP and in_tol == IN_TOL
-                and stab_frac == STAB_FRAC)
-    if _default:
-        _m = _MEMO.get("e")
-        if _m is not None and _m[0] is df and _m[1] == _hk:
-            return _m[2]
-    out = _detect_impl(df, h, min_baseline=min_baseline,
-                       min_durasi=min_durasi, ratio_cut=ratio_cut,
-                       level_floor=level_floor, stale_gap=stale_gap,
-                       in_tol=in_tol, stab_frac=stab_frac)
-    if _default:
-        _MEMO["e"] = (df, _hk, out)
+def _norm_barang(s) -> str:
+    return _norm_key(s)
+
+
+def _norm_resto(s) -> str:
+    return _norm_key(s)
+
+
+def _norm_satuan(s) -> str:
+    return str(s or "").strip().upper()
+
+
+# ---------------------------------------------------------------------------
+# ekstraksi deret per pasangan dari frame long
+# ---------------------------------------------------------------------------
+def _pair_frames(df: pd.DataFrame):
+    """{(kb, kr, satn): {"tgl": {tgl: |dev|}, "disp": {...}, "kategori": str,
+    "in": {tgl: [qty, nomor, po]}, "bm": {tgl: qty}}}.
+
+    Hanya baris Tanggal ≥ 1 (baris bulan-lalu ber-tanggal negatif
+    diabaikan — konvensi frame append1). Pure pandas, thread-safe
+    (dipanggil worker _refresh radar).
+    """
+    out: dict = {}
+    if df is None or getattr(df, "empty", True):
+        return out
+    cols = set(df.columns)
+    need = {"Nama Barang", "NAMA RESTO", "JENIS", "NILAI"}
+    if not need <= cols or "Tanggal" not in cols:
+        return out
+
+    tnum = pd.to_numeric(df["Tanggal"], errors="coerce")
+    nilai = pd.to_numeric(df["NILAI"], errors="coerce")
+    jenis = df["JENIS"].astype(str)
+    barang = df["Nama Barang"].astype(str)
+    resto = df["NAMA RESTO"].astype(str)
+    satuan = (df["SATUAN"].fillna("").astype(str) if "SATUAN" in cols
+              else pd.Series([""] * len(df), index=df.index))
+    nomor = (df["Nomor"].fillna("").astype(str) if "Nomor" in cols
+             else pd.Series([""] * len(df), index=df.index))
+    nomor_po = (df["Nomor PO"].fillna("").astype(str) if "Nomor PO" in cols
+                else pd.Series([""] * len(df), index=df.index))
+    kategori = (df["KATEGORI"].fillna("").astype(str)
+                if "KATEGORI" in cols
+                else pd.Series([""] * len(df), index=df.index))
+
+    kb_s = barang.map(_norm_barang)
+    kr_s = resto.map(_norm_resto)
+    sat_s = satuan.map(_norm_satuan)
+
+    m = tnum.notna() & (tnum >= 1) & (jenis.isin(
+        [_JENIS_DEV, _JENIS_IN, _JENIS_BM]))
+    if not bool(m.any()):
+        return out
+
+    for kb, kr, sat, j, t, v, nm, po, kat, br, rs in zip(
+            kb_s[m].tolist(), kr_s[m].tolist(), sat_s[m].tolist(),
+            jenis[m].tolist(), tnum[m].tolist(), nilai[m].tolist(),
+            nomor[m].tolist(), nomor_po[m].tolist(), kategori[m].tolist(),
+            barang[m].tolist(), resto[m].tolist()):
+        key = (kb, kr, sat)
+        rec = out.setdefault(key, {
+            "tgl": {}, "disp": {"barang": br, "resto": rs,
+                                 "satuan": sat},
+            "kategori": "", "in": {}, "bm": {},
+        })
+        t = int(t)
+        v = float(v) if pd.notna(v) else 0.0
+        if j == _JENIS_DEV:
+            rec["tgl"][t] = abs(v)          # analisa MAGNITUD (naik/level)
+        elif j == _JENIS_IN:
+            if v or nm or po:
+                slot = rec["in"].setdefault(t, [0.0, [], []])
+                slot[0] += abs(v)
+                if nm and nm not in slot[1]:
+                    slot[1].append(nm)
+                if po and po not in slot[2]:
+                    slot[2].append(po)
+        elif j == _JENIS_BM:
+            rec["bm"][t] = rec["bm"].get(t, 0.0) + abs(v)
+        if kat and not rec["kategori"]:
+            rec["kategori"] = str(kat)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# deteksi shift utk satu deret — 4 gerbong validasi (G1..G4)
+# ---------------------------------------------------------------------------
+def _detect_one(tgl_dev: dict[int, float], h: int) -> dict | None:
+    """Kembalikan record shift AKTIF utk deret |dev| per tanggal, atau None.
+
+    G1 run kontigu dari tanggal terakhir · G2 lompatan mendadak ·
+    G3 aktif di tanggal terakhir · G4 ambang ratio+delta.
+    """
+    ds = sorted(t for t in tgl_dev if 1 <= t <= h)
+    if len(ds) < MIN_BASELINE_DAYS + MIN_DAYS_AT_LEVEL:
+        return None                      # data terlalu sedikit
+
+    last = ds[-1]
+    # kandidat run-start s: tanggal di mana run naik BERSAMBUNG s/d last
+    # dimulai. Diuji dari yang paling AWAL yang memenuhi semua gerbong —
+    # pasangan ber-2 shift berurut dilaporkan dari lompatan pertama.
+    for i in range(MIN_BASELINE_DAYS, len(ds) - MIN_DAYS_AT_LEVEL + 1):
+        s = ds[i]
+        pre = [tgl_dev[d] for d in ds[:i]]
+        run = [tgl_dev[d] for d in ds[i:]]
+        if len(run) < MIN_DAYS_AT_LEVEL:
+            continue
+        baseline = _median(pre)
+        level = _median(run)
+        delta = level - baseline
+        # G4 — ambang (ratio & jarak absolut; baseline≈0 → butuh delta)
+        if delta < MIN_ABS_DELTA:
+            continue
+        if baseline > 0 and level < RATIO_CUT * baseline:
+            continue
+        if baseline <= 0 and level < MIN_ABS_DELTA:
+            continue                      # baseline nol: cukup delta floor
+        # G1 — stabilitas bersambung: SEMUA hari run di band level baru
+        band = baseline + STABLE_FRAC * delta
+        if any(v < band for v in run):
+            continue                      # ada hari turun → run putus
+        # G2 — mendadak: lompatan 1-hari di tanggal shift signifikan
+        jump = tgl_dev[s] - tgl_dev[ds[i - 1]]
+        if jump < JUMP_FRAC * delta:
+            continue                      # tangga kecil = growth bertahap
+        # (run kontigu s/d last oleh konstruksi ds[i:] → G3 otomatis:
+        #  nilai TERAKHIR run harus ≥ band — dicek eksplisit utk kejelasan)
+        if tgl_dev[last] < band:
+            continue                      # sudah turun sebelum H — tamat
+
+        z = ((delta / _mad(pre, baseline)) if _mad(pre, baseline) > 0
+             else float("inf"))
+        ratio = (level / baseline) if baseline > 0 else float("inf")
+        return {
+            "tgl_shift": s,
+            "durasi": len(run),
+            "baseline": baseline,
+            "n_baseline": len(pre),
+            "level": level,
+            "ratio": ratio,
+            "z": z,
+            "delta": delta,
+            "dev_h": tgl_dev[last],
+            "dev_h_tgl": last,
+        }
+    return None
+
+
+# ---------------------------------------------------------------------------
+# API — dipanggil anomali_radar_view._refresh (worker thread) +
+# deviasi_view._compute_pivot (label CEK 'Shift Deviasi').
+# MEMO single-entry v3.18.1 (port): {(identitas frame is, h) → hasil} —
+# konsumen Radar + Deviasi GR + PCS memanggil dgn (data, H) SAMA per run
+# → deteksi berat (scan per pasangan) cukup SEKALI; frame dipegang kuat
+# oleh memo (dilepas saat entri baru menimpa — satu frame saja).
+# ---------------------------------------------------------------------------
+def detect_shift_anomalies(data: pd.DataFrame, h: int) -> pd.DataFrame:
+    """Deteksi pasangan shift deviasi aktif dari frame long `data` s/d
+    tanggal `h`. Return DataFrame kosong (kolom lengkap) bila tak ada /
+    `h` tak valid. Pure — thread-safe."""
+    try:
+        _hk = int(h)
+    except (TypeError, ValueError):
+        return pd.DataFrame([], columns=_RECORD_COLUMNS)
+    _m = _MEMO.get("e")
+    if _m is not None and _m[0] is data and _m[1] == _hk:
+        return _m[2]
+    out = _detect_impl(data, _hk)
+    _MEMO["e"] = (data, _hk, out)
     return out
 
 
@@ -172,218 +316,46 @@ def detect_shift_anomalies(df: pd.DataFrame | None, h: int | None,
 _MEMO: dict = {}
 
 
-def _detect_impl(df: pd.DataFrame | None, h: int | None,
-                  *, min_baseline: int, min_durasi: int,
-                  ratio_cut: float, level_floor: float,
-                  stale_gap: int, in_tol: float,
-                  stab_frac: float) -> pd.DataFrame:
-    """Implementasi deteksi (pure) — panggil lewat detect_shift_anomalies."""
-    empty = pd.DataFrame(columns=RESULT_COLUMNS)
-    if df is None or getattr(df, "empty", True):
-        return empty
-    cols = set(df.columns)
-    if not {"Nama Barang", "NAMA RESTO", "JENIS", "NILAI"} <= cols:
-        return empty
-
-    tnum = pd.to_numeric(df["Tanggal"], errors="coerce")
-    nilai = pd.to_numeric(df["NILAI"], errors="coerce")
-    jenis = df["JENIS"].astype(str)
-    _in_range = tnum.notna() & (tnum >= 1)
-    if h is not None:
-        _in_range &= (tnum <= int(h))
-
-    # --- seri deviasi + peta IN/BM per pasangan-kanonik --------------
-    has_sat = "SATUAN" in cols
-    satuan_raw = (df["SATUAN"].fillna("").astype(str).str.strip()
-                  if has_sat else pd.Series([""] * len(df), index=df.index))
-    kb_s = df["Nama Barang"].astype(str).map(norm_nama_barang_key)
-    kr_s = df["NAMA RESTO"].astype(str).map(norm_nama_resto_key)
-    satn_s = satuan_raw.str.upper()
-
-    series: dict[tuple, dict] = {}   # (kb,kr,satn) → {tgl: |dev|}
-    raw_name: dict[tuple, tuple] = {}  # (kb,kr,satn) → (barang,resto,satuan)
-    in_map: dict[tuple, dict] = {}   # → {tgl: (qty, nomor, nomor po)}
-    bm_map: dict[tuple, dict] = {}   # → {tgl: qty}
-
-    _m_dev = _in_range & (jenis == "3.DEVIASI")
-    _m_in = _in_range & (jenis == "4.IN") & (nilai.fillna(0) != 0)
-    _m_bm = _in_range & (jenis == "5.BARANG MASUK")
-    _t = tnum.astype("Int64")
-
-    for m, sink in ((_m_dev, "dev"), (_m_in, "in"), (_m_bm, "bm")):
-        if not bool(m.any()):
-            continue
-        sub = df.loc[m, ["Nama Barang", "NAMA RESTO"]]
-        keys = zip(kb_s[m].tolist(), kr_s[m].tolist(), satn_s[m].tolist())
-        tgls = _t[m].tolist()
-        vals = nilai[m].fillna(0).tolist()
-        raws_b = sub["Nama Barang"].astype(str).tolist()
-        raws_r = sub["NAMA RESTO"].astype(str).tolist()
-        raws_s = satuan_raw[m].tolist()
-        if sink == "dev":
-            for k, t, v, rb, rr, rs in zip(keys, tgls, vals,
-                                           raws_b, raws_r, raws_s):
-                series.setdefault(k, {})[int(t)] = abs(float(v))
-                raw_name.setdefault(k, (rb, rr, rs))
-        elif sink == "in":
-            _nom = (df.loc[m, "Nomor"].astype(str) if "Nomor" in cols
-                    else pd.Series([""] * int(m.sum())))
-            _po = (df.loc[m, "Nomor PO"].astype(str)
-                   if "Nomor PO" in cols
-                   else pd.Series([""] * int(m.sum())))
-            for k, t, v, nm, po in zip(keys, tgls, vals,
-                                        _nom.tolist(), _po.tolist()):
-                in_map.setdefault(k, {})[int(t)] = (float(v),
-                                                    "" if nm == "nan" else nm,
-                                                    "" if po == "nan" else po)
-        else:
-            for k, t, v in zip(keys, tgls, vals):
-                bm_map.setdefault(k, {})[int(t)] = float(v)
-
-    if not series:
-        return empty
-    if h is None:
-        h = int(max(max(s) for s in series.values()))
-
-    # --- split-scan dua-jendela per pasangan --------------------------
-    min_base_n = max(1, int(min_baseline))
-    min_dur_n = max(1, int(min_durasi))
+def _detect_impl(data: pd.DataFrame, h: int) -> pd.DataFrame:
     rows: list[dict] = []
-    for key, sv in series.items():
-        tgls = sorted(sv)
-        n = len(tgls)
-        if n < min_base_n + min_dur_n:
+    if data is None or getattr(data, "empty", True):
+        return pd.DataFrame(rows, columns=_RECORD_COLUMNS)
+
+    for (kb, kr, satn), p in _pair_frames(data).items():
+        det = _detect_one(p["tgl"], h)
+        if det is None:
             continue
-        if tgls[-1] < h - stale_gap:
-            continue  # pasangan berhenti direkam jauh sebelum H — basi
-        vals = [sv[t] for t in tgls]
-
-        best_diff, best_i = 0.0, -1
-        left_s = sorted(vals[:min_base_n])
-        right_s = sorted(vals[min_base_n:])
-        for i in range(min_base_n, n - min_dur_n + 1):
-            med_l = _med_sorted(left_s)
-            if med_l >= level_floor:
-                med_r = _med_sorted(right_s)
-                diff = med_r - med_l
-                if diff > best_diff:
-                    best_diff, best_i = diff, i
-            if i < n - min_dur_n:          # majukan split: pindah v[i]
-                v = vals[i]
-                _remove_sorted(right_s, v)
-                bisect.insort(left_s, v)
-        if best_i < 0 or best_diff <= 0:
-            continue
-        i = best_i
-        med_l = float(np.median(vals[:i]))
-        med_r = float(np.median(vals[i:]))
-
-        # v3.18 — REFINEMENT tarik-balik: median-split dapat MENYERAP hari
-        # lompatan PERTAMA ke baseline (median tahan 1 outlier — kasus
-        # nyata user: split jatuh tgl 24 padahal lompatan tgl 23). Tarik
-        # split mundur selama hari terakhir baseline ≥ baseline + ½Δ —
-        # hari pertama level baru kembali masuk jendela post-shift.
-        # Baseline asli bisa jadi < minimum bila seluruh hari awal ikut
-        # tertarik → guard sesudahnya (tak cukup bukti baseline — skip).
-        _thr = med_l + 0.5 * (med_r - med_l)
-        while i > 0 and vals[i - 1] >= _thr:
-            i -= 1
-        if i < min_base_n:
-            continue
-
-        # v3.18.3 — REFINEMENT DORONG-MAJU (pasangan simetris tarik-balik):
-        # pada step BERSIH, split dua-jendela median jatuh di i TERAWAL
-        # yang jendela kanannya sudah mayoritas level (kasus uji: baseline
-        # 100×20 → 1.200×5 mulai tgl 21 — split mentah i=16/tgl 17 padahal
-        # lompatan asli tgl 21) → Tanggal Kejadian salah & IN tgl
-        # lompatan terlewat. Dorong i maju selama hari PERTAMA "level"
-        # masih < ambang ½Δ — hari itu milik baseline, bukan level baru.
-        while i < n - 1 and vals[i] < _thr:
-            i += 1
-
-        med_l = float(np.median(vals[:i]))
-        med_r = float(np.median(vals[i:]))
-        ratio = med_r / med_l if med_l > 0 else float("inf")
-        if ratio < ratio_cut:
-            continue
-        mad = float(np.median(np.abs(np.asarray(vals[:i]) - med_l))) \
-            * 1.4826
-        delta = med_r - med_l
-        z = (float("inf") if mad <= 0 else delta / mad)
-
-        # v3.18 — DURASI = hari yang BENAR-BENAR di level baru (nilai ≥
-        # baseline + ½Δ — bukan sekadar ukuran jendela): spike 1 hari
-        # (kasus: 23 hari di 100 lalu 1 hari 1.200 → jendela 2 hari tapi
-        # hanya 1 hari tinggi) BUKAN pergeseran level — tidak dilaporkan.
-        _thr_lvl = med_l + 0.5 * delta
-        durasi = sum(1 for v in vals[i:] if v >= _thr_lvl)
-        if durasi < min_dur_n:
-            continue
-
-        # v3.18.4 — GATE STABILITAS LEVEL (kasus nyata user CUP 16 - BAKSO
-        # · MLGPAR PCS: deviasi naik BERTAHAP sepanjang bulan — 55, 41, 1
-        # … 28, lalu memanjat 58 → 103 tgl 16-25 TANPA pernah melonjak
-        # lalu KONSTAN; user: "kenapa jadi terdeteksi shift deviasi?
-        # padahal menurutku itu wajar karna naik nya deviasi atau growth
-        # nya deviasi naik bertahap dan bukan langsung melonjak
-        # konsisten"). Pergeseran level sejati = MELONJAK lalu BERTEMPEL
-        # di level baru (BJMHAS: 224 stabil → 1.293/1.343/1.390 flat);
-        # ramp bertahap = jendela level MASIH MEMANJAT. Ukur: slope
-        # Theil-Sen (robust) atas seri jendela level × span tanggal =
-        # total panjatan DI DALAM jendela; ramp bila panjatan itu ≥
-        # STAB_FRAC × Δ (naik ≥35% lompatan LAGI sesudah split → level
-        # belum menempel, seri masih bergerak — ramp murni, ramp-lalu-
-        # stabil, semua kelas 'bertahap' ditolak). Slope NEGATIF (loncat
-        # lalu melandai) tetap shift — yang ditolak hanya naik terus.
-        _lw = len(vals) - i
-        if _lw >= 2 and delta > 0:
-            _slope = _theil_sen_slope(tgls[i:], vals[i:])
-            _climb = _slope * (tgls[-1] - tgls[i])
-            if _climb >= stab_frac * delta:
-                continue
-
-        # --- hint kiriman: IN & BM di sekitar tgl shift ---------------
-        tgl_shift = int(tgls[i])
-        # v3.18.3 — |dev| DI TANGGAL H: tanggal terekam terakhir ≤ H
-        # (semua tanggal seri sudah ≤ H lewat filter _in_range; stale
-        # guard menjaga kesegaran) — nilai TERKHINI pasangan, bukan
-        # akumulasi (kolom "Deviasi" tabel radar).
-        dev_h_tgl = int(tgls[-1])
-        dev_h = float(sv[tgls[-1]])
-        in_qty = in_tgl = float("nan")
-        in_nomor = in_nomor_po = ""
+        # --- IN ±1 hari sekitar tgl_shift (pembanding sebab) -----------
+        s = det["tgl_shift"]
+        in_rows = [(t, slot) for t, slot in p["in"].items()
+                   if abs(t - s) <= 1]
+        in_qty = in_tgl = in_nomor = in_nomor_po = None
         in_match = False
-        cand = [(dt, ent) for dt in IN_WINDOW
-                if (ent := in_map.get(key, {}).get(tgl_shift + dt))]
-        if cand:
-            dt, ent = min(cand, key=lambda d: abs(d[1][0] - delta))
-            in_tgl, in_qty = float(tgl_shift + dt), ent[0]
-            in_nomor, in_nomor_po = ent[1], ent[2]
-            in_match = abs(in_qty - delta) <= in_tol * delta
-        bm_qty = bm_tgl = float("nan")
-        cand_bm = [(dt, q) for dt in IN_WINDOW
-                   if (q := bm_map.get(key, {}).get(tgl_shift + dt))
-                   is not None]
-        if cand_bm:
-            dt, q = max(cand_bm, key=lambda d: d[1])
-            bm_tgl, bm_qty = float(tgl_shift + dt), q
-
-        barang, resto, satuan = raw_name.get(key, (key[0], key[1], key[2]))
+        if in_rows:
+            in_tgl = min(t for t, _ in in_rows)      # tgl kiriman pertama
+            in_qty = sum(slot[0] for _, slot in in_rows)
+            in_match = abs(in_qty - det["delta"]) <= (
+                IN_MATCH_TOL * det["delta"])
+            nomors = [nm for _, slot in in_rows for nm in slot[1]]
+            pos = [po for _, slot in in_rows for po in slot[2]]
+            in_nomor = ", ".join(dict.fromkeys(nomors)) or None
+            in_nomor_po = ", ".join(dict.fromkeys(pos)) or None
+        # --- BM rekap tgl shift (pembanding fisik resto) ----------------
+        bm_qty = p["bm"].get(s)
         rows.append({
-            "barang": barang, "resto": resto, "satuan": satuan,
-            "kb": key[0], "kr": key[1], "satn": key[2],
-            "tgl_shift": tgl_shift, "durasi": durasi, "n_baseline": i,
-            "baseline": med_l, "mad": mad, "level": med_r,
-            "dev_h": dev_h, "dev_h_tgl": dev_h_tgl,
-            "delta": delta, "ratio": ratio, "z": z,
-            "in_qty": in_qty, "in_tgl": in_tgl,
+            "resto": p["disp"]["resto"],
+            "barang": p["disp"]["barang"],
+            "satuan": p["disp"]["satuan"] or "-",
+            "kb": kb, "kr": kr, "satn": satn,
+            "kategori": p["kategori"],
+            **det,
+            "in_qty": in_qty, "in_tgl": in_tgl, "in_match": in_match,
             "in_nomor": in_nomor, "in_nomor_po": in_nomor_po,
-            "in_match": in_match, "bm_qty": bm_qty, "bm_tgl": bm_tgl,
+            "bm_qty": bm_qty, "bm_tgl": (s if bm_qty is not None else None),
         })
-
-    if not rows:
-        return empty
-    out = pd.DataFrame(rows, columns=RESULT_COLUMNS)
+    out = pd.DataFrame(rows, columns=_RECORD_COLUMNS)
+    if out.empty:
+        return out
     return out.sort_values(["ratio", "delta"], ascending=False,
                            kind="mergesort").reset_index(drop=True)
 

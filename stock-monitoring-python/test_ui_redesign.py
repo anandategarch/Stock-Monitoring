@@ -24732,15 +24732,25 @@ def main():
                  + [_r108(t, -200.0) for t in (24, 25, 26)])
     _base108 = ([_r108(t, -100.0) for t in (1, 2, 3, 4)]
                 + [_r108(t, -900.0) for t in (5, 6, 7)])
-    check("(v3.18) §108-A4: guard — spike 1 hari ≠ shift (0 baris) · "
-          "pemulihan mengecil tak dilaporkan · baseline asli < 5 hari "
-          "ditolak · frame kosong/kolom hilang aman",
+    _base2_108 = ([_r108(t, -100.0, barang="BASE2", resto="R108")
+                  for t in (1, 2)]
+                  + [_r108(t, -900.0, barang="BASE2", resto="R108")
+                     for t in (3, 4, 5)])
+    _out_base108 = _det108(pd.DataFrame(_base108), 7)
+    check("(v4.0.0) §108-A4: guard — spike 1 hari ≠ shift (0 baris) · "
+          "pemulihan mengecil tak dilaporkan · baseline asli < 3 hari "
+          "ditolak (MIN_BASELINE_DAYS=3; 4 hari + lompatan mendadak "
+          "kini cukup & terdeteksi — v3.18 lama minta 5) · frame "
+          "kosong/kolom hilang aman",
           len(_det108(pd.DataFrame(_spike108), 24)) == 0
           and len(_det108(pd.DataFrame(_pulih108), 26)) == 0
-          and len(_det108(pd.DataFrame(_base108), 7)) == 0
+          and len(_det108(pd.DataFrame(_base2_108), 5)) == 0
+          and len(_out_base108) == 1
+          and int(_out_base108.iloc[0]["tgl_shift"]) == 5
           and len(_det108(pd.DataFrame(), 25)) == 0
           and len(_det108(pd.DataFrame({"A": [1]}), 25)) == 0,
-          "lihat asersi")
+          f"base4={len(_out_base108)} "
+          f"{_out_base108.to_dict('records') if len(_out_base108) else ''}")
     _dual108 = ([_r108(t, -100.0, sat="GR") for t in range(1, 24)]
                 + [_r108(t, -800.0, sat="GR") for t in (24, 25, 26)]
                 + _rows108)
@@ -25174,10 +25184,10 @@ def main():
                 for t, v in _cup16.items()]
     _df112 = pd.DataFrame(_rows112)
     _out112 = _det108(_df112, 25)
-    check("(v3.18.4) §112-A1: ramp bertahap kasus user (CUP 16 - BAKSO · "
+    check("(v4.0.0) §112-A1: ramp bertahap kasus user (CUP 16 - BAKSO · "
           "MLGPAR PCS — naik 55 → 103 bertahap tgl 1-25) → 0 baris "
-          "(jendela level masih memanjat: slope Theil-Sen × span 41 ≥ "
-          "35% × Δ 25,0 → ramp, BUKAN pergeseran level)",
+          "(tak ada lompatan 1-hari ≥ 50% Δ → G2 MENDADAK gagal — "
+          "ramp, BUKAN pergeseran level)",
           len(_out112) == 0,
           f"got {len(_out112)}: "
           f"{_out112.to_dict('records') if len(_out112) else ''}")
@@ -25216,21 +25226,34 @@ def main():
           and int(_out112c.iloc[0]["tgl_shift"]) == 21,
           f"got {len(_out112c)}")
 
-    # A4 — helper slope Theil-Sen + bypass: kwargs stab_frac custom
-    # (non-default → memo bypass): stab_frac=99 mematikan gate → ramp
-    # CUP 16 kembali terdeteksi (bukti gate-lah yang menolak, bukan
-    # guard lain).
-    from src.ui.anomali_shift import _theil_sen_slope as _ts112
-    _ts_cup16 = _ts112(list(range(17, 26)),
-                       [66, 74, 78, 66, 92, 95, 102, 103, 98])
-    _out112d = _det108(_df112, 25, stab_frac=99.0)
-    check("(v3.18.4) §112-A4: _theil_sen_slope jendela level CUP 16 ≈ "
-          "+5,1/hari (masih memanjat) & kwargs stab_frac non-default "
-          "(memo bypass) → gate mati → CUP 16 TERDETEKSI (isolasi sebab)",
-          4.5 < _ts_cup16 < 6.0
-          and len(_out112d) == 1
-          and _out112d.iloc[0]["barang"] == "CUP 16 - BAKSO",
-          f"slope={_ts_cup16:.2f} n={len(_out112d)}")
+    # A4 — v4.0.0 — G2 MENDADAK (substitusi bypass stab_frac v3.18.4):
+    # pasangan KEMBAR magnitudo sama (baseline 10 → level 60, Δ 50) —
+    # dicapai BERTAHAP (+10/hari) vs MENDADAK (lompatan 1-hari = 50 =
+    # 100% Δ ≥ JUMP_FRAC·Δ) → hanya yang mendadak terdeteksi (bukti
+    # gerbong G2-lah yang menolak ramp, bukan guard lain).
+    from src.ui.anomali_shift import JUMP_FRAC as _jf112
+    _ramp_twin112 = ([_r108(t, -10.0, barang="TWIN RAMP", resto="R112A4")
+                      for t in range(1, 8)]
+                     + [_r108(t, -v, barang="TWIN RAMP", resto="R112A4")
+                        for t, v in ((8, 20.0), (9, 30.0), (10, 40.0),
+                                     (11, 50.0), (12, 60.0),
+                                     (13, 60.0))])
+    _jump_twin112 = ([_r108(t, -10.0, barang="TWIN LOMPAT",
+                            resto="R112A4") for t in range(1, 8)]
+                     + [_r108(t, -60.0, barang="TWIN LOMPAT",
+                              resto="R112A4") for t in range(8, 14)])
+    _out112r = _det108(pd.DataFrame(_ramp_twin112), 13)
+    _out112j = _det108(pd.DataFrame(_jump_twin112), 13)
+    check("(v4.0.0) §112-A4: kembar Δ sama (10 → 60, Δ 50) — TWIN RAMP "
+          "bertahap (+10/hari) DITOLAK & TWIN LOMPAT mendadak terdeteksi "
+          "tgl 8 durasi 6 — isolasi sebab: gerbong G2 (lompatan 1-hari "
+          "≥ JUMP_FRAC·Δ) penolak ramp",
+          0 < _jf112 <= 1.0
+          and len(_out112r) == 0
+          and len(_out112j) == 1
+          and int(_out112j.iloc[0]["tgl_shift"]) == 8
+          and int(_out112j.iloc[0]["durasi"]) == 6,
+          f"ramp={len(_out112r)} jump={len(_out112j)} jf={_jf112}")
 
     # ---- (H) v3.18.5 — ⚑ TANGGAL KEJADIAN DI POPUP (dari Radar) -------
     print()

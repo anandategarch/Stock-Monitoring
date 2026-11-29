@@ -3,6 +3,51 @@
 Versi kanonik: `APP_VERSION` di `src/ui/app.py`.
 Riwayat lengkap per-commit: `git log --oneline`.
 
+## v3.19.0 — ENGINE SHIFT DEVIASI v4.0.0 (4 GERBONG VALIDASI)
+
+User (2 laporan false positive): *"kenapa bisa kedetect shift deviasi
+denan rasio ratusan kali? padahal kan deviasi di tanggal 25 atau kolom
+H nya kecil aja dibanding base line atau hari hari kemarin dan naik nya
+cuman 1 hari aja di tanggal 24?"* — plus laporan sebelumnya (growth
+bertahap tgl 1-25 juga ter-flag).
+
+**Akar bug v3.x (kasus STEROFOAM DIMSUM V.20 · KGNSUD · PCS — Rasio
+×857,9):** "≥2 hari di level baru" dihitung TAK-BERSAMBUNG — tgl 24
+(6.007) lolos + satu nilai lagi, sementara tgl 25 yang KEMBALI 4 bolong
+di tengah tak diperiksa → level = 6.005,5 → rasio membengkak ×857,9
+padahal aslinya spike 1 hari. Ditambah deret deviasi dibangun engine
+sendiri (pengisian/selarasan beda) sehingga "Deviasi H 6.004" padahal
+popup menampilkan 4.
+
+**Engine baru v4.0.0 (`src/ui/anomali_shift.py`) — semua gerbong harus
+lolos:**
+- **G1 STABILITAS BERSAMBUNG** — run kontigu dari tanggal shift s/d
+  tanggal terakhir terekam ≤ H; SETIAP hari harus di band level baru
+  (≥ baseline + 50% jarak). Tgl yang turun kembali MEMUTUS run →
+  spike 1-hari otomatis gagal.
+- **G2 MENDADAK** — lompatan 1-hari di tanggal shift ≥ 50% jarak
+  baseline→level. Growth bertahap (tangga kecil 1-25) gagal di sini
+  (menggantikan gate Theil-Sen ramp v3.18.4 — syarat sama, lebih tegas).
+- **G3 MASIH AKTIF DI H** — nilai TERAKHIR harus masih di level baru;
+  spike yang sudah turun sebelum H tidak tampil lagi.
+- **G4 AMANG** — level ≥ ×2 baseline DAN jarak absolut ≥ 5 (anti-noise).
+
+Deret kini dibaca LANGSUNG dari baris `3.DEVIASI` frame long per pasangan
+— identik dengan popup Detail Deviasi → radar & popup tak mungkin
+bertentangan lagi. Record output `+field kategori` (utk filter kategori
+lintas-tab). `shift_segment_text` + MEMO single-entry v3.18.1 di-port
+utuh — antarmuka pemanggil (radar + label CEK Shift Deviasi GR/PCS)
+tidak berubah. Subtitle radar: "≥2 hari BERSAMBUNG di level baru …
+
+MASIH AKTIF di tanggal H".
+
+**Verifikasi (5 kasus, semua PASS):** STEROFOAM KGNSUD spike-1-hari →
+tidak terdeteksi (dulu ×857,9) · BJMHAS CUP 14 PCS → tetap terdeteksi
+benar (tgl 23 · durasi 3 · cocok IN 1.000) · growth bertahap 1-25 →
+tidak terdeteksi · spike-tengah-bulan + shift-ujung → hanya ujung ·
+baseline-0 → shift nyata tetap terdeteksi (×∞). Tests §108/§111/§112
+disesuaikan ke gerbong baru (ramp test A4 stab_frac → G2 jump test).
+
 ## v3.18.7 — FILTER HELPER CEK (LABEL RINGKASAN TANPA ANGKA)
 
 User: *"di kolom Cek tab deviasi gr dan pcs itu seperti nya perlu helper

@@ -217,10 +217,11 @@ class AnomaliRadarView(tk.Frame):
                      "Dari tanggal berapa deviasi naik STABIL dibanding "
                      "baseline pasangan — dan apakah dipicu kiriman IN? "
                      "Naik 1 hari lalu besoknya turun = spike, tidak "
-                     "dianalisa (≥2 hari di level baru, Rasio ≥ "
+                     "dianalisa (≥2 hari BERSAMBUNG di level baru, Rasio ≥ "
                      f"×{RATIO_CUT:g}). Naik BERTAHAP sepanjang bulat "
                      "(ramp) juga bukan shift — hanya yang MELONJAK lalu "
-                     "menempel di level baru. Hover baris = analisa "
+                     "menempel di level baru & MASIH AKTIF di tanggal H. "
+                     "Hover baris = analisa "
                      "lengkap; double-click = bukti per tanggal.")).pack(
             anchor="w", pady=(2, 0))
 
