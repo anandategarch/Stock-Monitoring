@@ -97,6 +97,12 @@ from .anomali_shift import (  # v3.18.1 — label CEK "Shift Deviasi"
     detect_shift_anomalies,  # (engine tab 🚨 Radar Anomali — memo shared)
     shift_segment_text,
 )
+from .cek_filter import (  # v3.19.1 — filter CEK multi-pilih (match-ANY)
+    TANPA_CEK,
+    CekFilterBar,
+    cek_label_hit,  # v3.18.7 — pindahan utuh ke cek_filter (anti import
+    #  melingkar deviasi_view ↔ cek_filter)
+)
 from .cell_tooltip import CellTooltip  # v3.11.47 — hover tooltip kolom CEK
 from .com_analisa import (  # v3.11.7 — segmen CEK "COM Tinggi" (COM
     COM_RENDAH_LABEL,  # v3.11.8 — arah bawah median (sistem > fisik)
@@ -821,14 +827,9 @@ def save_h_preset(h):
 # 'Peningkatan Qty +25,0%' cocok 'Peningkatan Qty'; segmen detail
 # shift 'Level ×6,0 tgl 23 (…)' tak pernah cocok label (tak disyaratkan).
 # Case-insensitive (label kanonik & segmen dinormalisasi lower).
-def _cek_label_hit(txt: str, lab: str) -> bool:
-    """True bila teks CEK memuat segmen ber-label ringkasan ``lab``."""
-    for seg in str(txt).split(" \u00b7 "):
-        s = seg.strip().lower()
-        if (s == lab or s.startswith((f"{lab} (", f"{lab} +",
-                                      f"{lab} -"))):
-            return True
-    return False
+# v3.19.1 — definisi dipindah ke cek_filter.py (bar multi-pilih memakai
+# kecocokan sama); alias utk pemanggil lama (test §115 import dari sini).
+_cek_label_hit = cek_label_hit
 
 
 class DeviasiView(tk.Frame):
@@ -1100,9 +1101,9 @@ class DeviasiView(tk.Frame):
         # v3.9.49 — filter AKTIF/NON (pindahan dari kolom tabel;
         # None = "Semua" = tanpa filter).
         self._aktif_sel: str | None = None
-        # v3.18.7 — filter helper CEK (label ringkasan tanpa angka —
-        # pola combobox AKTIF/NON; None = "Semua" = tanpa filter).
-        self._cek_sel: str | None = None
+        # v3.19.1 — filter helper CEK MULTI-PILIH (label ringkasan tanpa
+        # angka — match-ANY; None = tanpa filter = semua baris lolos).
+        self._cek_sel: set[str] | None = None
         self.go_to_proses = go_to_proses
         self._busy = False
         self._pending = False
@@ -1274,27 +1275,23 @@ class DeviasiView(tk.Frame):
         self._aktif_combo.bind(
             "<<ComboboxSelected>>", lambda e: self._on_aktif_changed())
 
-        # v3.18.7 — FILTER HELPER CEK (user: "di kolom Cek tab deviasi gr
-        # dan pcs itu seperti nya perlu helper filter. Buat filter
-        # seperti Akfit/non yaa jadi nama filter nya CEK dan isi nya
-        # ringkasan aja misal: ACR TO BOM / COM RENDAH / COM TINGGI /
-        # BEDA TANGGAL / SHIFT DEVIASI dan lain lain jadi gak perlu
-        # sebut angka nya kalau di filter helper ini"): combobox label
-        # ringkasan (pola AKTIF/NON) — baris ditampilkan bila SALAH SATU
-        # segmen teks CEK-nya ber-prefiks label terpilih (lihat
-        # _cek_label_hit di _prepare_rows: 'COM Tinggi (+25)' cocok
-        # 'COM Tinggi' — angka tak perlu).
-        tk.Label(r0b, text="CEK", bg=C_CARD, fg=C_TEXT_MUTED,
-                 font=font(8, "bold")).pack(side="left", padx=(18, 0))
-        self._cek_var = tk.StringVar(value="Semua")
-        self._cek_combo = ttk.Combobox(
-            r0b, textvariable=self._cek_var, state="readonly",
-            width=30, font=font(9))
-        self._cek_combo["values"] = ["Semua"] + list(
-            self._CEK_FILTER_LABELS)
-        self._cek_combo.pack(side="left", padx=(6, 0))
-        self._cek_combo.bind(
-            "<<ComboboxSelected>>", lambda e: self._on_cek_changed())
+        # v3.19.1 — FILTER HELPER CEK MULTI-PILIH (user: "di kolom Cek
+        # tab deviasi gr dan pcs itu seperti nya perlu helper filter.
+        # Buat filter seperti Akfit/non yaa jadi nama filter nya CEK dan
+        # isi nya ringkasan aja misal: ACR TO BOM / COM RENDAH / COM
+        # TINGGI / BEDA TANGGAL / SHIFT DEVIASI dan lain lain jadi gak
+        # perlu sebut angka nya kalau di filter helper ini" + "oiya
+        # filter helper CEK bisa multi filter ya"): bar tombol "CEK ▾"
+        # (pola AKTIF/NON) + jendela checkbutton multi-pilih (CekFilterBar
+        # — file baru cek_filter.py) — baris ditampilkan bila SALAH SATU
+        # segmen teks CEK-nya ber-prefiks SALAH SATU label tercentang
+        # (match-ANY; 'COM Tinggi (+25)' cocok 'COM Tinggi' — angka tak
+        # perlu); opsi '(tanpa CEK)' utk baris tanpa label; tanpa seleksi
+        # = semua baris lolos (perilaku awal).
+        self._cek_bar = CekFilterBar(
+            r0b, labels=self._CEK_FILTER_LABELS,
+            on_apply=self._on_cek_filter)
+        self._cek_bar.pack(side="left", padx=(18, 0))
 
         # v3.9.21 — AMBANG ACR to BOM (user: "di bagian ACR to BOM itu
         # harusnya ada threshold > 80% absolute dan aku bisa atur"):
@@ -2638,15 +2635,19 @@ class DeviasiView(tk.Frame):
         self._aktif_var.set("Semua")
         self._aktif_sel = None
 
-    # v3.18.7 — combobox CEK ("Semua" = tanpa filter — pola AKTIF/NON;
-    # label ringkasan tanpa angka — kecocokan prefix segmen teks CEK).
-    def _on_cek_changed(self):
-        val = self._cek_var.get()
-        self._cek_sel = None if (not val or val == "Semua") else val
+    # v3.19.1 — bar CEK multi-pilih (CekFilterBar — tanpa seleksi =
+    # semua baris lolos — pola AKTIF/NON; label ringkasan tanpa angka;
+    # kecocokan prefix segmen teks CEK, match-ANY).
+    def _on_cek_filter(self, sel):
+        """v3.19.1 — callback Terapkan CekFilterBar (multi-pilih):
+        `sel` = set label tercentang (None = tanpa filter) → refresh.
+        """
+        self._cek_sel = sel
         self._refresh()
 
     def _reset_cek(self):
-        self._cek_var.set("Semua")
+        if getattr(self, "_cek_bar", None) is not None:
+            self._cek_bar.reset()
         self._cek_sel = None
 
     # --- v3.9.66 — FILTER PERSISTEN ANTAR SESI (quick win Wave 1 #1) -------
@@ -2663,9 +2664,15 @@ class DeviasiView(tk.Frame):
         st["kategori"] = self._kategori_var.get()
         if hasattr(self, "_aktif_var"):
             st["aktif"] = self._aktif_var.get()
-        # v3.18.7 — filter CEK ikut bertahan lintas sesi (pola AKTIF).
-        if hasattr(self, "_cek_var"):
-            st["cek"] = self._cek_var.get()
+        # v3.19.1 — filter CEK multi-pilih ikut bertahan lintas sesi
+        # (list label terurut — JSON-safe; sesi lama ber-STRING tetap
+        # dibaca restore — pola AKTIF).
+        if getattr(self, "_cek_bar", None) is not None:
+            _sel = self._cek_bar.selection()
+            if _sel is not None:
+                st["cek"] = sorted(_sel)
+            else:
+                st["cek"] = None
         return st
 
     def restore_filter_state(self, state) -> None:
@@ -2704,18 +2711,22 @@ class DeviasiView(tk.Frame):
                     self._aktif_var.set(_av)
                     self._aktif_sel = (None if _av == "Semua" else _av)
                     changed = True
-        # v3.18.7 — filter CEK dipulihkan (pola AKTIF; values statis).
-        if hasattr(self, "_cek_var"):
+        # v3.19.1 — filter CEK multi-pilih dipulihkan (pola AKTIF;
+        # domain statis + validasi per-label; format LAMA string tunggal
+        # dari sesi v3.18.7 tetap dibaca).
+        if getattr(self, "_cek_bar", None) is not None:
             _cv = state.get("cek")
-            if isinstance(_cv, str):
-                try:
-                    _cvals = list(self._cek_combo["values"])
-                except tk.TclError:
-                    _cvals = []
-                if (_cv in _cvals
-                        and self._cek_var.get() != _cv):
-                    self._cek_var.set(_cv)
-                    self._cek_sel = (None if _cv == "Semua" else _cv)
+            if _cv is None or _cv == "Semua":
+                pass
+            else:
+                _labs = (set(_cv) if isinstance(_cv, (list, tuple, set))
+                         else {_cv})
+                _ok = {str(l).strip() for l in _labs
+                        if (str(l).strip() in self._CEK_FILTER_LABELS
+                            or str(l).strip() == TANPA_CEK)}
+                if _ok and self._cek_bar.selection() != _ok:
+                    self._cek_bar.set_selection(_ok)
+                    self._cek_sel = _ok
                     changed = True
         if changed and self.winfo_ismapped():
             self._refresh()
@@ -3053,8 +3064,8 @@ class DeviasiView(tk.Frame):
         # (pola _reset_kategori; kolom pindahan dari tabel → filter).
         if hasattr(self, "_aktif_var"):
             self._reset_aktif()
-        # v3.18.7 — filter CEK ikut di-reset (pola AKTIF/NON).
-        if hasattr(self, "_cek_var"):
+        # v3.19.1 — filter CEK multi-pilih ikut di-reset (pola AKTIF/NON).
+        if getattr(self, "_cek_bar", None) is not None:
             self._reset_cek()
         if _data_empty:
             self._show_empty()
@@ -4178,7 +4189,7 @@ class DeviasiView(tk.Frame):
             "tanggal_h": self.tanggal_h,
             "kategori": self._kategori_sel,   # v3.9.13
             "aktif": self._aktif_sel,         # v3.9.49 — filter AKTIF/NON
-            "cek": self._cek_sel,             # v3.18.7 — filter helper CEK
+            "cek": self._cek_sel,             # v3.19.1 — CEK multi-pilih
         }
 
         def work():
@@ -4344,24 +4355,30 @@ class DeviasiView(tk.Frame):
                         "status": ("Tidak ada baris untuk status "
                                     f"AKTIF/NON '{st['aktif']}'.")}
 
-        # v3.18.7 — FILTER HELPER CEK (user: "Buat filter seperti
-        # Akfit/non yaa jadi nama filter nya CEK dan isi nya ringkasan
-        # aja ... jadi gak perlu sebut angka nya"): baris ditampilkan
-        # bila SALAH SATU segmen teks CEK ber-prefiks label ringkasan
-        # terpilih — segmen = potongan teks ber-pisah ' · ' (label utama
-        # maupun segmen analisa COM/PO/Bedaresto/lalu-kini); 'COM Tinggi
-        # (+25)' cocok 'COM Tinggi'; 'Turun Drastis (SO Tidak Diinput)'
-        # ikut label lebar 'Turun Drastis'; detail 'Level ×N tgl X'
-        # segmen SHIFT tidak pernah cocok label (angkanya justru yang
-        # tak disyaratkan — user).
+        # v3.19.1 — FILTER HELPER CEK MULTI-PILIH (user: "Buat filter
+        # seperti Akfit/non yaa jadi nama filter nya CEK dan isi nya
+        # ringkasan aja ... jadi gak perlu sebut angka nya" + "oiya
+        # filter helper CEK bisa multi filter ya"): baris ditampilkan
+        # bila SALAH SATU segmen teks CEK ber-prefiks SALAH SATU label
+        # tercentang (match-ANY) — segmen = potongan teks ber-pisah ' · '
+        # (label utama maupun segmen analisa COM/PO/Bedaresto/lalu-kini);
+        # 'COM Tinggi (+25)' cocok 'COM Tinggi'; 'Turun Drastis (SO
+        # Tidak Diinput)' ikut label lebar 'Turun Drastis'; detail
+        # 'Level ×N tgl X' segmen SHIFT tidak pernah cocok label
+        # (angkanya justru yang tak disyaratkan — user). '(tanpa CEK)'
+        # menampung baris tanpa label.
         if st.get("cek"):
-            _lab = str(st["cek"]).strip().lower()
+            _labs = {str(x).strip() for x in st["cek"]}
+            _hit_labs = {l.lower() for l in _labs if l != TANPA_CEK}
+            _tanpa = TANPA_CEK in _labs
             filtered = filtered[filtered["CEK"].astype(str).map(
-                lambda t: _cek_label_hit(t, _lab))]
+                lambda t: any(_cek_label_hit(t, _l) for _l in _hit_labs)
+                or (_tanpa and (not str(t).strip()
+                                or str(t).strip() == "-")))]
             if filtered.empty:
                 return {"items": [], "kpi": (0, 0.0, 0),
                         "status": ("Tidak ada baris ber-label CEK "
-                                    f"'{st['cek']}' di tab "
+                                    f"{sorted(_labs)} di tab "
                                     f"{self.satuan_mode} ini.")}
 
         # v3.5: filter header ⧩ — kecocokan nilai TERFORMAT (identik dgn

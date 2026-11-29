@@ -3,6 +3,24 @@
 Versi kanonik: `APP_VERSION` di `src/ui/app.py`.
 Riwayat lengkap per-commit: `git log --oneline`.
 
+## v3.19.1 — FILTER HELPER CEK MULTI-PILIH
+
+User: *"oiya filter helper CEK bisa multi filter ya."*
+
+Combobox CEK tunggal (v3.18.7) diganti **CekFilterBar** (file baru
+`src/ui/cek_filter.py`): tombol "CEK ▾" (gaya Aktif/Non) → jendela
+checkbutton **multi-pilih** — baris tampil bila SALAH SATU labelnya
+tercentang (**match-ANY**: baris "COM TINGGI · BEDA TANGGAL" lolos bila
+salah satu dari dua itu tercentang). Domain tetap **20 label ringkasan
+tanpa angka** (kecocokan prefix `cek_label_hit` dipertahankan —
+'COM Tinggi (+25)' cocok 'COM Tinggi') + opsi **"(tanpa CEK)"** utk
+baris tanpa label. Reset/tanpa seleksi = semua baris lolos (perilaku
+awal). Capture/restore lintas sesi kini **list label terurut**
+(JSON-safe); format string tunggal dari sesi v3.18.7 tetap dibaca
+(migrasi settings.json aman). `cek_label_hit` dipindah ke modul baru
+(alias di deviasi_view utk pemanggil lama — menghindari import
+melingar). Tests §115-B1..B5.
+
 ## v3.19.0 — ENGINE SHIFT DEVIASI v4.0.0 (4 GERBONG VALIDASI)
 
 User (2 laporan false positive): *"kenapa bisa kedetect shift deviasi

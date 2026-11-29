@@ -25533,57 +25533,88 @@ def main():
     root.update()
     _dv115.load_data(_df109)
     wait_view(root, _dv115)
-    _cek_vals115 = list(_dv115._cek_combo["values"])
+    _bar115 = _dv115._cek_bar
     _n_all115 = len(_dv115.tree.get_children(""))
-    check("(v3.18.7) §115-B1: combobox CEK di kartu Filter (pola "
-          "AKTIF/NON — user: 'Buat filter seperti Akfit/non yaa jadi "
-          "nama filter nya CEK') — values 'Semua' + 20 label ringkasan; "
-          "seleksi 'Semua' = tanpa filter (semua baris tampil)",
-          _cek_vals115[0] == "Semua"
-          and len(_cek_vals115) == 21
+    check("(v3.19.1) §115-B1: bar CEK ▾ multi-pilih di kartu Filter "
+          "(gaya AKTIF/NON — user: 'Buat filter seperti Akfit/non yaa "
+          "jadi nama filter nya CEK' + 'oiya filter helper CEK bisa "
+          "multi filter ya') — domain 20 label kanonik; tanpa seleksi "
+          "= tanpa filter (semua baris tampil); passes() = True",
+          _bar115 is not None
+          and _bar115.selection() is None
           and _dv115._cek_sel is None
+          and len(_bar115._labels) == 20
+          and _bar115.passes("Shift Deviasi \u00b7 Level \u00d76,0")
           and _n_all115 >= 1,
-          f"n_vals={len(_cek_vals115)} rows={_n_all115}")
+          f"labels={len(_bar115._labels)} rows={_n_all115}")
     # B2 — pilih 'Shift Deviasi' → hanya baris ber-label itu.
-    _dv115._cek_var.set("Shift Deviasi")
-    _dv115._on_cek_changed()
+    _bar115.set_selection({"Shift Deviasi"})
+    _dv115._on_cek_filter(_bar115.selection())
     wait_view(root, _dv115)
     _kids115 = _dv115.tree.get_children("")
     _cek_txt115 = (_dv115.tree.set(_kids115[0], "CEK")
                    if _kids115 else "")
-    check("(v3.18.7) §115-B2: pilih 'Shift Deviasi' → hanya baris "
+    check("(v3.19.1) §115-B2: pilih 'Shift Deviasi' → hanya baris "
           "ber-label itu (teks CEK utuh tetap ber-segmen angka — filter "
           "tak mengubah tampilan sel)",
           len(_kids115) == 1
           and _cek_txt115.startswith("Shift Deviasi")
           and "Level \u00d76,0 tgl 23" in _cek_txt115,
           f"rows={len(_kids115)} cek={_cek_txt115!r}")
-    # B3 — label tanpa baris → status JUJUR (bukan tabel kosong senyap).
-    _dv115._cek_var.set("Beda Tanggal")
-    _dv115._on_cek_changed()
+    # B2b — MULTI-pilih match-ANY: 'Shift Deviasi' + label mati 'Beda
+    # Tanggal' → baris Shift Deviasi TETAP tampil (salah satu cukup).
+    _bar115.set_selection({"Shift Deviasi", "Beda Tanggal"})
+    _dv115._on_cek_filter(_bar115.selection())
     wait_view(root, _dv115)
-    check("(v3.18.7) §115-B3: label tanpa kecocokan ('Beda Tanggal') → "
+    check("(v3.19.1) §115-B2b: MULTI-pilih match-ANY — {'Shift "
+          "Deviasi', 'Beda Tanggal'} → baris Shift Deviasi tetap tampil "
+          "(label mati tak menyaring-nol; user: 'bisa multi filter ya')",
+          len(_dv115.tree.get_children("")) == 1
+          and _dv115.tree.set(
+              _dv115.tree.get_children("")[0], "CEK").startswith(
+              "Shift Deviasi")
+          and _bar115.selection() == {"Shift Deviasi", "Beda Tanggal"},
+          f"rows={len(_dv115.tree.get_children(''))}")
+    # B3 — label tanpa baris → status JUJUR (bukan tabel kosong senyap).
+    _bar115.set_selection({"Beda Tanggal"})
+    _dv115._on_cek_filter(_bar115.selection())
+    wait_view(root, _dv115)
+    check("(v3.19.1) §115-B3: label tanpa kecocokan ('Beda Tanggal') → "
           "0 baris + status jujur 'Tidak ada baris ber-label CEK' (pola "
           "status AKTIF/NON)",
           len(_dv115.tree.get_children("")) == 0
           and "ber-label CEK" in _dv115.status_var.get()
           and "Beda Tanggal" in _dv115.status_var.get(),
           f"status={_dv115.status_var.get()!r}")
-    # B4 — capture/restore + reset (pola AKTIF/NON).
-    _dv115._cek_var.set("COM Tinggi")
-    _dv115._on_cek_changed()
+    # B4 — capture/restore multi + reset (pola AKTIF/NON).
+    _bar115.set_selection({"COM Tinggi", "Potensi PO belum dibuat"})
+    _dv115._on_cek_filter(_bar115.selection())
     wait_view(root, _dv115)
     _st115 = _dv115.capture_filter_state()
     _dv115._reset_cek()
-    _has_cek115 = _st115.get("cek") == "COM Tinggi"
-    _dv115.restore_filter_state({"cek": "COM Tinggi"})
-    check("(v3.18.7) §115-B4: capture_filter_state membawa 'cek' + "
-          "restore pulihkan seleksi + _reset_cek ke 'Semua' (pola "
-          "AKTIF/NON — bertahan lintas sesi)",
+    _has_cek115 = _st115.get("cek") == [
+        "COM Tinggi", "Potensi PO belum dibuat"]
+    _dv115.restore_filter_state(
+        {"cek": ["COM Tinggi", "Potensi PO belum dibuat"]})
+    check("(v3.19.1) §115-B4: capture_filter_state membawa 'cek' (list "
+          "label terurut — JSON-safe) + restore pulihkan MULTI-seleksi + "
+          "_reset_cek ke tanpa-seleksi (pola AKTIF/NON — bertahan "
+          "lintas sesi)",
           _has_cek115
-          and _dv115._cek_var.get() == "COM Tinggi"
-          and _dv115._cek_sel == "COM Tinggi",
-          f"st={_st115} var={_dv115._cek_var.get()!r}")
+          and _bar115.selection() == {"COM Tinggi",
+                                      "Potensi PO belum dibuat"}
+          and _dv115._cek_sel == {"COM Tinggi",
+                                  "Potensi PO belum dibuat"},
+          f"st={_st115} sel={_bar115.selection()}")
+    # B5 — restore format LAMA (string tunggal v3.18.7) tetap dibaca.
+    _dv115._reset_cek()
+    _dv115.restore_filter_state({"cek": "COM Tinggi"})
+    check("(v3.19.1) §115-B5: snapshot sesi lama (string tunggal "
+          "v3.18.7) tetap dipulihkan sbg seleksi 1-label (migrasi "
+          "settings.json aman)",
+          _bar115.selection() == {"COM Tinggi"}
+          and _dv115._cek_sel == {"COM Tinggi"},
+          f"sel={_bar115.selection()}")
     _top115.destroy()
     root.update()
 
