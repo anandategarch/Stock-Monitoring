@@ -5374,10 +5374,8 @@ class DeviasiView(tk.Frame):
             nama_resto=nama_resto,
             satuan=satuan,
             h=self.tanggal_h,
-            # v3.11 — kolom "Keterangan PO" popup: peta potensi PO butuh
-            # rincian IN per sumber (32.24/9901) — sumber yang sama dgn
-            # CEK "Potensi PO belum dibuat".
-            in_detail=self.in_detail,
+            # v3.19.2 — param in_detail popup DIHAPUS bersama kolom
+            # "Keterangan PO" (potensi PO tetap hidup di segmen CEK).
             # v3.11.59 — FIX POPUP 42.17 (P1): teruskan peta + mode saldo
             # sistem (sumber yang sama dgn blok override kolom Sistem di
             # _compute_pivot) supaya Saldo Akhir baris H → Deviasi popup

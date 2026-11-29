@@ -3,6 +3,30 @@
 Versi kanonik: `APP_VERSION` di `src/ui/app.py`.
 Riwayat lengkap per-commit: `git log --oneline`.
 
+## v3.19.2 — KOLOM "KETERANGAN PO" POPUP DIHAPUS + DEAD CODE
+
+User: *"pop up di tab pivot kolom keterangan PO hapus aja. POP up di
+tab deviasi gr dan pcs kolom keternagan PO juga hapus aja ya, hapus
+juga dead code nya."*
+
+- **details_popup (tab 🧮 Pivot)**: kolom `KETERANGAN PO` dihapus dari
+  COLUMNS + blok pengisinya (potensi/nomor-PO-3224/3243 per baris) +
+  param `in_detail`/`rincian_po_df` dibuang; `pivot_view.load_data`
+  param ikut dibersihkan. Kolom Nomor & Nomor PO (dari data baris)
+  dan BARANG MASUK **tetap** tampil.
+- **deviasi_popup (tab 📦/🧩 + jalur 🚨 Radar)**: kolom `Keterangan PO`
+  dihapus + pengisi `potensi_po_label_for` + param `in_detail` dibuang
+  (pemanggil deviasi_view/radar dibersihkan; radar.load_data param
+  in_detail dihapus).
+- **po_keterangan.py — dead code dihapus**: `potensi_po_label_for` ·
+  `po_nomor_map`(+builder+cache) · `po_nomor_for` · `po_nomor_3243_for`.
+  **Tetap hidup**: `potensi_po_map` + `potensi_po_verifiable` + label
+  (segmen CEK "Potensi PO belum dibuat" tab 📦/🧩) ·
+  `po_nomor_map_3243`/`po_status_map_3243` (kolom PO tab Saldo Minus).
+- Tab Rincian PO (anotasi ↳ Keterangan PO di kolom Pemasok) **tidak
+  tersentuh** — itu tabel, bukan popup.
+- Tests §28 (skema popup 12 kolom) + §86 (d)/(e) diperbarui.
+
 ## v3.19.1 — FILTER HELPER CEK MULTI-PILIH
 
 User: *"oiya filter helper CEK bisa multi filter ya."*

@@ -6,8 +6,12 @@ v3.11.59 — KUNCI PASANGAN KANONIK: semua peta di modul ini (potensi /
 Nomor PO 3224 / Nomor+Status PO 3243) ber-kunci `norm_nama_barang_key`
 × `norm_nama_resto_key` (UPPER + rapat-spasi + segmen resto setelah
 titik — konvensi append1 sejak v3.11.10, paritas fn_audit v3.11.34);
-lookup tipis (potensi_po_label_for / po_nomor_for / po_nomor_3243_for)
-menormalkan kunci sisi pemanggil dgn helper yang sama.
+v3.19.2 — lookup tipis popup (potensi_po_label_for / po_nomor_for /
+po_nomor_3243_for) + peta po_nomor_map (3224) DIHAPUS bersama kolom
+popup "Keterangan PO"/"KETERANGAN PO" (user: "pop up di tab pivot kolom
+keterangan PO hapus aja ... hapus juga dead code nya"); peta yang masih
+dipakai (potensi_po_map utk segmen CEK tab 📦/🧩 · po_nomor_map_3243 +
+po_status_map_3243 utk tab Saldo Minus) utuh.
 
 Keterangan menyala bila SEMUA terpenuhi pada suatu tanggal:
 - Scope: SOURCE KIRIMAN pasangan ∈ {Eksternal, Campuran} ATAU nama
@@ -55,12 +59,11 @@ _SRC_EKSTERNAL = ("Eksternal", "Campuran")
 
 _CACHE: dict = {"data": None, "in_detail": None, "map": {}}
 
-# v3.16.0 — FIX (audit V3 P-11): cache per identitas utk po_nomor_map /
-# po_nomor_map_3243 — details_popup membangun KEDUA peta (norm series +
-# groupby atas in_detail / rincian_po PENUH) di SETIAP double-click pivot
-# (pola _CACHE potensi_po_map di atas; UI freeze puluhan-ratusan ms per
-# klik yang sebenarnya gratis setelah data pertama).
-_NOMOR_CACHE: dict = {"in_detail": None, "map": {}}
+# v3.16.0 — FIX (audit V3 P-11): cache per identitas utk po_nomor_map_3243
+# (details_popup membangun peta di SETIAP double-click pivot — pola _CACHE
+# potensi_po_map di atas; UI freeze puluhan-ratusan ms per klik yang
+# sebenarnya gratis setelah data pertama). v3.19.2 — pemakai popup
+# po_nomor_map_3243 kini saldo_minus_view (kolom Nomor PO tab Saldo Minus).
 _NOMOR3243_CACHE: dict = {"df": None, "map": {}}
 
 # v3.11.1 — jendela import file RI bulan-lalu (fn_3224/fn_4205 mode
@@ -271,106 +274,6 @@ def potensi_po_verifiable(in_detail) -> bool:
              "SOURCE IN"} <= _det_cols)
 
 
-def potensi_po_label_for(data: pd.DataFrame, in_detail, nama_barang: str,
-                         nama_resto: str, tanggal) -> str:
-    """Label keterangan utk SATU (pasangan, tanggal) — dipakai popup:
-    POTENSI_PO_LABEL bila kondisi menyala di tanggal itu, '' lainnya.
-    (lookup tipis di atas potensi_po_map — tidak menghitung ulang).
-    v3.11.59 — kunci lookup KANONIK (paritas _build_map: peta kini
-    ber-kunci norm_nama_*; pemanggil deviasi_popup meneruskan nama dari
-    data append1 yang sudah kanonik — norm idempoten)."""
-    try:
-        ti = int(float(tanggal))
-    except (TypeError, ValueError):
-        return ""
-    tgls = potensi_po_map(data, in_detail).get(
-        (norm_nama_barang_key(nama_barang),
-         norm_nama_resto_key(nama_resto)))
-    if tgls and ti in tgls:
-        return POTENSI_PO_LABEL
-    return ""
-
-
-def po_nomor_map(in_detail) -> dict:
-    """v3.11.40 — peta Nomor PO dari file 32.24 per (barang, resto, tgl).
-
-    {(Nama Barang, NAMA RESTO, Tanggal): "PO-001, PO-002, ..."} — Nomor PO
-    unik (di-dedup + urut) dari baris in_detail ber-SOURCE IN '32.24'
-    (file 3224 — Rincian Penerimaan Barang; kolom 'Nomor PO' hasil rename
-    'Nomor # PO' fn_3224). in_detail None/kosong/tak ber-Nomor PO → {}.
-    v3.11.59 — kunci (barang, resto) KANONIK norm_nama_* (dulu RAW
-    astype(str) — drift ejaan vs pemanggil kanonik → Nomor PO kosong).
-    v3.16.0 — FIX (audit V3 P-11): hasil di-CACHE per identitas frame
-    (pola _CACHE potensi_po_map) — tanpa cache, details_popup mengulang
-    norm series + groupby atas frame penuh di setiap double-click.
-
-    Dipakai kolom 'KETERANGAN PO' popup details (tab Pivot) — user: "Pop up
-    keterangan PO di pivot tabel kok gak muncul? itu ambil dari file 3224
-    keterangan PO kalau gak salah". Label potensi PO belum dibuat sering
-    KOSONG karena kondisi ketat (BM>0 + SO naik + 3224=0 + 9901=0 + tanggal
-    terverifiable); Nomor PO 3224 SELALU tersedia bila ada penerimaan →
-    kolom kini informatif (menampilkan PO yg tercatat di Accurate).
-
-    Catatan: Nomor PO muncul ⇒ 3224 penerimaan > 0 ⇒ kondisi '3224=0' label
-    potensi TIDAK terpenuhi (kedua info saling eksklusif per tanggal — popup
-    menampilkan SALAH SATU: Nomor PO bila ada penerimaan 3224, label potensi
-    bila 3224=0 dan kondisi lain terpenuhi, kosong bila keduanya tidak)."""
-    if _NOMOR_CACHE["in_detail"] is in_detail:
-        return _NOMOR_CACHE["map"]
-    out = _po_nomor_map_build(in_detail)
-    _NOMOR_CACHE["in_detail"] = in_detail
-    _NOMOR_CACHE["map"] = out
-    return out
-
-
-def _po_nomor_map_build(in_detail) -> dict:
-    """Body po_nomor_map (tanpa cache — dipanggil wrapper ber-cache)."""
-    if in_detail is None or getattr(in_detail, "empty", True):
-        return {}
-    cols = set(getattr(in_detail, "columns", []))
-    if not {"Nama Barang", "NAMA RESTO", "Tanggal", "SOURCE IN"} <= cols:
-        return {}
-    if "Nomor PO" not in cols:
-        return {}
-    # v3.11.59 — FIX (task 3-e bug 3): kunci KANONIK (dulu RAW astype(str)
-    # — "Air Mineral  600ML" file ≠ "AIR MINERAL 600ML" pemanggil →
-    # fallback Nomor PO 3224 kosong utk pasangan drifted).
-    det = pd.DataFrame({
-        "_b": norm_nama_barang_key_series(in_detail["Nama Barang"]),
-        "_r": norm_nama_resto_key_series(in_detail["NAMA RESTO"]),
-        "_t": pd.to_numeric(in_detail["Tanggal"], errors="coerce"),
-        "_s": in_detail["SOURCE IN"].astype(str).str.strip(),
-        "_p": in_detail["Nomor PO"].astype(str).str.strip(),
-    }).dropna(subset=["_t"])
-    mask = (det["_s"].str.startswith("32.24")
-            & (det["_p"] != "")
-            & (det["_p"].str.lower() != "nan"))
-    det = det[mask]
-    if det.empty:
-        return {}
-    det = det.assign(_t=lambda d: d["_t"].astype("int64"))
-    out: dict = {}
-    for (b, r, t), grp in det.groupby(["_b", "_r", "_t"])["_p"]:
-        pos = sorted(set(grp.tolist()))
-        out[(b, r, int(t))] = ", ".join(pos)
-    return out
-
-
-def po_nomor_for(in_detail, nama_barang: str, nama_resto: str,
-                 tanggal) -> str:
-    """Nomor PO 3224 utk SATU (pasangan, tanggal) — dipakai popup (lookup
-    tipis di atas po_nomor_map). '' bila tak ada penerimaan 3224 / Nomor PO
-    kosong / in_detail None. v3.11.59 — kunci lookup KANONIK (paritas
-    po_nomor_map)."""
-    try:
-        ti = int(float(tanggal))
-    except (TypeError, ValueError):
-        return ""
-    return po_nomor_map(in_detail).get(
-        (norm_nama_barang_key(nama_barang),
-         norm_nama_resto_key(nama_resto), ti), "")
-
-
 def po_nomor_map_3243(rincian_po_df) -> dict:
     """v3.11.41 — peta Nomor PO dari file 32.43 (Rincian Pesanan Pembelian)
     per pasangan (barang, resto), TANPA filter tanggal (Opsi A — user:
@@ -450,17 +353,6 @@ def _po_nomor_map_3243_build(rincian_po_df) -> dict:
         pos = sorted(set(grp.tolist()))
         out[(b, r)] = ", ".join(pos)
     return out
-
-
-def po_nomor_3243_for(rincian_po_df, nama_barang: str,
-                      nama_resto: str) -> str:
-    """Nomor PO 3244 utk SATU pasangan (barang, resto) — dipakai popup
-    (lookup tipis di atas po_nomor_map_3243). '' bila tak ada PO 3243 /
-    rincian_po_df None. v3.11.59 — kunci lookup KANONIK (paritas
-    po_nomor_map_3243)."""
-    return po_nomor_map_3243(rincian_po_df).get(
-        (norm_nama_barang_key(nama_barang),
-         norm_nama_resto_key(nama_resto)), "")
 
 
 def po_status_map_3243(rincian_po_df) -> dict:

@@ -4451,13 +4451,14 @@ def main():
         _row18("BRG Z", "RESTO Y", "1.SO", 25, 77.0),
     ])
     pr18 = build_popup_rows(pop_df18, "BRG X", "RESTO Y")
-    check("(v3.9.18→v3.11.9→v3.16.1) Popup rows: skema 13 kolom "
-          "(v3.11.9 +ACR/Avg COM/Avg ACR — hanya baris H ber-Avg; "
-          "v3.16.1 +Barang Masuk di kanan IN)",
+    check("(v3.9.18→v3.11.9→v3.16.1→v3.19.2) Popup rows: skema 12 kolom "
+          "(v3.11.9 +ACR/Avg COM/Avg ACR; v3.16.1 +Barang Masuk; "
+          "v3.19.2 −Keterangan PO — user: 'kolom keternagan PO juga "
+          "hapus aja ya')",
           list(pr18.columns) == ["Tanggal", "Saldo Akhir", "SO", "IN",
                                  "Barang Masuk", "Nomor", "Nomor PO",
                                  "COM", "ACR", "Avg COM", "Avg ACR",
-                                 "Deviasi", "Keterangan PO"],
+                                 "Deviasi"],
           f"got {list(pr18.columns)}")
     check("(v3.9.18) Popup rows: 3 tanggal (pasangan lain terfilter)",
           len(pr18) == 3, f"got {len(pr18)}")
@@ -4484,17 +4485,16 @@ def main():
           isinstance(pop18, DeviasiPopup))
     check("(v3.9.18) Popup judul memuat Nama Barang — Nama Resto (satuan)",
           pop18._title == "BRG X — RESTO Y  (GR)", f"got {pop18._title!r}")
-    check("(v3.9.18→v3.9.55→v3.11.9→v3.16.1) Popup tabel: 13 kolom "
-          "persis (URUTAN v3.9.55 + v3.11.9 + v3.16.1: Tanggal, SO, "
-          "Saldo Akhir, Deviasi, COM, ACR, Avg COM, Avg ACR, IN, "
-          "Barang Masuk, Nomor, Nomor PO, Keterangan PO — user: 'ACR "
-          "per tanggal + Avg COM & Avg ACR hanya di baris H' + "
-          "'tambahain kolom barang masuk')",
+    check("(v3.9.18→v3.9.55→v3.11.9→v3.16.1→v3.19.2) Popup tabel: 12 "
+          "kolom persis (URUTAN v3.9.55 + v3.11.9 + v3.16.1: Tanggal, "
+          "SO, Saldo Akhir, Deviasi, COM, ACR, Avg COM, Avg ACR, IN, "
+          "Barang Masuk, Nomor, Nomor PO — v3.19.2 −Keterangan PO: "
+          "user: 'kolom keternagan PO juga hapus aja ya')",
           list(pop18.tree["columns"]) == ["Tanggal", "SO", "Saldo Akhir",
                                           "Deviasi", "COM", "ACR",
                                           "Avg COM", "Avg ACR", "IN",
                                           "Barang Masuk", "Nomor",
-                                          "Nomor PO", "Keterangan PO"],
+                                          "Nomor PO"],
           f"got {list(pop18.tree['columns'])}")
     _pk18 = list(pop18.tree.get_children(""))
     check("(v3.9.18) Popup tabel: 3 baris; baris-1 bulan lalu '26•'",
@@ -19645,39 +19645,36 @@ def main():
           _PO_LBL in _cek_h4 and _PO_LBL not in _cek_h3,
           f"H4={_cek_h4!r} H3={_cek_h3!r}")
 
-    # -- (d) popup deviasi: kolom Keterangan PO --------------------------
+    # -- (d) popup deviasi: kolom Keterangan PO DIHAPUS (v3.19.2) -------
     from src.ui.deviasi_popup import build_popup_rows as _bpr86
-    _pop86 = _bpr86(_data86, "AYAM", "R1", satuan="GR", in_detail=_det86)
-    _ket86 = dict(zip(_pop86["Tanggal"], _pop86["Keterangan PO"]))
-    check("(v3.11) Popup deviasi GR/PCS: kolom 'Keterangan PO' terisi di "
-          "tanggal trigger (tgl 4) & kosong di tanggal lain; tanpa "
-          "in_detail → kolom ada tapi kosong (pemanggil lama)",
-          list(_ket86.values()).count(_PO_LBL) == 1
-          and _ket86.get("4") == _PO_LBL
-          and _bpr86(_data86, "AYAM", "R1")["Keterangan PO"]
-          .eq("").all(),
-          f"got {_ket86}")
+    _pop86 = _bpr86(_data86, "AYAM", "R1", satuan="GR")
+    check("(v3.19.2) Popup deviasi GR/PCS: kolom 'Keterangan PO' "
+          "DIHAPUS + param in_detail dibuang (user: 'POP up di tab "
+          "deviasi gr dan pcs kolom keternagan PO juga hapus aja ya, "
+          "hapus juga dead code nya') — potensi PO tetap hidup sbg "
+          "segmen CEK tabel (cek (c) di atas), bukan kolom popup",
+          "Keterangan PO" not in list(_pop86.columns)
+          and "Nomor PO" in list(_pop86.columns)
+          and _PO_LBL in _cek_h4,
+          f"cols={list(_pop86.columns)}")
 
     # -- (e) popup pivot: KATEGORI & SOURCE KIRIMAN diganti KETERANGAN PO -
     import inspect as _inspect86
 
     from src.ui.details_popup import show_details_popup as _sdp86
     _popd86 = _sdp86(root, _data86, nama_barang="AYAM",
-                     jenis="5.BARANG MASUK", tanggal=4, in_detail=_det86)
+                     jenis="5.BARANG MASUK", tanggal=4)
     wait_view(root, _popd86)
     _cols86 = list(_popd86.tree["columns"])
-    _kids86 = list(_popd86.tree.get_children(""))
-    _ketd86 = _popd86.tree.set(_kids86[0], "KETERANGAN PO") \
-        if _kids86 else ""
-    check("(v3.11) Popup pivot: kolom KATEGORI & SOURCE KIRIMAN DIHAPUS "
-          "→ diganti KETERANGAN PO (user: 'hapus kategori dan source "
-          "kiriman ganti dengan keterangan PO')",
+    check("(v3.19.2) Popup pivot: kolom KETERANGAN PO DIHAPUS + param "
+          "in_detail/rincian_po_df dibuang (user: 'pop up di tab pivot "
+          "kolom keterangan PO hapus aja ... hapus juga dead code nya') "
+          "— KATEGORI & SOURCE KIRIMAN tetap tidak ada (dihapus v3.11); "
+          "Nomor/Nomor PO (dari data baris) tetap tampil",
           "KATEGORI" not in _cols86 and "SOURCE KIRIMAN" not in _cols86
-          and "KETERANGAN PO" in _cols86,
+          and "KETERANGAN PO" not in _cols86
+          and "Nomor PO" in _cols86,
           f"got {_cols86}")
-    check("(v3.11) Popup pivot: nilai KETERANGAN PO = label potensi di "
-          "baris (pasangan × tanggal trigger)",
-          _ketd86 == _PO_LBL, f"got {_ketd86!r}")
     _popd86.destroy()
 
     # -- (f) export selisih: urut KRONOLOGIS + COM kanan Hasil SO ---------
@@ -24280,10 +24277,12 @@ def main():
     _pop106 = _sdp106(root, _df106, "BRG BM", "R106", satuan="GR", h=25)
     root.update()
     _cols106 = list(_pop106.tree["columns"])
-    check("(v3.16.1) Popup GUI: 'Barang Masuk' di KANAN IN (13 kolom)",
+    check("(v3.16.1→v3.19.2) Popup GUI: 'Barang Masuk' di KANAN IN "
+          "(12 kolom — v3.19.2 −Keterangan PO)",
           "Barang Masuk" in _cols106
           and _cols106.index("Barang Masuk") == _cols106.index("IN") + 1
-          and len(_cols106) == 13, f"got {_cols106}")
+          and len(_cols106) == 12
+          and "Keterangan PO" not in _cols106, f"got {_cols106}")
     _k106 = next(k for k in _pop106.tree.get_children("")
                  if _pop106.tree.set(k, "Tanggal") == "24")
     check("(v3.16.1) Popup GUI: baris tgl 24 BM '4' vs IN '2' "

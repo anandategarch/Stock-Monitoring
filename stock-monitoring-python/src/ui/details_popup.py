@@ -25,7 +25,6 @@ lama (followup / analisa kronis / saldo minus / test) tak berubah.
 import contextlib
 import tkinter as tk
 from tkinter import ttk
-from typing import Optional
 
 import pandas as pd
 
@@ -71,11 +70,9 @@ from .widgets import (
 
 # Column definitions: (column_id, width, anchor)
 # v3.11 — kolom KATEGORI & SOURCE KIRIMAN DIHAPUS, diganti KETERANGAN
-# PO (user: "Pop up di tab deviasi gr dan deviasi pcs dan pivot tabel
-# hapus kategori dan source kiriman ganti dengna keterangan PO"):
-# keterangan PO = "Potensi PO belum dibuat" per baris (pasangan ×
-# tanggal — po_keterangan; diisi bila show_details_popup menerima
-# in_detail — jalur pivot; pemanggil tanpa in_detail → kolom kosong).
+# v3.19.2 — kolom tampilan "KETERANGAN PO" DIHAPUS (user: "pop up di
+# tab pivot kolom keterangan PO hapus aja ... hapus juga dead code nya")
+# — bersama peta pengisinya & param in_detail/rincian_po_df.
 # Filter KATEGORI pivot (kategori_match_mask) TETAP berfungsi — ia
 # memfilter kolom DATA df['KATEGORI'], bukan kolom tampilan popup.
 COLUMNS = [
@@ -87,8 +84,11 @@ COLUMNS = [
     ("Nomor", 130, "w"),
     ("Nomor PO", 130, "w"),
     ("#Tgl/Jam Pembuatan IT", 140, "w"),
-    ("KETERANGAN PO", 170, "w"),
 ]
+# v3.19.2 — kolom "KETERANGAN PO" DIHAPUS (user: "pop up di tab pivot
+# kolom keterangan PO hapus aja ... hapus juga dead code nya") — peta
+# pengisinya (potensi_po_map/po_nomor_map/po_nomor_map_3243 + param
+# in_detail/rincian_po_df) ikut dibongkar; kolom Nomor & Nomor PO tetap.
 
 COL_IDS = [c[0] for c in COLUMNS]
 
@@ -901,8 +901,6 @@ def show_details_popup(parent, data: pd.DataFrame, nama_barang: str = None,
                         jenis: str = None, tanggal=None,
                         filters: dict = None, show_maximize: bool = True,
                         tgl_range=None, scols_cache: "dict | None" = None,
-                        in_detail: pd.DataFrame | None = None,
-                        rincian_po_df: pd.DataFrame | None = None,
                         with_barang_masuk: bool = False):
     """Filter data + show popup.
 
@@ -929,20 +927,10 @@ def show_details_popup(parent, data: pd.DataFrame, nama_barang: str = None,
     langsung (guard len == n_base). Popup TIDAK menyimpan kolom cache
     di df → export/copy/tree tak pernah melihatnya.
 
-    v3.11 — param ``in_detail`` (rincian IN per sumber 42.05/32.24/99.01
-    dari view — jalur PIVOT): mengisi kolom tampilan "KETERANGAN PO"
-    (potensi PO belum dibuat per pasangan × tanggal — po_keterangan;
-    peta dihitung atas FRAME PENUH ``data`` karena filter jenis/tanggal
-    popup membuang baris BM/SO yang justru menentukan trigger). None /
-    pemanggil lama (komparasi/laporan/followup) → kolom kosong.
-    v3.11.41 — param ``rincian_po_df`` (Rincian Pesanan Pembelian 32.43
-    dari app — Opsi A user: "Nomor PO dari file 3243"): kolom KETERANGAN
-    PO kini prioritas NOMOR PO dari 3243 (semua PO pasangan, TANPA filter
-    tanggal — po_nomor_map_3243; lebih lengkap: semua PO termasuk yg
-    belum diterima / Menunggu); fallback Nomor PO dari 3224 (per tanggal
-    — po_nomor_map) bila 3243 tidak tersedia; lalu label 'Potensi PO
-    belum dibuat' bila keduanya tidak ada. None / pemanggil lama →
-    jalur 3224/label potensi (perilaku v3.11.40).
+    v3.19.2 — kolom "KETERANGAN PO" + param ``in_detail`` /
+    ``rincian_po_df`` DIHAPUS (user: "pop up di tab pivot kolom
+    keterangan PO hapus aja ... hapus juga dead code nya") — Nomor PO
+    per baris (dari data) tetap tampil lewat kolom "Nomor PO" biasa.
 
     v3.13.2 — param ``with_barang_masuk`` (jalur PIVOT — user: "cek
     bagian tab pivot waktu pop up bisa gak tampilan juga kolom barang
@@ -950,7 +938,7 @@ def show_details_popup(parent, data: pd.DataFrame, nama_barang: str = None,
     '5.BARANG MASUK' per pasangan × Tanggal) disisip setelah NILAI.
     Peta dihitung dari FRAME PENUH ``data`` — df ter-filter popup
     umumnya justru membuang baris BM (double-click baris 4.IN / 1.SO
-    dsb.), persis pola peta KETERANGAN PO di atas. None/kosong →
+    dsb.), pola peta kanonik norm_nama_* (konvensi v3.11.59). None/kosong →
     kolom tetap tampil kosong (data tanpa baris BM). Default False →
     pemanggil lama (followup / analisa kronis / saldo minus) tak
     berubah.
@@ -1142,100 +1130,18 @@ def show_details_popup(parent, data: pd.DataFrame, nama_barang: str = None,
     title = " / ".join(title_parts) if title_parts else "All Data"
     filter_info = ", ".join(filter_info_parts) if filter_info_parts else ""
 
-    # v3.11 — KETERANGAN PO per baris (pasangan × tanggal baris itu):
-    # "Potensi PO belum dibuat" bila trigger menyala (BM ada + SO naik +
-    # 3224=0 + 9901=0, pasangan eksternal/campuran/ada-di-file-32.24).
-    # Peta dihitung atas FRAME PENUH data (df filter popup bisa membuang
-    # baris BM/SO penentu trigger) + di-cache per identitas → double-
-    # click berulang gratis. Tanpa in_detail → kolom kosong (dipenuhi
-    # "" otomatis oleh _prepare_rows — pemanggil lama tak berubah).
-    #
-    # v3.11.40 — (user: "Pop up keterangan PO di pivot tabel kok gak
-    # muncul? itu ambil dari file 3224 keterangan PO kalau gak salah"):
-    # label potensi sering KOSONG (kondisi ketat); kini kolom JUGA
-    # menampilkan Nomor PO dari file 3224 (in_detail SOURCE IN '32.24',
-    # kolom 'Nomor PO') bila ada penerimaan tercatat.
-    #
-    # v3.11.41 — OPSI A (user: "Nomor PO dan keterangan dari file 3243
-    # ... coba cek mendalam" → pilih Opsi A "tampilkan SEMUA PO utk
-    # pasangan bulan ini"): kolom KETERANGAN PO kini prioritas NOMOR PO
-    # dari file 32.43 (Rincian Pesanan Pembelian — rincian_po_df; Nomor #
-    # = Nomor PO, resto dari Cabang PO via resto_from_cabang_po; SEMUA
-    # PO pasangan TANPA filter tanggal — lebih lengkap: semua PO
-    # termasuk yg belum diterima / "Menunggu diproses"). Fallback Nomor
-    # PO dari 3224 (per tanggal — po_nomor_map) bila 3243 tidak tersedia
-    # utk pasangan itu. Lalu label 'Potensi PO belum dibuat' bila keduanya
-    # tidak ada (pasangan tanpa PO 3243 + tanpa penerimaan 3224 + kondisi
-    # potensi terpenuhi).
-    # v3.13.0 — POTENSI PO (user: "potensi PO"): label potensi TAK
-    # lagi ditenggelamkan oleh 3243 — "3243 ada ⇒ PO sudah dibuat"
-    # asumsi terlalu kuat (PO 3243 bisa dari bulan lain / sudah
-    # selesai / utk qty berbeda), dulu keberadaannya mematikan label
-    # utk SEMUA tanggal pasangan; kini label tanggal-spesifik TETAP
-    # tampil BERDAMPING dgn nomor PO ("ada PO tercatat, tapi penerimaan
-    # tanggal ini belum" — saling melengkapi, bukan kontradiksi).
-    # Kunci lookup kini KANONIK norm_nama_* (peta ber-kunci kanonik
-    # sejak v3.11.59 tapi sisi pemanggil masih RAW astype(str) — frame
-    # non-kanonik miss senyap; kelas bug yang sama dgn v3.11.59).
-    # Tanpa rincian_po_df & in_detail → kolom kosong.
-    if in_detail is not None and df is not None and not df.empty:
-        # v3.16.0 — FIX (audit V3 P-5): normalisasi SERI (bukan astype(str)
-        # + norm scalar per baris) — NaN resto kini jadi sentinel '\x00NA'
-        # PERSIS sisi peta (norm scalar atas astype(str) menghasilkan
-        # 'NAN' ≠ sentinel → baris resto-NaN tak pernah cocok dgn peta);
-        # sekaligus menghapus norm per-baris (lebih cepat).
-        from ..pipeline.helpers import (
-            norm_nama_barang_key_series as _nbks_dp,
-        )
-        from ..pipeline.helpers import (
-            norm_nama_resto_key_series as _nrks_dp,
-        )
-        from .po_keterangan import (
-            POTENSI_PO_LABEL,
-            po_nomor_map,
-            po_nomor_map_3243,
-            potensi_po_map,
-        )
-        _po_m = potensi_po_map(data, in_detail)
-        _nomor_m_3224 = po_nomor_map(in_detail)
-        _nomor_m_3243 = (po_nomor_map_3243(rincian_po_df)
-                         if rincian_po_df is not None else {})
-        if _po_m or _nomor_m_3224 or _nomor_m_3243:
-            _b_s = _nbks_dp(df["Nama Barang"])
-            _r_s = _nrks_dp(df["NAMA RESTO"])
-            _t_s = pd.to_numeric(df["Tanggal"], errors="coerce")
-            _ket = []
-            for _kb, _kr, _tt in zip(_b_s, _r_s, _t_s):
-                # v3.13.0 — kunci KANONIK kedua sisi (norm idempoten utk
-                # frame yang sudah kanonik; drift ejaan kini cocok).
-                _parts: list = []
-                # 1. Prioritas: Nomor PO dari 3243 (semua PO pasangan)
-                _po_3243 = _nomor_m_3243.get((_kb, _kr))
-                if _po_3243:
-                    _parts.append(_po_3243)
-                else:
-                    # 2. Fallback: Nomor PO dari 3224 (per tanggal) bila
-                    #    3243 tidak ada utk pasangan ini
-                    if _tt is not None and pd.notna(_tt):
-                        _po_3224 = _nomor_m_3224.get((_kb, _kr, int(_tt)))
-                        if _po_3224:
-                            _parts.append(_po_3224)
-                # 3. v3.13.0 — label potensi tanggal-spesifik TETAP
-                #    tampil walau 3243/3224 ada (PO lama tak lagi
-                #    menenggelamkan potensi tanggal ini).
-                if _po_m and _tt is not None and pd.notna(_tt):
-                    _tg = _po_m.get((_kb, _kr))
-                    if _tg and int(_tt) in _tg:
-                        _parts.append(POTENSI_PO_LABEL)
-                _ket.append(" · ".join(_parts) if _parts else "")
-            df = df.assign(**{"KETERANGAN PO": _ket})
+    # v3.19.2 — blok pengisi KETERANGAN PO DIHAPUS BERSAMA KOLOMNYA
+    # (user: "pop up di tab pivot kolom keterangan PO hapus aja ...
+    # hapus juga dead code nya") — potensi/nomor-PO-per-tanggal popup
+    # lenyap; kolom "Nomor PO" data baris tetap; potensi PO tetap hidup
+    # sbg segmen CEK tab 📦/🧩 (deviasi_view.potensi_po_map).
 
     # v3.13.2 — KOLOM "BARANG MASUK" (jalur pivot): qty rekap resto
     # (JENIS '5.BARANG MASUK') per pasangan × Tanggal TIAP BARIS popup.
     # Peta dibangun dari FRAME PENUH ``data`` — df popup ter-filter
     # jenis/tanggal umumnya tidak memuat baris BM (mis. double-click
     # baris 4.IN) → lookup dari df sendiri selalu kosong. Kunci KANONIK
-    # norm_nama_* (paritas peta KETERANGAN PO di atas; drift ejaan
+    # norm_nama_* (pola kunci kanonik v3.11.59; drift ejaan
     # tetap cocok). Tanpa baris BM utk (pasangan, tgl) → None → tampil
     # kosong (dibedakan dari BM terekam 0 → '-').
     _bm_columns = None

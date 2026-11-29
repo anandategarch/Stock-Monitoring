@@ -3,8 +3,10 @@ deviasi_popup.py — Popup ringkas per tanggal utk tab Deviasi GR/PCS
 (dibuka dengan double-click baris; judul = Nama Barang + Nama Resto).
 
 Kolom: Tanggal · SO · Saldo Akhir · Deviasi (= SO − Saldo Akhir) ·
-COM · ACR · Avg COM · Avg ACR · IN · Barang Masuk · Nomor · Nomor PO ·
-Keterangan PO.
+COM · ACR · Avg COM · Avg ACR · IN · Barang Masuk · Nomor · Nomor PO.
+(v3.19.2 — kolom "Keterangan PO" DIHAPUS — user: "pop up di tab
+pivot kolom keterangan PO hapus aja. POP up di tab deviasi gr dan pcs
+kolom keternagan PO juga hapus aja ya, hapus juga dead code nya".)
 
 - Semua angka difilter SATUAN baris yang diklik (GR atau non-GR).
 - COM = pemakaian harian aktual: com(t) = so_prev(t) + IN(t) − BK(t) −
@@ -14,8 +16,7 @@ Keterangan PO.
   (rata-rata t=1..H−1) hanya diisi di baris Tanggal H.
 - Nomor = dokumen IN per tanggal (IT. = pemindahan 42.05, RI. =
   penerimaan 32.24; >1 digabung koma, didedup + diurut); Nomor PO =
-  pesanan pembelian baris 4.IN; Keterangan PO = potensi PO belum
-  dibuat (po_keterangan).
+  pesanan pembelian baris 4.IN.
 - Barang Masuk = Σ qty 5.BARANG MASUK (rekap resto) per tanggal —
   pembanding langsung IN sistem vs BM rekap (formula pivot
   7.Selisih IN = BM − IN; pola popup Pivot v3.13.2), satuan-scoped
@@ -111,11 +112,6 @@ COLUMNS = [
     ("Barang Masuk", 100, "e"),
     ("Nomor", 200, "w"),
     ("Nomor PO", 190, "w"),
-    # v3.11 — keterangan PO (user: "Pop up di tab deviasi gr dan deviasi
-    # pcs dan pivot tabel hapus kategori dan source kiriman ganti
-    # dengna keterangan PO"): potensi PO belum dibuat per tanggal
-    # (logika sama dgn segmen CEK tabel — po_keterangan).
-    ("Keterangan PO", 170, "w"),
 ]
 
 COL_IDS = [c[0] for c in COLUMNS]
@@ -1115,7 +1111,6 @@ def _com_d_median(df: pd.DataFrame, nama_barang: str, nama_resto: str,
 
 def build_popup_rows(data: pd.DataFrame, nama_barang: str,
                      nama_resto: str, satuan: str | None = None,
-                     in_detail: pd.DataFrame | None = None,
                      h: int | None = None,
                      saldo_sistem_map: dict | None = None,
                      saldo_sistem_mode: str = "4217"
@@ -1159,11 +1154,11 @@ def build_popup_rows(data: pd.DataFrame, nama_barang: str,
     dimodelkan indeks pivot. None = tanpa filter satuan (perilaku lama
     utk pemanggil lain).
 
-    v3.11 — kolom "Keterangan PO" (in_detail diberikan): potensi PO
-    belum dibuat per tanggal (BM ada + SO naik + 3224=0 + 9901=0,
-    pasangan eksternal/campuran/ada-di-32.24 — po_keterangan; level
-    PASANGAN, tidak dibedakan per grup satuan — sama dgn segmen CEK
-    tabel utama). in_detail None/pemanggil lama → kolom kosong semua.
+    v3.19.2 — kolom "Keterangan PO" + param in_detail DIHAPUS (user:
+    "pop up di tab deviasi gr dan pcs kolom keternagan PO juga hapus
+    aja ya, hapus juga dead code nya") — potensi PO tetap hidup sbg
+    segmen CEK tabel utama (po_keterangan.potensi_po_map di
+    deviasi_view, TIDAK dihapus).
 
     v3.11.9 — kolom "ACR" + "Avg COM" / "Avg ACR" (h diberikan):
     ACR = Σ 9.ACR per tanggal (pemakaian sistem); Avg COM / Avg ACR
@@ -1202,7 +1197,7 @@ def build_popup_rows(data: pd.DataFrame, nama_barang: str,
     empty = pd.DataFrame(columns=["Tanggal", "Saldo Akhir", "SO", "IN",
                                   "Barang Masuk", "Nomor", "Nomor PO",
                                   "COM", "ACR", "Avg COM", "Avg ACR",
-                                  "Deviasi", "Keterangan PO"])
+                                  "Deviasi"])
     if data is None or data.empty:
         return empty
 
@@ -1371,15 +1366,6 @@ def build_popup_rows(data: pd.DataFrame, nama_barang: str,
         if _med_info is not None:
             _med_d, _d_h = _med_info[0], _med_info[1]
 
-    # v3.11 — KETERANGAN PO per tanggal (potensi PO belum dibuat —
-    # logika & scope sama dgn segmen CEK tabel; level pasangan).
-    # Perhitungan di-cache per identitas (data, in_detail) → popup
-    # berulang tidak menghitung ulang (pola _PERF_CACHE modul ini).
-    from .po_keterangan import potensi_po_label_for
-    out["Keterangan PO"] = [
-        potensi_po_label_for(data, in_detail, nama_barang, nama_resto, t)
-        for t in out["_t"]]
-
     # label tampilan + urut kronologis (numerik — negatif abs 25..31
     # < positif 101..131, jadi bulan lalu dulu lalu 1..31)
     out["Tanggal"] = out["_t"].map(_fmt_tanggal)
@@ -1396,7 +1382,7 @@ def build_popup_rows(data: pd.DataFrame, nama_barang: str,
 
     res = out[["Tanggal", "Saldo Akhir", "SO", "IN", "Barang Masuk",
                "Nomor", "Nomor PO", "COM", "ACR", "Avg COM", "Avg ACR",
-               "Deviasi", "Keterangan PO"]]
+               "Deviasi"]]
     # v3.11.9 — ekspos info rata-rata utk footer popup (set pada frame
     # FINAL — pandas attrs tidak selalu propagasi lewat seleksi kolom).
     if h is not None:
@@ -1412,7 +1398,6 @@ def build_popup_rows(data: pd.DataFrame, nama_barang: str,
 def show_deviasi_popup(parent, data: pd.DataFrame, nama_barang: str,
                        nama_resto: str, satuan: str | None = None,
                        h: int | None = None,
-                       in_detail: pd.DataFrame | None = None,
                        saldo_sistem_map: dict | None = None,
                        saldo_sistem_mode: str = "4217",
                        mark_tgl=None):
@@ -1427,9 +1412,9 @@ def show_deviasi_popup(parent, data: pd.DataFrame, nama_barang: str,
     bagian tanggal nya yang terpicu nya"). None/pemanggil lama → tanpa
     penanda (perilaku tab 📦/🧩 tak berubah).
 
-    v3.11 — in_detail: rincian IN per sumber (42.05/32.24/99.01) dari
-    view — sumber kolom "Keterangan PO" (potensi PO belum dibuat);
-    None/pemanggil lama → kolom kosong (test kompatibel).
+    v3.19.2 — param in_detail DIHAPUS bersama kolom "Keterangan PO"
+    (user: "kolom keternagan PO juga hapus aja ya, hapus juga dead
+    code nya") — potensi PO tetap hidup sbg segmen CEK tabel utama.
 
     v3.11.59 — FIX POPUP 42.17 (P1): saldo_sistem_map +
     saldo_sistem_mode diteruskan dari view (peta folder '6. 42.17' +
@@ -1443,7 +1428,7 @@ def show_deviasi_popup(parent, data: pd.DataFrame, nama_barang: str,
         title += f"  ({satuan})"
 
     rows = build_popup_rows(data, nama_barang, nama_resto, satuan=satuan,
-                            in_detail=in_detail, h=h,
+                            h=h,
                             saldo_sistem_map=saldo_sistem_map,
                             saldo_sistem_mode=saldo_sistem_mode)
     h_label = _fmt_tanggal(h) if h is not None else ""

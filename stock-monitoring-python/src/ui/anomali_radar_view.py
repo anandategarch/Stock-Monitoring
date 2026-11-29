@@ -350,13 +350,16 @@ class AnomaliRadarView(tk.Frame):
     # DATA
     # ------------------------------------------------------------------
     def load_data(self, data: pd.DataFrame,
-                  in_detail: pd.DataFrame | None = None,
                   harga_map: dict | None = None,
                   konversi_map: dict | None = None,
                   saldo_sistem_map: dict | None = None):
-        """Data baru dari pipeline (pola fan-out _on_pipeline_done app)."""
+        """Data baru dari pipeline (pola fan-out _on_pipeline_done app).
+
+        v3.19.2 — param in_detail DIHAPUS (sumber kolom popup Keterangan
+        PO yang dihapus; deret deviasi engine kini dibaca langsung dari
+        frame).
+        """
         self.data = data
-        self.in_detail = in_detail
         self.harga_map = harga_map or {}
         self.konversi_map = konversi_map
         self.saldo_sistem_map = saldo_sistem_map or {}
@@ -973,7 +976,8 @@ class AnomaliRadarView(tk.Frame):
             satuan=(str(rec.get("satuan"))
                     if str(rec.get("satuan") or "-") != "-" else None),
             h=self.tanggal_h,
-            in_detail=self.in_detail,
+            # v3.19.2 — param in_detail popup DIHAPUS bersama kolom
+            # "Keterangan PO" (potensi PO tetap hidup di segmen CEK).
             saldo_sistem_map=self.saldo_sistem_map,
             saldo_sistem_mode=self.saldo_sistem_mode,
             mark_tgl=(int(_tgl_shift)
