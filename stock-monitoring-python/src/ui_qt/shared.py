@@ -78,12 +78,15 @@ def parse_num_id(s) -> float:
     """Parser sort format Indonesia (parity DeviasiView._parse_num_id).
 
     '1.234' = 1234, '(1.234)' = -1234, '-' = 0, '12,5' = 12.5,
-    '26,97%' = 26.97, 'Rp 1.825' = 1825.
+    '26,97%' = 26.97, 'Rp 1.825' = 1825. Ekstensi radar Qt:
+    '\u00d72,5' = 2.5 (rasio), '3 hari' = 3 (durasi), '\u00d7\u221e' = inf.
     """
     s = str(s).replace("%", "").replace("—", "").replace("Rp", "") \
-        .strip()
+        .replace("×", "").strip()
     if s in ("-", ""):
         return 0.0
+    if "∞" in s:  # '×∞' — rasio level-0 baseline
+        return float("inf")
     neg = s.startswith("(") and s.endswith(")")
     if neg:
         s = s[1:-1]
@@ -91,5 +94,9 @@ def parse_num_id(s) -> float:
     try:
         v = float(s)
     except ValueError:
-        return 0.0
+        # '3 hari' / '5 dtk' (kolom Durasi radar) — angka pertama;
+        # string tanpa angka = 0.0 (perilaku lama).
+        import re
+        m = re.match(r"\s*(-?\d+(?:\.\d+)?)", s)
+        v = float(m.group(1)) if m else 0.0
     return -v if neg else v

@@ -14,7 +14,12 @@ import traceback
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
-    QApplication, QLabel, QMainWindow, QMessageBox, QStatusBar, QTabWidget,
+    QApplication,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QStatusBar,
+    QTabWidget,
     QWidget,
 )
 
@@ -128,6 +133,8 @@ class MainWindow(QMainWindow):
             self._tabs.addTab(self._views[key], label)
         self._tabs.currentChanged.connect(self._on_tab_changed)
         self.setCentralWidget(self._tabs)
+        # callback lintas-view (EmptyState CTA 'Jalankan Pipeline')
+        self.ctx.go_to_tab = self._go_tab
         # shortcut Ctrl+1..9/0
         for i, (label, _k) in enumerate(_TABS):
             act = QAction(f"Pindah ke {label}", self)
@@ -164,6 +171,14 @@ class MainWindow(QMainWindow):
                 self.ctx.set_status("⚠ Render tab gagal (lihat log)",
                                     "error")
 
+    def _go_tab(self, key: str) -> None:
+        """Pindah tab by-key (dipakai CTA EmptyState 'Jalankan Pipeline'
+        + auto-switch pasca pipeline — parity Tk notebook.select)."""
+        for i, (_label, k) in enumerate(_TABS):
+            if k == key:
+                self._tabs.setCurrentIndex(i)
+                return
+
     def _on_tab_shortcut(self, _checked: bool = False) -> None:
         idx = self.sender().property("tab_index")
         if isinstance(idx, int):
@@ -177,7 +192,7 @@ class MainWindow(QMainWindow):
 
     def _on_data_ready(self) -> None:
         df = self.ctx.append1_df
-        self._act_export.setEnabled(df is not None and not df.empty)
+        self._act_export.setEnabled(self._any_export_data())
         # auto-resolve follow up pasca pipeline (parity Tk)
         try:
             resolved = self.ctx.followup_store.auto_resolve_pending(df)
@@ -186,6 +201,18 @@ class MainWindow(QMainWindow):
                              "yang deviasinya sudah normal")
         except Exception:
             _LOG.debug("auto_resolve gagal", exc_info=True)
+        # AUDIT FIX (parity Tk): pindah ke tab 🧮 Pivot setelah pipeline
+        # selesai (notebook.select(tab_pivot) Tk).
+        self._go_tab("pivot")
+
+    def _any_export_data(self) -> bool:
+        """Parity Tk _export_excel guard: salah satu dari 4 dataset."""
+        for dfk in (self.ctx.append1_df, self.ctx.rincian_po_df,
+                    self.ctx.in_detail_df,
+                    (self.ctx.audit_result or {}).get("df")):
+            if dfk is not None and not dfk.empty:
+                return True
+        return False
 
     def _update_followup_badge(self) -> None:
         n = self.ctx.followup_count()
@@ -195,7 +222,10 @@ class MainWindow(QMainWindow):
 
     def _update_radar_badge(self, n: int) -> None:
         idx = [i for i, (_l, k) in enumerate(_TABS) if k == "radar"][0]
-        self._tabs.setTabText(idx, f"🚨 Radar Anomali ({n})")
+        # badge disembunyikan saat 0 (parity Tk _set_tab_label)
+        self._tabs.setTabText(
+            idx, "🚨 Radar Anomali" if not n
+            else f"🚨 Radar Anomali ({n})")
 
     # ------------------------------------------------------------
     def _on_refresh_sources(self) -> None:
@@ -223,13 +253,17 @@ class MainWindow(QMainWindow):
             self._views["proses"]._start()
 
     def _on_export(self) -> None:
-        df = self.ctx.append1_df
-        if df is None or df.empty:
+        """Export app-level — PARITY PENUH Tk _export_excel (dulu hanya
+        2 sheet): PIVOT (pertama) · Append1 · Rincian PO (+Nama Resto) ·
+        Rincian IN · Laporan Deviasi (Audit) ('25\u2022' + legend) —
+        tulis tmp + os.replace atomik, di worker thread."""
+        if not self._any_export_data():
             QMessageBox.information(
                 self, "Export", "Belum ada data — jalankan pipeline dulu.")
             return
-        from PySide6.QtWidgets import QFileDialog
         from datetime import datetime
+
+        from PySide6.QtWidgets import QFileDialog
         stamp = datetime.now().strftime("%Y%m%d_%H%M")
         path, _f = QFileDialog.getSaveFileName(
             self, "Export Excel",
@@ -237,26 +271,96 @@ class MainWindow(QMainWindow):
             "Excel Workbook (*.xlsx)")
         if not path:
             return
+        import os
+
         from .workers import FunctionWorker
+        ctx = self.ctx
+        append1_df = ctx.append1_df
+        rincian_po_df = ctx.rincian_po_df
+        in_detail_df = ctx.in_detail_df
+        audit_df = ((ctx.audit_result or {}).get("df")
+                    if ctx.audit_result else None)
+        tmp_path = path + ".tmp.xlsx"
 
         def work():
+            import contextlib
+
             import pandas as pd
-            out = {"path": path, "n": 0}
-            with pd.ExcelWriter(path, engine="openpyxl") as wr:
-                df.to_excel(wr, sheet_name="APPEND1", index=False)
-                out["n"] += len(df)
-                if self.ctx.rincian_po_df is not None:
-                    self.ctx.rincian_po_df.to_excel(
-                        wr, sheet_name="RINCIAN PO", index=False)
-                    out["n"] += len(self.ctx.rincian_po_df)
-            return out
+
+            from src.ui.export_sheets import (
+                add_pivot_sheet,
+                tgl_label,
+            )
+            from src.ui.rincian_po_view import _resto_name
+            _ok = False
+            try:
+                with pd.ExcelWriter(tmp_path, engine="openpyxl") as wr:
+                    # sheet PIVOT ditulis DULU → tab pertama (parity Tk)
+                    add_pivot_sheet(wr, append1_df)
+                    if append1_df is not None and not append1_df.empty:
+                        append1_df.to_excel(wr, sheet_name="Append1",
+                                            index=False)
+                    if rincian_po_df is not None \
+                            and not rincian_po_df.empty:
+                        po_export = rincian_po_df.copy()
+                        nama_resto = (po_export["Cabang PO"].map(_resto_name)
+                                      if "Cabang PO" in po_export.columns
+                                      else "")
+                        po_cols = list(po_export.columns)
+                        pos = (po_cols.index("Tanggal") + 1
+                               if "Tanggal" in po_cols else 0)
+                        po_export.insert(pos, "Nama Resto", nama_resto)
+                        po_export.to_excel(wr, sheet_name="Rincian PO",
+                                           index=False)
+                    if in_detail_df is not None \
+                            and not in_detail_df.empty:
+                        in_detail_df.to_excel(wr, sheet_name="Rincian IN",
+                                              index=False)
+                    if audit_df is not None and not audit_df.empty:
+                        _aud = audit_df.copy()
+                        _aud_lalu = False
+                        if "Tanggal" in _aud.columns:
+                            _aud["Tanggal"] = _aud["Tanggal"].map(tgl_label)
+                            _aud_lalu = any(
+                                str(v).endswith("\u2022")
+                                for v in _aud["Tanggal"])
+                        _aud.to_excel(
+                            wr, sheet_name="Laporan Deviasi (Audit)",
+                            index=False)
+                        if _aud_lalu:
+                            with contextlib.suppress(Exception):
+                                from openpyxl.styles import Font as _OF
+                                _ws = wr.sheets[
+                                    "Laporan Deviasi (Audit)"]
+                                _c = _ws.cell(
+                                    row=len(_aud) + 3, column=1,
+                                    value="• = tanggal bulan lalu")
+                                _c.font = _OF(italic=True,
+                                              color="FF64748B")
+                os.replace(tmp_path, path)
+                _ok = True
+                return {"path": path, "n": (
+                    0 if append1_df is None else len(append1_df))}
+            finally:
+                if not _ok:
+                    with contextlib.suppress(OSError):
+                        os.unlink(tmp_path)
 
         def done(res):
             self.ctx.set_status(
-                f"✓ Export {res['n']} baris → {res['path']}", "done")
+                f"✓ Export selesai → {res['path']}", "done")
             self.ctx.log(f"💾 Export Excel → {res['path']}")
 
         def on_fail(msg, _tb):
+            locked = "Permission denied" in msg or "being used" in msg
+            if locked:
+                QMessageBox.warning(
+                    self, "Export",
+                    "File sedang dibuka di Excel — tutup dulu lalu "
+                    f"ulangi.\n\n{msg}")
+            else:
+                QMessageBox.warning(self, "Export",
+                                    f"Export gagal:\n{msg}")
             self.ctx.set_status(f"⚠ Export gagal: {msg}", "error")
 
         self._export_worker = FunctionWorker(work, parent=self)
@@ -280,9 +384,14 @@ class MainWindow(QMainWindow):
         # Sapu worker hidup (kontrak no-thread-leak — pola Waste)
         busy = []
         for key, view in self._views.items():
-            w = getattr(view, "_worker", None)
+            for attr in ("_worker", "_export_worker"):
+                w = getattr(view, attr, None)
+                if w is not None and w.isRunning():
+                    busy.append((key, w))
+        for attr in ("_export_worker",):
+            w = getattr(self, attr, None)
             if w is not None and w.isRunning():
-                busy.append((key, w))
+                busy.append(("app", w))
         if busy:
             reply = QMessageBox.question(
                 self, "Keluar",

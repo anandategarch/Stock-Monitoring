@@ -89,6 +89,8 @@ class StockDataFrameModel(QAbstractTableModel):
         self._fmt_fn: Callable[[Any, str], str] | None = None
         # Alignment per kolom: {colname: int(Qt alignment)}
         self._align_map: dict[str, int] = {}
+        # Parser sort custom per kolom: {colname: fn(value)->key}
+        self._sort_parsers: dict[str, Callable[[Any], Any]] = {}
         # Urutan asli (pra-sort) utk apply_default_order
         self._src_df: pd.DataFrame | None = None
 
@@ -125,7 +127,9 @@ class StockDataFrameModel(QAbstractTableModel):
         self._hl = {}
 
     def set_row_colors(self, fn: Callable[[dict], tuple[Any, Any]] | None) -> None:
-        """fn(record) → (fg_hex, bg_hex) — warna baris (parity tag Tk)."""
+        """fn(record) → (fg_hex, bg_hex) ATAU (fg_hex, bg_hex, bold) —
+        warna baris (parity tag Tk; bold opsional utk header grup /
+        baris TOTAL)."""
         self._row_colors_fn = fn
 
     def set_heat_map(self, fn: Callable[[Any, str], Any] | None) -> None:
@@ -147,6 +151,13 @@ class StockDataFrameModel(QAbstractTableModel):
 
     def set_alignment(self, col: str, alignment: int) -> None:
         self._align_map[col] = int(alignment)
+
+    def set_sort_parser(self, col: str, fn: Callable[[Any], Any]) -> None:
+        """Parser sort KHUSUS per kolom (mis. '25\u2022' kronologis,
+        '\u00d72,5' rasio, '3 hari' durasi) — mengganti parse_num_id
+        utk kolom itu saja (parity _parse_tgl_chrono / tgl_chrono_key
+        Tk)."""
+        self._sort_parsers[col] = fn
 
     # ============================================================
     # Akses data
@@ -310,6 +321,7 @@ class StockDataFrameModel(QAbstractTableModel):
     # ============================================================
     # Kontrak Qt
     # ============================================================
+
     def rowCount(self, parent=QModelIndex()) -> int:  # noqa: N802
         return 0 if parent.isValid() else len(self._df)
 
@@ -389,9 +401,9 @@ class StockDataFrameModel(QAbstractTableModel):
             # 3) warna baris (parity tag baris Tk)
             if self._row_colors_fn is not None:
                 try:
-                    _fg, bg = self._row_colors_fn(self.record(row) or {})
-                    if bg:
-                        return _qcolor(bg)
+                    rc = self._row_colors_fn(self.record(row) or {})
+                    if rc and len(rc) >= 2 and rc[1]:
+                        return _qcolor(rc[1])
                 except Exception:
                     pass
             return None
@@ -400,9 +412,9 @@ class StockDataFrameModel(QAbstractTableModel):
                 return _qcolor(hl[1])
             if self._row_colors_fn is not None:
                 try:
-                    fg, _bg = self._row_colors_fn(self.record(row) or {})
-                    if fg:
-                        return _qcolor(fg)
+                    rc = self._row_colors_fn(self.record(row) or {})
+                    if rc and rc[0]:
+                        return _qcolor(rc[0])
                 except Exception:
                     pass
             if isinstance(value, (int, float, np.integer, np.floating)) \
@@ -414,6 +426,15 @@ class StockDataFrameModel(QAbstractTableModel):
                 f = QFont()
                 f.setBold(True)
                 return f
+            if self._row_colors_fn is not None:
+                try:
+                    rc = self._row_colors_fn(self.record(row) or {})
+                    if rc and len(rc) >= 3 and rc[2]:
+                        f = QFont()
+                        f.setBold(True)
+                        return f
+                except Exception:
+                    pass
             return None
         return None
 
@@ -480,7 +501,10 @@ class StockDataFrameModel(QAbstractTableModel):
             self._src_df = self._df.copy(deep=False)
         try:
             col = self._df[name]
-            if name in self._numeric_cols:
+            if name in self._sort_parsers:
+                # Parser custom (kronologi '25\u2022' / rasio '\u00d72,5')
+                key = col.astype(str).map(self._sort_parsers[name])
+            elif name in self._numeric_cols:
                 # Kolom string terformat numerik (payload Tk) — parser ID
                 if self._is_numeric_value(next(iter(col), None)):
                     key = pd.to_numeric(col, errors="coerce")
@@ -505,22 +529,3 @@ class StockDataFrameModel(QAbstractTableModel):
         except Exception:
             _LOG.debug("sort kolom '%s' gagal — tabel dibiarkan",
                        name, exc_info=True)
-
-    # ------------------------------------------------------------
-
-    def _is_numeric_col(self, col: int) -> bool:
-        """True bila mayoritas nilai kolom numerik (bukan string terformat)."""
-        try:
-            sample = self._df.iloc[: min(50, len(self._df)), col]
-        except Exception:
-            return False
-        vals = [v for v in sample if v is not None]
-        if not vals:
-            return False
-        n_num = sum(1 for v in vals if self._is_numeric_value(v))
-        return n_num >= max(1, int(len(vals) * 0.8))
-
-    @staticmethod
-    def _is_numeric_value(value) -> bool:
-        return isinstance(value, (int, float, np.integer, np.floating)) \
-            and not isinstance(value, bool)

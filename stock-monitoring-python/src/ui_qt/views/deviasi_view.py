@@ -30,20 +30,36 @@ from typing import Callable
 import pandas as pd
 from PySide6.QtCore import QObject, Qt
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QDialog, QDoubleSpinBox, QHBoxLayout,
-    QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton,
-    QVBoxLayout, QWidget,
+    QApplication,
+    QComboBox,
+    QDialog,
+    QDoubleSpinBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMenu,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
 )
 
-from src.ui.deviasi_view import DeviasiView as TkDeviasi
 from src.ui.cek_filter import TANPA_CEK
 from src.ui.deviasi_popup import build_popup_rows
+from src.ui.deviasi_view import DeviasiView as TkDeviasi
 from src.ui.nominal_common import dev_lalu_qty_map
 
 from ..models import StockDataFrameModel
 from ..theme import HIGHLIGHT_BG, NEG_FG, ZERO_FG
 from ..widgets import (
-    Card, DataTable, EmptyState, WLabel, ask_yes_no, icon_header, open_table_find,
+    Card,
+    DataTable,
+    EmptyState,
+    WLabel,
+    ask_yes_no,
+    icon_header,
+    open_table_find,
 )
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt.deviasi")
@@ -194,7 +210,6 @@ class DeviasiDetailDialog(QDialog):
         self.setWindowTitle(title)
         self._title.setText(title)
         # --- kartu TEMUAN CEK (parity v3.20.0) ----------------------
-        self._cek_card._lay.takeAt(0) if self._cek_card._lay.count() else None
         while self._cek_card._lay.count():
             item = self._cek_card._lay.takeAt(0)
             w = item.widget() if item.widget() else None
@@ -230,16 +245,13 @@ class DeviasiDetailDialog(QDialog):
             df["__iid"] = [f"r{i}" for i in range(len(df))]
             # Highlight baris H + mark_tgl (parity popup Tk):
             # baris H → amber lembut; baris tgl shift → amber kuat ⚑.
-            hl_h, hl_mark = [], []
-            for i in range(len(df)):
-                tgl = str(df["Tanggal"].iat[i])
-                is_h = bool(h_label) and tgl == h_label
-                if is_h:
-                    hl_h.append(("r%d" % i, col)
-                                for col in self._POPUP_COLS)
-            # (implementasi highlight via row_colors fn — lihat bawah)
+            # AUDIT FIX: buang dead-code hl_h; bandingkan SETELAH
+            # prefiks ⚑ dibuang (dulu 'FLAG 23' != '23' → latar
+            # amber kuat tanggal-kejadian tak pernah muncul).
             def _row_bg(rec: dict) -> tuple:
                 tgl = str(rec.get("Tanggal", ""))
+                if tgl.startswith("⚑"):
+                    tgl = tgl.lstrip("⚑ ").strip()
                 if mark_tgl is not None and tgl == str(mark_tgl):
                     return (None, "#FDE68A")
                 if bool(h_label) and tgl == h_label:
@@ -665,6 +677,7 @@ class DeviasiViewQt(QWidget):
         eng._so_source_lookup = {}
         eng._tnum = None
         eng._tnum_data = None
+        self._gen = getattr(self, "_gen", 0) + 1   # invalidasi in-flight
         self._pending_focus = None
         if lalu_provider is not None:
             self._lalu_provider = lalu_provider
@@ -724,12 +737,20 @@ class DeviasiViewQt(QWidget):
     def _refresh(self, sync: bool = False) -> None:
         eng = self.engine
         if eng.data is None or eng.data.empty:
-            self._footer.setText("Belum ada data.")
+            # AUDIT FIX: data kosong → tabel dibersihkan + empty state
+            # (dulu baris dataset LAMA tertinggal di layar)
+            self._table.model_().set_dataframe(pd.DataFrame())
+            self._footer.setText(
+                "0 baris terbaca dari pipeline (cek folder data / "
+                "RootPath di tab Config).")
+            self._show_empty()
             return
         if self._busy:
             self._pending = True
             return
         self._busy = True
+        self._gen = getattr(self, "_gen", 0) + 1
+        gen = self._gen
         st = {
             "col_sel": {c: s for c, s in self._col_sel.items()
                         if s is not None},
@@ -770,6 +791,10 @@ class DeviasiViewQt(QWidget):
             return out
 
         def done(payload):
+            if gen != getattr(self, "_gen", 0):
+                self._busy = False   # superseded — buang hasil basi
+                self._pending = False
+                return
             self._render_rows(payload)
 
         def on_error(err):
@@ -819,7 +844,6 @@ class DeviasiViewQt(QWidget):
                 self._refresh()
             return
 
-        n = len(items)
         data = {cid: [] for cid in col_ids}
         iids = []
         for _parent, iid, info in items:
@@ -881,14 +905,30 @@ class DeviasiViewQt(QWidget):
         model.set_tooltip_map({"CEK": "Temuan CEK lengkap (mentah)"})
 
         visible = [c for c in col_ids if c not in self._hidden_cols]
+        # AUDIT FIX: __iid/__fp TIDAK ikut visible (dulu kolom sampah
+        # row-key + fingerprint md5 TAMPIL di ujung kanan tabel).
         self._table.set_dataframe(
-            df, visible_cols=visible + ["__iid", "__fp"],
+            df, visible_cols=visible,
             narrow_hide=["Nominal", "Dev. Bulan Lalu"])
         # CEK tooltip per sel = raw text (via data override sederhana:
         # kolom CEK berisi DISPLAY; tooltip mentah disuntik lewat
         # model tooltip fn khusus di bawah)
         self._install_cek_tooltip(cek_map)
         self._footer.setText(payload.get("status", ""))
+        # AUDIT FIX: kategori combo di-repopulate SETELAH compute —
+        # _kategori_lookup baru terisi di dalam _compute_pivot (dulu
+        # combo hanya menawarkan 'Semua' + '(Tanpa Kategori)').
+        self._repopulate_kategori_combo()
+        # AUDIT FIX: deep-link focus_pair kini dieksekusi (dulu
+        # _consume_pending_focus TIDAK PERNAH dipanggil — dead code).
+        self._consume_pending_focus()
+        # AUDIT FIX: kategori combo di-repopulate SETELAH compute —
+        # _kategori_lookup baru terisi di dalam _compute_pivot (dulu
+        # combo hanya menawarkan 'Semua' + '(Tanpa Kategori)').
+        self._repopulate_kategori_combo()
+        # AUDIT FIX: deep-link focus_pair kini benar-benar dieksekusi
+        # (dulu _consume_pending_focus TIDAK PERNAH dipanggil — dead).
+        self._consume_pending_focus()
         # pending chain (parity render_done Tk)
         if self._pending:
             self._pending = False
@@ -961,28 +1001,58 @@ class DeviasiViewQt(QWidget):
             self._refresh()
 
     def _repopulate_kategori_combo(self) -> None:
+        """AUDIT FIX: values dibangun dari DATA (difilter satuan mode —
+        parity Tk _repopulate_kategori_combo), BUKAN dari
+        engine._kategori_lookup (lookup hanya terisi di jalur compute —
+        pasca cache-HIT saudara (GR↔PCS berbagi SharedPivotCache)
+        lookup TETAP kosong → combo PCS dulu hanya 'Semua')."""
+        from src.pipeline.helpers import (
+            KATEGORI_BLANK_LABEL, KATEGORI_DEFAULT_LABEL,
+            kategori_has_default_values,
+        )
         eng = self.engine
+        _kdf = eng.data
+        if (eng.data is not None and "SATUAN" in eng.data.columns
+                and "KATEGORI" in eng.data.columns):
+            _sat = eng.data["SATUAN"].astype(str).str.strip().str.upper()
+            _kdf = (eng.data[_sat == "GR"] if self.satuan_mode == "GR"
+                    else eng.data[_sat != "GR"])
+        kategori_vals: list[str] = []
+        if _kdf is not None and "KATEGORI" in getattr(_kdf, "columns", []):
+            _kv = _kdf["KATEGORI"].dropna().astype(str).str.strip()
+            kategori_vals = sorted(v for v in _kv.unique() if v)
+        has_default = kategori_has_default_values(
+            _kdf.get("KATEGORI") if _kdf is not None else None)
         self._cb_kategori.blockSignals(True)
         self._cb_kategori.clear()
         self._cb_kategori.addItem("Semua", None)
-        try:
-            if eng._kategori_lookup:
-                from src.ui.deviasi_view import (
-                    KATEGORI_BLANK_LABEL)
-                kats = sorted({str(k) for k in
-                               eng._kategori_lookup.values()
-                               if str(k).strip()})
-                for k in kats:
-                    self._cb_kategori.addItem(k, k)
-                self._cb_kategori.addItem(KATEGORI_BLANK_LABEL,
-                                          KATEGORI_BLANK_LABEL)
-        except Exception:
-            _LOG.debug("populate kategori gagal", exc_info=True)
-        self._cb_kategori.blockSignals(False)
+        if has_default:
+            self._cb_kategori.addItem(KATEGORI_DEFAULT_LABEL,
+                                      KATEGORI_DEFAULT_LABEL)
+        self._cb_kategori.addItem(KATEGORI_BLANK_LABEL, KATEGORI_BLANK_LABEL)
+        for k in kategori_vals:
+            if k not in (KATEGORI_DEFAULT_LABEL, KATEGORI_BLANK_LABEL) \
+                    and self._cb_kategori.findData(k) < 0:
+                self._cb_kategori.addItem(k, k)
+        # default = gabungan → 'Deviasi' → Semua (parity _reset_kategori)
+        i_def = self._cb_kategori.findData(KATEGORI_DEFAULT_LABEL)
+        i_dev = -1
+        for i in range(self._cb_kategori.count()):
+            if str(self._cb_kategori.itemText(i)).strip().lower() == \
+                    "deviasi":
+                i_dev = i
+                break
+        sel = i_def if i_def >= 0 else (i_dev if i_dev >= 0 else 0)
         if self._kategori_sel is not None:
             i = self._cb_kategori.findData(self._kategori_sel)
             if i >= 0:
-                self._cb_kategori.setCurrentIndex(i)
+                sel = i
+        self._cb_kategori.setCurrentIndex(sel)
+        self._cb_kategori.blockSignals(False)
+        # parity Tk _reset_kategori: seleksi AKTIF mengikuti default
+        # combo (bukan cuma tampilan — filter engine membaca _kategori_sel)
+        if self._kategori_sel is None:
+            self._kategori_sel = self._cb_kategori.currentData()
 
     def _on_kategori(self, *_a) -> None:
         val = self._cb_kategori.currentData()
@@ -1140,7 +1210,13 @@ class DeviasiViewQt(QWidget):
             return
         fp = eng._fp_stable(snap)
         if checked:
-            checked_now = store.toggle(fp, snap)
+            # AUDIT FIX: centang pada entri yang SUDAH ada ≠ hapus —
+            # pulihkan sel jujur (dulu toggle() justru MENGHAPUS).
+            if store.has(fp):
+                model.set_check_state(row, True)
+            else:
+                store.toggle(fp, snap)
+            return
         else:
             # Parity _on_tree_click Tk: uncheck menyapu SEMUA entri
             # ber-identitas sama (stabil + lama + pasangan) SETELAH
@@ -1167,13 +1243,8 @@ class DeviasiViewQt(QWidget):
                     return
                 for k in keys:
                     store.toggle(k, snap)
-                checked_now = bool(eng._followup_keys_for(fp, snap))
             else:
-                checked_now = store.toggle(fp, snap)
-        if not checked_now and checked:
-            # toggle menolak (mis. entri sudah ada dgn kunci lain) —
-            # pulihkan sel agar jujur
-            model.set_check_state(row, False)
+                store.toggle(fp, snap)
 
     def _on_followup_changed(self) -> None:
         """Sinkronisasi ✓ lintas tab TANPA re-render penuh (parity

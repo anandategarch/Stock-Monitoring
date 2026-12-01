@@ -10,17 +10,37 @@ import logging
 
 import pandas as pd
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
+    QComboBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
 )
 
+from src.pipeline.helpers import (
+    KATEGORI_BLANK_LABEL,
+    KATEGORI_DEFAULT_LABEL,
+    kategori_multi_values,
+)
 from src.ui.anomali_radar_view import (
-    COLUMNS, _pair_kategori_map, _pair_series_maps,
+    COLUMNS,
+    _pair_kategori_map,
+    _pair_series_maps,
 )
 from src.ui.anomali_radar_view import AnomaliRadarView as TkRadar
 from src.ui.anomali_shift import detect_shift_anomalies
+from src.ui.deviasi_view import DeviasiView as TkDeviasi
 
+from ..shared import parse_num_id
 from ..widgets import (
-    Card, DataTable, EmptyState, WLabel, icon_header, open_table_find,
+    Card,
+    DataTable,
+    EmptyState,
+    WLabel,
+    icon_header,
+    install_iid_tooltip,
+    open_table_find,
 )
 from .common import payload_to_df
 
@@ -32,11 +52,47 @@ _CAUSE_FG = {"cocok_in": "#059669", "in_sebagian": "#b45309",
              "tanpa_kiriman": "#dc2626"}
 
 
-def _rasio_heat(v: float) -> str | None:
-    """Heat sel Rasio 3 bucket (parity Tk ×2/×4/×8)."""
-    try:
-        r = float(v)
-    except (TypeError, ValueError):
+class _RadarFu:
+    """Helper pasangan-level follow-up Tk-shared (parity v3.12.3:
+    entri IMPORT / era nilai-tergeser tetap menandai ☑ di radar)."""
+
+    _legacy_fp_index = TkDeviasi._legacy_fp_index
+    _pair_key_index = TkDeviasi._pair_key_index
+    _pair_matched_keys = TkDeviasi._pair_matched_keys
+    _followup_keys_for = TkDeviasi._followup_keys_for
+    _fp_stable = staticmethod(TkDeviasi._fp_stable)
+
+    def __init__(self, store) -> None:
+        self.store = store
+
+
+def _kategori_match(val: str, sel) -> bool:
+    """Semantik kategori_match_mask utk satu nilai (gabungan virtual /
+    blank / passthrough / exact)."""
+    if sel is None:
+        return True
+    s = str(sel)
+    if not s.strip() or s in ("(All)", "Semua"):
+        return True
+    v = str(val or "").strip()
+    if s == KATEGORI_BLANK_LABEL:
+        return not v or v.lower() == "nan"
+    if s == KATEGORI_DEFAULT_LABEL:
+        vals = kategori_multi_values(s)
+        return v.upper() in {x.upper() for x in vals} if vals else False
+    if s == "Deviasi":
+        return v.upper() == "DEVIASI" or not v
+    return v == s
+
+
+def _rasio_heat(v) -> str | None:
+    """Heat sel Rasio 3 bucket (parity Tk ×2/×4/×8).
+
+    AUDIT FIX: nilai sel = string DISPLAY '\u00d72,5' (bukan float) —
+    parse dulu (dulu float('×2,5') ValueError → heat tak pernah hidup).
+    """
+    r = parse_num_id(str(v).lstrip("\u00d7"))
+    if r is None or r != r:
         return None
     if r >= 8:
         return "#EF9A9A"
@@ -63,11 +119,13 @@ class AnomaliRadarViewQt(QWidget):
         self.saldo_sistem_mode = "4217"
         self.tanggal_h = 26
         self._rows_all: list[dict] = []
+        self._rows_shown: list[dict] = []
         self._kategori_sel: str | None = None
         self._col_sel: dict[str, list | None] = {}
         self._dirty = False
         self._busy = False
         self._on_count_cb = on_count_changed
+        self._fu = _RadarFu(ctx.followup_store)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 8)
@@ -116,16 +174,25 @@ class AnomaliRadarViewQt(QWidget):
         self._footer.setWordWrap(True)
         cl.addWidget(self._footer)
         root.addWidget(card, 1)
+        self._card = card
         self._empty = EmptyState(
             "Belum ada anomali terdeteksi",
             "Jalankan pipeline, atau tidak ada pasangan yang lolos 4 "
-            "gerbang validasi shift deviasi.")
+            "gerbang validasi shift deviasi.",
+            cta_text="🚀 Jalankan Pipeline",
+            cta_cb=self._go_proses)
         self._empty.hide()
         root.addWidget(self._empty, 1)
 
         ctx.data_ready.connect(self._on_data_ready)
         ctx.shared_changed.connect(self._on_shared_changed)
         ctx.followup_changed.connect(self._on_followup_changed)
+
+    # ------------------------------------------------------------
+    def _go_proses(self) -> None:
+        cb = getattr(self.ctx, "go_to_tab", None)
+        if callable(cb):
+            cb("proses")
 
     # ------------------------------------------------------------
     def on_shown(self) -> None:
@@ -143,6 +210,24 @@ class AnomaliRadarViewQt(QWidget):
         self.saldo_sistem_map = saldo_sistem_map or {}
         self.saldo_sistem_mode = self.ctx.shared_saldo_mode.mode
         self.tanggal_h = self.ctx.shared_h.h
+        self._col_sel = {}   # AUDIT FIX: reset filter saat data baru
+        if data is None or data.empty:
+            # AUDIT FIX: data kosong → bersihkan baris basi + badge 0
+            self._rows_all = []
+            self._rows_shown = []
+            self._table.model_().set_dataframe(
+                pd.DataFrame(columns=[c[0] for c in COLUMNS]))
+            self._card.hide()
+            self._empty.show()
+            self._footer.setText("Belum ada data.")
+            if self._on_count_cb is not None:
+                try:
+                    self._on_count_cb(0)
+                except Exception:
+                    pass
+            return
+        self._empty.hide()
+        self._card.show()
         self._populate_kategori()
         self._refresh()
 
@@ -179,22 +264,55 @@ class AnomaliRadarViewQt(QWidget):
             self._dirty = True
 
     def _populate_kategori(self) -> None:
+        from src.pipeline.helpers import kategori_has_default_values
         self._cb_kategori.blockSignals(True)
         self._cb_kategori.clear()
         self._cb_kategori.addItem("Semua", None)
-        if self.data is not None and "KATEGORI" in self.data.columns:
+        # entri virtual gabungan HANYA bila relevan dgn data + default
+        # Deviasi-fallback (parity Tk — audit FIX: entry gabungan di
+        # data tanpa kategori rekap memfilter 0 baris)
+        _dfk = self.data
+        has_default = False
+        if _dfk is not None and "KATEGORI" in _dfk.columns:
+            has_default = kategori_has_default_values(_dfk["KATEGORI"])
+        if has_default:
+            self._cb_kategori.addItem(KATEGORI_DEFAULT_LABEL,
+                                      KATEGORI_DEFAULT_LABEL)
+        if _dfk is not None and "KATEGORI" in _dfk.columns:
             for v in sorted({str(x) for x in
-                             self.data["KATEGORI"].dropna()
-                             if str(x).strip()}):
-                self._cb_kategori.addItem(v, v)
+                             _dfk["KATEGORI"].dropna()
+                             if str(x).strip()
+                             and str(x) != KATEGORI_DEFAULT_LABEL}):
+                if self._cb_kategori.findData(v) < 0:
+                    self._cb_kategori.addItem(v, v)
+        self._cb_kategori.addItem(KATEGORI_BLANK_LABEL,
+                                  KATEGORI_BLANK_LABEL)
+        i_def = self._cb_kategori.findData(KATEGORI_DEFAULT_LABEL)
+        i_dev = -1
+        for i in range(self._cb_kategori.count()):
+            if str(self._cb_kategori.itemText(i)).strip().lower() == \
+                    "deviasi":
+                i_dev = i
+                break
+        if self._kategori_sel is not None:
+            i = self._cb_kategori.findData(self._kategori_sel)
+            if i >= 0:
+                sel = i
+        self._cb_kategori.setCurrentIndex(sel)
         self._cb_kategori.blockSignals(False)
+        # parity Tk: seleksi aktif mengikuti default combo
+        if self._kategori_sel is None:
+            self._kategori_sel = self._cb_kategori.currentData()
 
     def _on_kategori(self, *_a) -> None:
         self._kategori_sel = self._cb_kategori.currentData()
-        if self._kategori_sel:
-            self.ctx.shared_kategori.set(self._kategori_sel)
-        else:
-            self._mark_or_refresh()
+        # AUDIT FIX: broadcast DUA ARAH termasuk 'Semua' (dulu 'Semua'
+        # tak di-broadcast → tab lain tetap terfilter — desync)
+        try:
+            self.ctx.shared_kategori.set(self._kategori_sel or "Semua")
+        except Exception:
+            pass
+        self._mark_or_refresh()
 
     def _on_header_filter(self, col: str, values) -> None:
         self._col_sel[col] = values
@@ -259,7 +377,8 @@ class AnomaliRadarViewQt(QWidget):
         rows = self._rows_all
         if self._kategori_sel:
             rows = [r for r in rows
-                    if str(r.get("kategori", "")) == self._kategori_sel]
+                    if _kategori_match(r.get("kategori", ""),
+                                       self._kategori_sel)]
         for col, sel in self._col_sel.items():
             if sel is not None:
                 rows = [r for r in rows
@@ -274,27 +393,42 @@ class AnomaliRadarViewQt(QWidget):
                 "0 anomali" + (" (terfilter)" if
                                (self._kategori_sel or self._col_sel)
                                else " terdeteksi"))
+            self._rows_shown = []
             return
+        # AUDIT FIX: ☑ pasangan-level (parity v3.12.3) — entri fp lama /
+        # IMPORT dgn pasangan sama tetap menandai baris radar.
+        fu = self._fu
+        try:
+            legacy = fu._legacy_fp_index()
+            pair_idx = fu._pair_key_index()
+        except Exception:
+            legacy, pair_idx = set(), {}
         items = []
+        row_of_iid: dict[str, dict] = {}
         for i, r in enumerate(rows):
             disp = r.get("disp", {})
             values = [disp.get(c, "") for c in col_ids]
-            values[0] = "☑" if store.has(r.get("fp", "")) else "☐"
+            fp = r.get("fp", "")
+            snap = r.get("snap")
+            checked = bool(
+                (fp and store.has(fp))
+                or (fp and fp in legacy)
+                or (snap is not None and bool(
+                    fu._pair_matched_keys(snap, pair_idx))))
+            values[0] = "☑" if checked else "☐"
             items.append(("", f"row_{i}",
                           {"values": values, "tags": ()}))
+            row_of_iid[f"row_{i}"] = r
+        self._row_of_iid = row_of_iid
         df, _iids = payload_to_df(items, col_ids)
         model = self._table.model_()
         model.set_row_key_column("__iid")
 
         def _row_colors(rec: dict):
-            iid = str(rec.get("__iid", ""))
-            try:
-                idx = int(iid.split("_")[1])
-            except (ValueError, IndexError):
-                return (None, None)
-            if 0 <= idx < len(rows):
-                return (_CAUSE_FG.get(rows[idx].get("cause_tag")), None)
-            return (None, None)
+            r = row_of_iid.get(str(rec.get("__iid", "")))
+            if r is not None:
+                return (_CAUSE_FG.get(r.get("cause_tag")), None, False)
+            return (None, None, False)
 
         model.set_row_colors(_row_colors)
 
@@ -310,32 +444,60 @@ class AnomaliRadarViewQt(QWidget):
             df, sort_desc="Rasio", narrow_hide=["Penyebab"])
         self._footer.setText(
             f"{len(rows)} anomali · dobel-klik baris = detail pasangan "
-            "(⚑ tanggal kejadian ditandai)")
+            "(⚑ tanggal kejadian ditandai) · hover = bukti lengkap")
         self._rows_shown = rows
+        # tooltip bukti lengkap per baris (parity CellTooltip v3.18.3)
+        tip_of = {iid: str(r.get("tip", ""))
+                  for iid, r in row_of_iid.items()}
+        install_iid_tooltip(
+            self._table, lambda iid: tip_of.get(iid, ""))
 
     # ------------------------------------------------------------
     def _on_check_toggled(self, row: int, checked: bool, _k) -> None:
+        """AUDIT FIX: resolve baris via __iid (dulu model-row index —
+        setelah sort header, toggle ✓ mengubah PASANGAN YANG SALAH)."""
         model = self._table.model_()
         df = model.dataframe
-        rows = getattr(self, "_rows_shown", self._rows_all)
-        if df.empty or not (0 <= row < len(rows)):
+        if df.empty or "__iid" not in df.columns:
             return
-        r = rows[row]
+        iid = str(df.iat[row, list(df.columns).index("__iid")])
+        r = getattr(self, "_row_of_iid", {}).get(iid)
+        if r is None:
+            return
         store = self.ctx.followup_store
         snap = r.get("snap")
         fp = r.get("fp")
         if snap is None or not fp:
             return
         if checked:
-            store.toggle(fp, snap)
-        else:
-            from ..widgets import ask_yes_no as _ask
-            if not _ask(self, "Keluarkan dari daftar Follow Up?",
-                        "Keluarkan baris ini dari daftar ☑ Follow Up?\n\n"
-                        f"Resto : {snap.get('resto', '')}\n"
-                        f"Barang : {snap.get('barang', '')}"):
+            # AUDIT FIX: entri yang sudah ada ≠ hapus (toggle destruktif)
+            if store.has(fp):
                 model.set_check_state(row, True)
-                return
+            else:
+                store.toggle(fp, snap)
+            return
+        from ..widgets import ask_yes_no as _ask
+        fu = self._fu
+        keys = []
+        try:
+            keys = fu._followup_keys_for(fp, snap)
+        except Exception:
+            keys = []
+        n_ent = len(keys)
+        extra = (f"\n({n_ent} entri lama pasangan ini ikut terhapus)"
+                 if n_ent > 1 else "")
+        if not _ask(self, "Keluarkan dari daftar Follow Up?",
+                    "Keluarkan baris ini dari daftar ☑ Follow Up?\n\n"
+                    f"Resto : {snap.get('resto', '')}\n"
+                    f"Barang : {snap.get('barang', '')}{extra}\n\n"
+                    "Klik Tidak bila centang ini lepas tanpa sengaja — "
+                    "baris tetap dipantau."):
+            model.set_check_state(row, True)
+            return
+        if keys:
+            for k in keys:
+                store.toggle(k, snap)
+        else:
             store.toggle(fp, snap)
 
     def _on_followup_changed(self) -> None:
@@ -345,23 +507,21 @@ class AnomaliRadarViewQt(QWidget):
             self._apply_filters()
 
     def _on_double(self, rec: dict) -> None:
-        rows = getattr(self, "_rows_shown", self._rows_all)
-        iid = str(rec.get("__iid", ""))
-        try:
-            idx = int(iid.split("_")[1])
-        except (ValueError, IndexError):
+        r = getattr(self, "_row_of_iid", {}).get(
+            str(rec.get("__iid", "")))
+        if r is None:
             return
-        if not (0 <= idx < len(rows)):
-            return
-        r = rows[idx]
         data = self.data
         if data is None:
             return
         from .deviasi_view import show_deviasi_popup_qt
+        # AUDIT FIX: satuan '-' sentinel engine → None (dulu popup KOSONG
+        # utk pasangan tanpa satuan — build_popup_rows memfilter '-').
+        s = str(r["rec"].get("satuan", "") or "")
         show_deviasi_popup_qt(
             self.window(), data, str(r["rec"].get("barang", "")),
             str(r["rec"].get("resto", "")),
-            satuan=str(r["rec"].get("satuan", "")) or None,
+            satuan=None if s in ("", "-", "nan", "None") else s,
             h=self.tanggal_h,
             saldo_sistem_map=self.saldo_sistem_map,
             saldo_sistem_mode=self.saldo_sistem_mode,

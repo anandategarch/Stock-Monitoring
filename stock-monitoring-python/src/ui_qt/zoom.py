@@ -14,7 +14,10 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication, QStatusBar, QTableView
 
 from .theme import (
-    UI_FONT_FAMILY, UI_FONT_PX, build_qss, set_current_font_px,
+    UI_FONT_FAMILY,
+    UI_FONT_PX,
+    build_qss,
+    set_current_font_px,
 )
 
 MIN_PCT = 70

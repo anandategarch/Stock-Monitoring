@@ -1,8 +1,24 @@
 """views/in_selisih_view.py — tab 📤 Rekap Selisih IN (PySide6).
 
-Compute via engine Tk-shared (``_compute_base`` + ``_prepare_rows`` —
-parity penuh rumus rekonsiliasi audit). Mode Tabel/Analisa + SKOR RESTO
-leaderboard + popup rincian IN.
+Compute via engine Tk-shared (``_compute_base`` + ``_prepare_rows`` +
+``_ensure_maps`` + ``_build_audit_notes`` + ``_detail_for`` — parity
+penuh rumus rekonsiliasi audit). Mode Tabel/Analisa + MODE HITUNG
+(Bulan Ini / Lalu + Ini) + SKOR RESTO leaderboard + popup rincian IN
+(kunci kanonik + tanggal mentah — parity v3.16.0 FIX M-1/6d2-05).
+
+v3.21.1 AUDIT FIX (deep audit migrasi):
+- Engine LENGKAP: audit_df (dari audit_result['df'/'df_bulan_ini']
+  sesuai MODE HITUNG) + _ensure_maps/_build_audit_notes + peta
+  satuan/kategori + _cell_tags (dulu AttributeError — tab mati total).
+- Capture identitas cache (data/in_detail/audit_df) di worker +
+  _pending queue (parity FIX D-01/B-08 Tk).
+- Popup: kedua sisi nama KANONIK + tanggal mentah dari payload keys.
+- Warna status fg+bg mirror VBA (_STATUS_TAG_CFG) + minus merah
+  per sel (neg_cells).
+- Rentang tanggal: validasi + swap kronologis + Enter.
+- Default KATEGORI rekap-deviasi diterapkan saat load (v3.9.22).
+- Export: dialog kolom audit + mode sort → build_selisih_export_df
+  (penuh, abaikan filter display) — async.
 """
 from __future__ import annotations
 
@@ -10,35 +26,95 @@ import logging
 
 import pandas as pd
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QVBoxLayout, QWidget,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
 )
 
-from src.ui.in_selisih_view import COLUMNS, InSelisihView as TkInSelisih
+from src.ui.export_sheets import build_selisih_export_df
 
+from ..theme import NEG_FG
 from ..widgets import (
-    Card, DataTable, EmptyState, WLabel, busy_feedback, icon_header,
+    Card,
+    DataTable,
+    EmptyState,
+    WLabel,
+    icon_header,
+    info_box,
+    warn_box,
 )
 from .common import payload_to_df
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt.inselisih")
 
+from src.ui.in_selisih_view import (  # noqa: E402
+    _STATUS_TAG,
+    _STATUS_TAG_CFG,
+    COLUMNS,
+)
+from src.ui.in_selisih_view import (
+    InSelisihView as TkInSelisih,
+)
+
+# Warna status per LABEL (fg, bg) — mirror VBA ApplyStatusFormat
+# (audit: dulu fg saja + palet salah — baris DEVIASI MURNI kehilangan
+# fill salmon-nya).
+_ST_COLORS = {
+    label: (cfg["foreground"], cfg["background"])
+    for tag, cfg in _STATUS_TAG_CFG.items()
+    for label, t2 in _STATUS_TAG.items() if t2 == tag
+}
+
+
+def _tgl_chrono_key(v):
+    """Kunci kronologis '25•' > '24•' … '31' (parity tgl_chrono_key)."""
+    try:
+        iv = int(float(str(v).replace(",", ".").rstrip("\u2022")))
+    except (TypeError, ValueError):
+        return (2, str(v))
+    return (0, -iv) if iv < 0 else (1, iv)
+
+
+def _parse_tgl(text) -> int | None:
+    try:
+        v = int(str(text).strip())
+    except (TypeError, ValueError):
+        return None
+    return v if -31 <= v <= 31 else None
+
 
 class _InSelisihEngine:
-    """Method compute murni Tk-shared (duck-typed self)."""
+    """Method compute murni Tk-shared (duck-typed self) — LENGKAP."""
 
     _compute_base = TkInSelisih._compute_base
     _prepare_rows = TkInSelisih._prepare_rows
     _compute_analisa_rows = TkInSelisih._compute_analisa_rows
+    _ensure_maps = TkInSelisih._ensure_maps
+    _build_audit_notes = TkInSelisih._build_audit_notes
+    _detail_for = TkInSelisih._detail_for
     COLUMNS = COLUMNS
 
     def __init__(self) -> None:
         self.data: pd.DataFrame | None = None
         self.in_detail: pd.DataFrame | None = None
+        self.audit_df: pd.DataFrame | None = None
         self.audit_result: dict | None = None
+        self._satuan_map: dict = {}
+        self._kategori_map: dict = {}
         self._cached_base: pd.DataFrame | None = None
+        # Identitas cache (FIX D-01/48-e Tk parity)
+        self._cached_base_data = None
+        self._cached_base_detail = None
+        self._cached_base_audit = None
         self._scols_cache: dict = {}
         self._scols_cache_detail = None
+        self._cell_tags = True
 
 
 class InSelisihViewQt(QWidget):
@@ -48,18 +124,22 @@ class InSelisihViewQt(QWidget):
         self.ctx = ctx
         self.engine = _InSelisihEngine()
         self._col_sel: dict[str, list | None] = {}
-        self._tgl_from = "-25"
+        self._tgl_from = "1"
         self._tgl_to = "31"
         self._only_selisih = True
-        self._mode = "tabel"   # tabel | analisa
+        self._mode = "tabel"            # tabel | analisa
+        self._mode_hitung = "bulan_ini"  # bulan_ini | lalu_ini
         self._dirty = False
         self._busy = False
+        self._pending = False
+        self._worker = None
+        self._keys: dict = {}
 
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 8)
         root.setSpacing(8)
-        card = Card()
-        cl = card._lay
+        self._card = Card()
+        cl = self._card._lay
         cl.addWidget(icon_header(
             "Rekap Selisih IN", "export",
             tooltip="Rekonsiliasi barang masuk resto vs penerimaan "
@@ -71,13 +151,24 @@ class InSelisihViewQt(QWidget):
         self._cb_mode.addItem("📈 Analisa", "analisa")
         self._cb_mode.currentIndexChanged.connect(self._on_mode)
         row.addWidget(self._cb_mode)
+        self._cb_hitung = QComboBox()
+        self._cb_hitung.addItem("📅 Bulan Ini", "bulan_ini")
+        self._cb_hitung.addItem("📆 Lalu + Ini", "lalu_ini")
+        self._cb_hitung.setToolTip(
+            "MODE HITUNG — varian hasil audit: bulan berjalan saja, atau "
+            "termasuk baris bulan lalu (tanggal 25•…31•). Otomatis naik "
+            "ke 'Lalu + Ini' bila rentang tanggal menulis hari negatif.")
+        self._cb_hitung.currentIndexChanged.connect(self._on_mode_hitung)
+        row.addWidget(self._cb_hitung)
         row.addWidget(QLabel("TANGGAL"))
         self._ed_from = QLineEdit(self._tgl_from)
         self._ed_from.setFixedWidth(52)
+        self._ed_from.returnPressed.connect(self._refresh)
         row.addWidget(self._ed_from)
         row.addWidget(QLabel("…"))
         self._ed_to = QLineEdit(self._tgl_to)
         self._ed_to.setFixedWidth(52)
+        self._ed_to.returnPressed.connect(self._refresh)
         row.addWidget(self._ed_to)
         btn_apply = QPushButton("Apply")
         btn_apply.clicked.connect(self._refresh)
@@ -94,6 +185,22 @@ class InSelisihViewQt(QWidget):
         self._btn_export.clicked.connect(self._on_export)
         row.addWidget(self._btn_export)
         cl.addLayout(row)
+
+        # --- leaderboard SKOR RESTO (parity Tk) ---------------------
+        self._score_card = Card()
+        sc = self._score_card._lay
+        sc.addWidget(icon_header(
+            "SKOR RESTO — selisih terbanyak (rentang + filter aktif)",
+            "sort_desc",
+            tooltip="Skor = n baris selisih + n tanggal. Klik baris = "
+                    "fokus tabel ke resto itu."))
+        self._tbl_score = DataTable()
+        self._tbl_score.setMaximumHeight(190)
+        self._tbl_score.setSortingEnabled(False)
+        self._tbl_score.row_clicked.connect(self._on_score_click)
+        sc.addWidget(self._tbl_score, 1)
+        root.addWidget(self._score_card)
+
         self._table = DataTable()
         self._table.double_clicked.connect(self._on_double)
         self._table.setup_header_filters(
@@ -104,32 +211,101 @@ class InSelisihViewQt(QWidget):
         self._footer.setObjectName("hint")
         self._footer.setWordWrap(True)
         cl.addWidget(self._footer)
-        root.addWidget(card, 1)
+        root.addWidget(self._card, 1)
         self._empty = EmptyState(
             "Belum ada data Rekap Selisih IN",
-            "Jalankan pipeline di tab 🚀 Proses.")
+            "Jalankan pipeline di tab 🚀 Proses.",
+            cta_text="🚀 Jalankan Pipeline",
+            cta_cb=lambda: self._go_proses())
         self._empty.hide()
         root.addWidget(self._empty, 1)
         ctx.data_ready.connect(self._on_data_ready)
 
     # ------------------------------------------------------------
+    def _go_proses(self) -> None:
+        cb = getattr(self.ctx, "go_to_tab", None)
+        if callable(cb):
+            cb("proses")
+
     def on_shown(self) -> None:
         if self._dirty:
             self._dirty = False
             self._refresh()
 
+    # ------------------------------------------------------------
     def load_data(self, data: pd.DataFrame,
                   in_detail: pd.DataFrame | None = None,
                   audit_result: dict | None = None) -> None:
-        self.engine.data = data
-        self.engine.in_detail = in_detail
-        self.engine.audit_result = audit_result
-        self.engine._cached_base = None
-        self.engine._scols_cache = {}
-        self._refresh()
+        eng = self.engine
+        eng.data = data
+        eng.in_detail = in_detail
+        eng.audit_result = audit_result
+        self._gen = getattr(self, "_gen", 0) + 1   # invalidasi in-flight
+        # varian audit (parity Tk load_data)
+        ml = 31
+        if audit_result:
+            try:
+                ml = int(audit_result.get("month_len") or 31)
+            except (TypeError, ValueError):
+                ml = 31
+        self._month_len = ml if 28 <= ml <= 31 else 31
+        # mode di-RESET ke default (parity Tk: bulan ini + rentang 1..N)
+        self._mode_hitung = "bulan_ini"
+        self._cb_hitung.blockSignals(True)
+        self._cb_hitung.setCurrentIndex(0)
+        self._cb_hitung.blockSignals(False)
+        self._ed_from.setText("1")
+        self._ed_to.setText(str(self._month_len))
+        # filter state di-reset (parity _reset_filter_states)
+        self._col_sel = {}
+        self._apply_audit_mode()
+        self._reset_cache()
+        # default KATEGORI rekap-deviasi (parity _apply_default_kategori)
+        self._apply_default_kategori()
+        if data is None or data.empty:
+            self._show_empty()
+            self._footer.setText(
+                "Belum ada data — 0 baris terbaca dari pipeline "
+                "(cek folder data / RootPath di tab Config).")
+            return
+        self._show_content()
+        if self.isVisible():
+            self._refresh()
+        else:
+            self._dirty = True
+
+    def _apply_audit_mode(self) -> None:
+        """audit_df per MODE HITUNG (parity _apply_audit_mode Tk)."""
+        eng = self.engine
+        ar = eng.audit_result or {}
+        if self._mode_hitung == "bulan_ini" and \
+                ar.get("df_bulan_ini") is not None:
+            eng.audit_df = ar.get("df_bulan_ini")
+        else:
+            eng.audit_df = ar.get("df")
+        self._reset_cache()
+
+    def _reset_cache(self) -> None:
+        eng = self.engine
+        eng._cached_base = None
+        eng._cached_base_data = None
+        eng._cached_base_detail = None
+        eng._cached_base_audit = None
+        eng._satuan_map = {}
+        eng._kategori_map = {}
+
+    def _show_empty(self) -> None:
+        self._card.hide()
+        self._score_card.hide()
+        self._empty.show()
+
+    def _show_content(self) -> None:
+        self._empty.hide()
+        self._card.show()
+        self._score_card.show()
 
     def _on_data_ready(self) -> None:
-        if self.ctx.append1_df is not None:
+        if self.ctx.append1_df is not None or self.ctx.audit_result:
             self.load_data(self.ctx.append1_df,
                            self.ctx.in_detail_df,
                            self.ctx.audit_result)
@@ -138,48 +314,124 @@ class InSelisihViewQt(QWidget):
         self._mode = self._cb_mode.currentData()
         self._refresh()
 
+    def _on_mode_hitung(self, *_a) -> None:
+        self._mode_hitung = self._cb_hitung.currentData()
+        self._apply_audit_mode()
+        self._refresh()
+
+    def _apply_default_kategori(self) -> None:
+        """Seleksi default KATEGORI = nilai rekap-deviasi yang hadir
+        (parity _apply_default_kategori v3.9.49)."""
+        eng = self.engine
+        for df in (eng.audit_df, eng.data):
+            if df is None or getattr(df, "empty", True):
+                continue
+            if "KATEGORI" not in getattr(df, "columns", []):
+                continue
+            from src.pipeline.helpers import KATEGORI_GABUNGAN_VALUES
+            vals = df["KATEGORI"].dropna().astype(str).str.strip()
+            have = [v for v in KATEGORI_GABUNGAN_VALUES
+                    if (vals == v).any()]
+            if have:
+                self._col_sel["KATEGORI"] = have
+                return
+            # fallback legacy 'Deviasi' — NILAI DATA PERSIS (parity Tk
+            # _default_kategori_value; audit FIX: literal 'Deviasi' tak
+            # cocok data 'DEVIASI' → 0 baris palsu)
+            _dev = [v for v in vals.unique()
+                    if str(v).strip().upper() == "DEVIASI"]
+            if _dev:
+                self._col_sel["KATEGORI"] = [str(_dev[0])]
+                return
+
     def _on_header_filter(self, col: str, values) -> None:
         self._col_sel[col] = values
         self._refresh()
 
     def _reset(self) -> None:
         self._col_sel = {}
-        self._ed_from.setText("-25")
-        self._ed_to.setText("31")
+        self._ed_from.setText("1")
+        self._ed_to.setText(str(getattr(self, "_month_len", 31)))
         self._chk.setChecked(True)
         self._refresh()
 
     # ------------------------------------------------------------
+    def _validated_range(self) -> tuple[int, int] | None:
+        t1 = _parse_tgl(self._ed_from.text())
+        t2 = _parse_tgl(self._ed_to.text())
+        if t1 is None or t2 is None:
+            warn_box(self, "Tanggal",
+                     "Rentang tanggal harus angka bulat −31…31 "
+                     "(bulan lalu ditulis negatif, mis. −25).")
+            return None
+        if _tgl_chrono_key(t1) > _tgl_chrono_key(t2):
+            t1, t2 = t2, t1
+            self._ed_from.setText(str(t1))
+            self._ed_to.setText(str(t2))
+        # auto-upgrade MODE HITUNG bila rentang menulis hari negatif
+        # (parity Tk _on_tanggal_change v3.11.1)
+        if t1 < 0 and self._mode_hitung != "lalu_ini":
+            self._mode_hitung = "lalu_ini"
+            self._cb_hitung.blockSignals(True)
+            self._cb_hitung.setCurrentIndex(1)
+            self._cb_hitung.blockSignals(False)
+            self._apply_audit_mode()
+        return t1, t2
+
     def _refresh(self) -> None:
         eng = self.engine
         if eng.data is None or eng.data.empty:
             self._footer.setText("Belum ada data.")
             return
+        rng = self._validated_range()
+        if rng is None:
+            return
         if self._busy:
+            self._pending = True
             return
         self._busy = True
+        self._gen = getattr(self, "_gen", 0) + 1
+        gen = self._gen
+        t1, t2 = rng
         st = {
             "col_sel": {c: s for c, s in self._col_sel.items()
                         if s is not None},
-            "tgl_start": self._ed_from.text().strip(),
-            "tgl_end": self._ed_to.text().strip(),
+            "tgl_start": t1,
+            "tgl_end": t2,
             "only_selisih": self._chk.isChecked(),
-            "mode_lalu_ini": "bulan_ini",
         }
 
         def work():
-            base = eng._cached_base
-            if base is None:
-                base = eng._compute_base(eng.data)
+            # Capture identitas SEKALI di awal job (FIX D-01 Tk parity)
+            data = eng.data
+            in_detail = eng.in_detail
+            audit_df = eng.audit_df
+            if (eng._cached_base is None
+                    or eng._cached_base_data is not data
+                    or eng._cached_base_detail is not in_detail
+                    or eng._cached_base_audit is not audit_df):
+                base = eng._compute_base(data, audit_df, in_detail)
                 eng._cached_base = base
+                eng._cached_base_data = data
+                eng._cached_base_detail = in_detail
+                eng._cached_base_audit = audit_df
             return eng._prepare_rows(st)
 
         def done(payload):
+            if gen != getattr(self, "_gen", 0):
+                self._busy = False   # superseded — buang hasil basi
+                return
             self._busy = False
+            self._keys = payload.get("keys", {})
             self._render(payload)
+            if self._pending:
+                self._pending = False
+                self._refresh()
 
         def on_fail(msg, _tb):
             self._busy = False
+            self._pending = False
+            _LOG.error("compute selisih gagal: %s", msg, exc_info=True)
             self._footer.setText(f"⚠ Gagal menghitung: {msg}")
 
         from ..workers import FunctionWorker
@@ -189,92 +441,273 @@ class InSelisihViewQt(QWidget):
         self._worker.finished.connect(self._worker.deleteLater)
         self._worker.start()
 
+    # ------------------------------------------------------------
     def _render(self, payload: dict) -> None:
-        items = payload.get("items", [])
-        if not items:
-            self._table.model_().set_dataframe(
-                pd.DataFrame(columns=[c[0] for c in COLUMNS]))
-            self._footer.setText(payload.get("status", "Tidak ada data."))
+        if self._mode == "analisa":
+            self._render_analisa(payload)
             return
+        items = payload.get("items", [])
         col_ids = [c[0] for c in COLUMNS]
-        df, _iids = payload_to_df(items, col_ids, check_col=None)
         model = self._table.model_()
         model.set_row_key_column("__iid")
-        # Warna status (parity _STATUS_TAG_CFG Tk)
-        _ST_FG = {"OK (Matching)": "#15803d", "OK (Dalam Cut-off)": "#b45309",
-                  "VALID (Sistem Masuk)": "#2563eb",
-                  "CUT-OFF RESOLVED": "#b45309",
-                  "DEVIASI MURNI": "#dc2626", "PENDING CUT-OFF": "#ea580c",
-                  "NO MOVEMENT - OPEN BALANCE": "#b45309"}
+        if not items:
+            model.set_dataframe(pd.DataFrame(columns=col_ids))
+            self._footer.setText(payload.get("status", "Tidak ada data."))
+            self._render_scores(payload.get("resto_scores") or [])
+            return
+        df, _iids = payload_to_df(items, col_ids, check_col=None)
 
+        # minus merah PER SEL (parity neg_cells FIX C-04)
+        hl = {}
+        for iid, col in payload.get("neg_cells", []) or []:
+            hl[(str(iid), str(col))] = (None, NEG_FG, False)
+        model.set_highlight_cells(hl)
+
+        # warna status fg+bg mirror VBA (audit FIX)
         def _row_colors(rec: dict):
-            return (_ST_FG.get(str(rec.get("Hasil Audit", ""))), None)
+            c = _ST_COLORS.get(str(rec.get("Hasil Audit", "")))
+            return (c[0], c[1]) if c else (None, None)
 
         model.set_row_colors(_row_colors)
         model.set_numeric_columns(
             ["Tanggal", "Hasil SO", "COM", "Barang Masuk", "IN",
              "Selisih IN", "Saldo", "PO Menunggu"])
+        # Tanggal sort KRONOLOGIS ('25•' dulu — parity _parse_tgl_chrono)
+        model.set_sort_parser("Tanggal", _tgl_chrono_key)
         self._table.set_dataframe(
             df, narrow_hide=["Kode IT/RI", "Catatan Audit"])
         self._footer.setText(payload.get("status", ""))
+        self._render_scores(payload.get("resto_scores") or [])
 
-    def _on_double(self, rec: dict) -> None:
-        """Popup rincian IN (dokumen per SOURCE IN — parity InDetailPopup)."""
-        eng = self.engine
-        det = eng.in_detail
-        if det is None or det.empty:
+    # ------------------------------------------------------------
+    _SCORE_COLS = ["Resto", "Baris Selisih", "Tanggal", "Σ|Selisih|",
+                   "Skor"]
+
+    def _render_scores(self, scores: list) -> None:
+        model = self._tbl_score.model_()
+        if not scores:
+            model.set_dataframe(pd.DataFrame(columns=self._SCORE_COLS))
             return
+        scores = sorted(scores, key=lambda s: -int(s.get("skor", 0)))
+        rows = [{
+            "Resto": s.get("resto", ""),
+            "Baris Selisih": int(s.get("n_items", 0)),
+            "Tanggal": int(s.get("n_dates", 0)),
+            "Σ|Selisih|": float(s.get("sum_abs", 0.0)),
+            "Skor": int(s.get("skor", 0)),
+        } for s in scores[:12]]
+        df = pd.DataFrame(rows)
+        model.set_numeric_columns(self._SCORE_COLS[1:])
+        self._tbl_score.set_dataframe(df, sort_desc="Skor")
+
+    def _on_score_click(self, rec: dict) -> None:
+        """Klik resto di leaderboard → fokus tabel ke resto itu
+        (parity Tk — board TIDAK ikut terfilter)."""
         resto = str(rec.get("Resto", ""))
-        barang = str(rec.get("Nama Barang", ""))
-        tgl = rec.get("Tanggal", "")
-        try:
-            tgl_n = int(float(str(tgl).replace(",", ".")))
-        except (TypeError, ValueError):
-            tgl_n = None
-        f = det[(det["NAMA RESTO"].astype(str) == resto)
-                & (det["Nama Barang"].astype(str) == barang)]
-        if tgl_n is not None and "Tanggal" in f.columns:
-            f = f[pd.to_numeric(f["Tanggal"], errors="coerce") == tgl_n]
+        if not resto:
+            return
+        cur = self._col_sel.get("Resto")
+        self._col_sel["Resto"] = None if cur == [resto] else [resto]
+        self._refresh()
+
+    # ------------------------------------------------------------
+    _ANALISA_COLS = ["Resto", "Tanggal", "Nama Barang", "Selisih IN",
+                     "KATEGORI"]
+
+    def _render_analisa(self, payload: dict) -> None:
+        an = payload.get("analisa") or {}
+        rows = an.get("rows") or []
+        model = self._table.model_()
+        if not rows:
+            model.set_dataframe(
+                pd.DataFrame(columns=self._ANALISA_COLS))
+            self._footer.setText(
+                "Tidak ada baris selisih ≠ 0 pada rentang/filter ini.")
+            self._render_scores(payload.get("resto_scores") or [])
+            return
+        df = pd.DataFrame(rows, columns=self._ANALISA_COLS)
+        model.set_row_key_column("__iid")
+        df = df.assign(
+            __iid=[f"a{i}" for i in range(len(df))],
+            _abs=df["Selisih IN"].abs(),
+        ).sort_values("_abs", ascending=False).drop(columns="_abs") \
+            .reset_index(drop=True)
+
+        def _row_colors(rec: dict):
+            v = rec.get("Selisih IN")
+            try:
+                return ("#15803d", None) if float(v) > 0 \
+                    else ("#dc2626", None)
+            except (TypeError, ValueError):
+                return (None, None)
+
+        model.set_row_colors(_row_colors)
+        model.set_numeric_columns(["Selisih IN"])
+        model.set_sort_parser("Tanggal", _tgl_chrono_key)
+        self._table.set_dataframe(df, sort_desc="Selisih IN",
+                                  narrow_hide=["KATEGORI"])
+        self._footer.setText(
+            f"{an.get('n_selisih', 0)} baris selisih ≠ 0 dari "
+            f"{an.get('n_total', 0)} baris · Σ|selisih| "
+            f"{an.get('sum_abs', 0.0):,.0f} · {an.get('n_resto', 0)} "
+            f"resto · {an.get('n_barang', 0)} barang".replace(",", "."))
+        self._render_scores(payload.get("resto_scores") or [])
+
+    # ------------------------------------------------------------
+    def _on_double(self, rec: dict) -> None:
+        """Popup rincian IN (parity InDetailPopup — kunci kanonik +
+        tanggal MENTAH dari payload keys, bukan label display)."""
+        eng = self.engine
+        iid = str(rec.get("__iid", ""))
+        key = self._keys.get(iid, {})
+        resto = str(key.get("resto") or rec.get("Resto", ""))
+        barang = str(key.get("barang") or rec.get("Nama Barang", ""))
+        tgl = key.get("tgl")
+        det = eng._detail_for(resto, barang, tgl)
         dlg = QDialog(self.window())
         dlg.setWindowTitle(f"Rincian IN — {barang} · {resto}")
-        dlg.resize(860, 520)
+        dlg.resize(900, 540)
         lay = QVBoxLayout(dlg)
-        t = WLabel(f"{barang} — {resto} · Tanggal {tgl}")
+        tgl_lab = str(rec.get("Tanggal", ""))
+        t = WLabel(f"{barang} — {resto} · Tanggal {tgl_lab}")
         t.setStyleSheet("font-weight: 700;")
         lay.addWidget(t)
+        # chip ringkasan (parity Tk: IN total / BM / SO kemarin /
+        # Selisih IN / COM — nilai mentah dari payload keys)
+        chips = []
+        try:
+            if key.get("selisih") is not None:
+                chips.append(f"Selisih IN: {key['selisih']:,.0f}"
+                             .replace(",", "."))
+            if key.get("bm") is not None:
+                chips.append(f"Barang Masuk: {key['bm']:,.0f}"
+                             .replace(",", "."))
+            if key.get("so_kemarin") is not None:
+                chips.append(f"SO Kemarin: {key['so_kemarin']:,.0f}"
+                             .replace(",", "."))
+            if key.get("com") is not None:
+                chips.append(f"COM: {key['com']:,.0f}".replace(",", "."))
+        except (TypeError, ValueError):
+            pass
+        if chips:
+            c = WLabel("   ·   ".join(chips))
+            c.setStyleSheet("font-weight: 600; color: #0f766e;")
+            lay.addWidget(c)
         tbl = DataTable()
         cols = ["SOURCE IN", "Nomor", "Nomor PO", "Qty",
                 "#Tgl/Jam Pembuatan IT"]
-        have = [c for c in cols if c in f.columns]
+        have = [c for c in cols if c in (det.columns.tolist()
+                                         if det is not None else [])]
         model = tbl.model_()
         model.set_numeric_columns(["Qty"])
-        tbl.set_dataframe(f[have].reset_index(drop=True)
-                          if not f.empty else
-                          pd.DataFrame(columns=have))
+        tbl.set_dataframe(det[have].reset_index(drop=True)
+                          if det is not None and not det.empty
+                          else pd.DataFrame(columns=have))
         lay.addWidget(tbl, 1)
+        if det is None or det.empty:
+            e = WLabel("Tidak ada dokumen IN untuk kombinasi ini.")
+            e.setObjectName("muted")
+            lay.insertWidget(1, e)
         btn = QPushButton("Tutup")
         btn.clicked.connect(dlg.close)
         lay.addWidget(btn)
         dlg.show()
 
+    # ------------------------------------------------------------
     def _on_export(self) -> None:
-        from PySide6.QtWidgets import QFileDialog
+        """Export penuh via build_selisih_export_df (dialog kolom audit
+        + mode sort — parity Tk _export_options_dialog/_do_export)."""
+        from PySide6.QtWidgets import (
+            QCheckBox as _QChk,
+        )
+        from PySide6.QtWidgets import (
+            QDialogButtonBox as _QBB,
+        )
+        from PySide6.QtWidgets import (
+            QFileDialog,
+        )
+        from PySide6.QtWidgets import (
+            QRadioButton as _QRB,
+        )
+
+        from src.ui.export_sheets import AUDIT_EXPORT_COLUMNS
+        base = self.engine._cached_base
+        if base is None or base.empty:
+            info_box(self, "Export",
+                     "Belum ada data rekap — jalankan pipeline dulu.")
+            return
+        rng = self._validated_range()
+        if rng is None:
+            return
+        t1, t2 = rng
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Export Rekap Selisih IN")
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel("Kolom audit tambahan:"))
+        chk_map: dict[str, _QChk] = {}
+        for col in AUDIT_EXPORT_COLUMNS:
+            c = _QChk(col)
+            c.setChecked(True)
+            chk_map[col] = c
+            lay.addWidget(c)
+        lay.addWidget(QLabel("Urutan baris:"))
+        rb1 = _QRB("Resto → Nama Barang → Tanggal (default)")
+        rb1.setChecked(True)
+        rb2 = _QRB("Resto → Tanggal → Nama Barang")
+        lay.addWidget(rb1)
+        lay.addWidget(rb2)
+        bb = _QBB(_QBB.StandardButton.Ok | _QBB.StandardButton.Cancel)
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        lay.addWidget(bb)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        audit_cols = [c for c, w in chk_map.items() if w.isChecked()]
+        sort_mode = ("resto_barang_tanggal" if rb1.isChecked()
+                     else "resto_tanggal_barang")
+
         path, _f = QFileDialog.getSaveFileName(
             self, "Export Rekap Selisih IN", "selisih_in_per_resto.xlsx",
             "Excel Workbook (*.xlsx)")
         if not path:
             return
-        from src.ui.export_sheets import write_selisih_sheet
-        model = self._table.model_()
-        df = model.dataframe
-        cols = [c for c in df.columns if not str(c).startswith("__")]
-        with busy_feedback(self.ctx.set_status, "Export Selisih IN"):
-            try:
-                import pandas as _pd
-                with _pd.ExcelWriter(path, engine="openpyxl") as wr:
-                    write_selisih_sheet(wr, df[cols])
-                self.ctx.log(f"📤 Export Rekap Selisih IN → {path}")
-                self.ctx.set_status(f"✓ Export: {path}", "done")
-            except Exception as e:
-                self.ctx.log(f"⚠ Export gagal: {e}")
-                self.ctx.set_status(f"⚠ Export gagal: {e}", "error")
+        base_snap = base
+
+        def work():
+            df = build_selisih_export_df(
+                base_snap, tgl_start=t1, tgl_end=t2,
+                audit_cols=audit_cols, sort_mode=sort_mode)
+            import pandas as _pd
+            with _pd.ExcelWriter(path, engine="openpyxl") as wr:
+                from src.ui.export_sheets import write_selisih_sheet
+                write_selisih_sheet(wr, df)
+            return {"n": len(df), "path": path}
+
+        def done(res):
+            if not res["n"]:
+                warn_box(self, "Export",
+                         "Tidak ada baris dalam rentang tanggal ini.")
+                return
+            self.ctx.log(f"📤 Export Rekap Selisih IN → {res['path']} "
+                         f"({res['n']} baris)")
+            self.ctx.set_status(
+                f"✓ Export {res['n']} baris → {res['path']}", "done")
+
+        def on_fail(msg, _tb):
+            locked = "Permission denied" in msg or "being used" in msg
+            if locked:
+                warn_box(self, "Export",
+                         "File sedang dibuka di Excel — tutup dulu lalu "
+                         f"ulangi.\n\n{msg}")
+            else:
+                warn_box(self, "Export", f"Export gagal:\n{msg}")
+            self.ctx.set_status(f"⚠ Export gagal: {msg}", "error")
+
+        from ..workers import FunctionWorker
+        self._export_worker = FunctionWorker(work, parent=self)
+        self._export_worker.done.connect(done)
+        self._export_worker.failed.connect(on_fail)
+        self._export_worker.finished.connect(
+            self._export_worker.deleteLater)
+        self._export_worker.start()

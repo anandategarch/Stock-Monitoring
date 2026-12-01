@@ -4,20 +4,51 @@ Sumber data = FollowUpStore (followup.json — persist antar sesi).
 Nilai baris via method Tk-shared ``_fu_row_values`` (engine pattern —
 format identik file sample user). Ekspor/impor = store.export_xlsx /
 import_xlsx (murni).
+
+v3.21.1 AUDIT FIX (deep audit migrasi):
+- Render AWAL di __init__ (dulu daftar persist tak terlihat sampai
+  pipeline jalan) + heading tanggal dinamis ('23'..'27' / '31•' —
+  parity _refresh_date_headings) + warna baris selesai/menunggu +
+  minus merah per sel.
+- Impor: kunci hasil BENAR (n_added/n_read/n_skip_dup — dulu 'n' yang
+  tak pernah ada → selalu '0 baris'), cek res['error'] (dulu gagal
+  dilaporkan sukses), store.notify_changed() dipanggil (dulu tabel +
+  badge basi) — di worker.
+- Ekspor: closing_key dari data pipeline (heading '31•' utk H kecil) —
+  di worker.
+- Empty state: kartu disembunyikan + CTA ganda (Impor + Jalankan
+  Pipeline); toggle ✓ check=True tak lagi destruktif (guard store.has).
 """
 from __future__ import annotations
 
 import logging
 
 from PySide6.QtWidgets import (
-    QFileDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
 )
 
+from src.ui.followup import (
+    DATE_COL_IDS,
+    _closing_so_key,
+    _date_heading_labels,
+)
 from src.ui.followup_view import COLUMNS
 from src.ui.followup_view import FollowUpView as TkFollowUp
 
+from ..theme import NEG_FG
 from ..widgets import (
-    Card, DataTable, EmptyState, ask_yes_no, busy_feedback, icon_header,
+    Card,
+    DataTable,
+    EmptyState,
+    ask_yes_no,
+    icon_header,
+    info_box,
+    warn_box,
 )
 from .common import payload_to_df
 
@@ -37,6 +68,12 @@ class _FuEngine:
         self.store = store
 
 
+# Kolom numerik utk minus merah per sel (parity tag Tk)
+_FU_NUM_COLS = tuple(DATE_COL_IDS) + (
+    "Sistem", "Deviasi", "Loss Surplus to BOM", "SO", "DEVIASI",
+    "Selisih", "Selisih Deviasi")
+
+
 class FollowUpViewQt(QWidget):
 
     def __init__(self, ctx, parent=None) -> None:
@@ -45,12 +82,13 @@ class FollowUpViewQt(QWidget):
         self.engine = _FuEngine(ctx.followup_store)
         self._col_sel: dict[str, list | None] = {}
         self._dirty = False
+        self._worker = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 8)
         root.setSpacing(8)
-        card = Card()
-        cl = card._lay
+        self._card = Card()
+        cl = self._card._lay
         cl.addWidget(icon_header(
             "Daftar Follow Up", "check_circle",
             tooltip="Baris tercentang ✓ dari tab Deviasi/Radar — "
@@ -80,18 +118,28 @@ class FollowUpViewQt(QWidget):
             [c[0] for c in self.engine.COLUMNS if c[0] != "✓"],
             self._on_header_filter, lambda c: self._col_sel.get(c))
         cl.addWidget(self._table, 1)
-        root.addWidget(card, 1)
+        root.addWidget(self._card, 1)
         self._empty = EmptyState(
             "Belum ada baris Follow Up",
             "Centang kolom ✓ di tab 📦 Deviasi GR / 🧩 PCS / 🚨 Radar "
             "untuk memantau pasangan barang-resto.",
             cta_text="📥 Impor Excel Follow Up",
-            cta_cb=self._on_import)
+            cta_cb=self._on_import,
+            cta2_text="🚀 Jalankan Pipeline",
+            cta2_cb=self._go_proses)
         root.addWidget(self._empty, 1)
         ctx.followup_changed.connect(self._on_store_changed)
         ctx.data_ready.connect(lambda: self._mark())
 
+        # AUDIT FIX: daftar persist tampil sejak startup
+        self._refresh()
+
     # ------------------------------------------------------------
+    def _go_proses(self) -> None:
+        cb = getattr(self.ctx, "go_to_tab", None)
+        if callable(cb):
+            cb("proses")
+
     def on_shown(self) -> None:
         if self._dirty:
             self._dirty = False
@@ -111,21 +159,56 @@ class FollowUpViewQt(QWidget):
         store = self.engine.store
         rows = list(store.rows.values())
         if not rows:
+            # audit FIX: kartu disembunyikan + label & tombol jujur
+            self._card.hide()
             self._empty.show()
+            self._lbl.setText("0 baris.")
+            self._btn_export.setEnabled(False)
+            self._btn_clear.setEnabled(False)
             return
         self._empty.hide()
+        self._card.show()
+        self._btn_export.setEnabled(True)
+        self._btn_clear.setEnabled(True)
         col_ids = [c[0] for c in self.engine.COLUMNS]
         items = []
         fp_iid = {}
+        resolved_iid = {}
         for i, snap in enumerate(rows):
             info = store.resolved.get(snap.get("fp", ""), {})
-            values = self.engine._fu_row_values(snap, bool(info), info)
+            resolved = bool(info)
+            values = self.engine._fu_row_values(snap, resolved, info)
             items.append(("", f"row_{i}", {"values": values, "tags": ()}))
             fp_iid[f"row_{i}"] = snap.get("fp", "")
+            resolved_iid[f"row_{i}"] = resolved
         df, _iids = payload_to_df(items, col_ids)
         df["__fp"] = [fp_iid.get(i, "") for i in df["__iid"]]
         model = self._table.model_()
         model.set_row_key_column("__iid")
+
+        # warna baris selesai/menunggu (parity tag Tk) + minus merah
+        def _row_colors(rec: dict):
+            if resolved_iid.get(str(rec.get("__iid", ""))):
+                return ("#059669", None, False)
+            return ("#b45309", None, False)
+
+        model.set_row_colors(_row_colors)
+
+        hl = {}
+        from ..shared import parse_num_id
+        for col in _FU_NUM_COLS:
+            if col not in df.columns:
+                continue
+            for r in range(len(df)):
+                try:
+                    if parse_num_id(df.iat[r, list(df.columns).index(
+                            col)]) < 0:
+                        hl[(str(df.iat[r, list(df.columns).index(
+                            "__iid")]), col)] = (None, NEG_FG, False)
+                except Exception:
+                    pass
+        model.set_highlight_cells(hl)
+
         # filter ⧩ lokal
         for col, sel in self._col_sel.items():
             if col in df.columns and sel is not None:
@@ -135,8 +218,28 @@ class FollowUpViewQt(QWidget):
              ("✓", "Resto", "Nama Barang", "Keterangan", "Asal",
               "Status TL", "PIC", "Ditambahkan", "Cek FU")])
         self._table.set_dataframe(df, narrow_hide=["SO", "DEVIASI"])
-        self._lbl.setText(f"{len(df)} baris.")
-        self._btn_export.setEnabled(bool(len(df)))
+        # heading tanggal dinamis ('23'..'27' / '31•' — parity v3.9.6)
+        self._refresh_date_headings(rows)
+        n_res = sum(1 for v in resolved_iid.values() if v)
+        self._lbl.setText(
+            f"{len(df)} tampil · {n_res} selesai · "
+            f"{len(rows) - n_res} menunggu · total {len(rows)} baris")
+
+    def _refresh_date_headings(self, rows) -> None:
+        h_ref = None
+        for snap in reversed(rows):
+            try:
+                h_ref = int(snap.get("h"))
+                break
+            except (TypeError, ValueError):
+                continue
+        model = self._table.model_()
+        if h_ref is not None:
+            closing = _closing_so_key(self.ctx.append1_df)
+            labels = _date_heading_labels(h_ref, closing)
+            model.set_header_map(labels)
+        else:
+            model.set_header_map({})
 
     def _on_check_toggled(self, row: int, checked: bool, _k) -> None:
         """Lepas ✓ di sini = keluarkan dari daftar (parity Tk)."""
@@ -151,17 +254,24 @@ class FollowUpViewQt(QWidget):
         snap = store.rows.get(fp)
         if snap is None:
             return
-        if not checked:
-            ok = ask_yes_no(
-                self, "Keluarkan dari daftar Follow Up?",
-                "Keluarkan baris ini dari daftar ☑ Follow Up?\n\n"
-                f"Resto : {snap.get('resto', '')}\n"
-                f"Barang : {snap.get('barang', '')}\n\n"
-                "Daftar yang terhapus masih bisa dipulihkan lewat "
-                "📥 Impor Excel (bila ada file export).")
-            if not ok:
+        if checked:
+            # AUDIT FIX: centang pada entri yang SUDAH ada ≠ hapus —
+            # pulihkan sel jujur (dulu toggle() justru MENGHAPUS entri).
+            if store.has(fp):
                 model.set_check_state(row, True)
-                return
+            else:
+                store.toggle(fp, snap)
+            return
+        ok = ask_yes_no(
+            self, "Keluarkan dari daftar Follow Up?",
+            "Keluarkan baris ini dari daftar ☑ Follow Up?\n\n"
+            f"Resto : {snap.get('resto', '')}\n"
+            f"Barang : {snap.get('barang', '')}\n\n"
+            "Daftar yang terhapus masih bisa dipulihkan lewat "
+            "📥 Impor Excel (bila ada file export).")
+        if not ok:
+            model.set_check_state(row, True)
+            return
         store.toggle(fp, snap)
 
     def _on_double(self, rec: dict) -> None:
@@ -172,19 +282,34 @@ class FollowUpViewQt(QWidget):
             return
         data = self.ctx.append1_df
         if data is None:
+            info_box(self, "Detail",
+                     "Data pipeline belum ada — jalankan 🚀 Proses dulu "
+                     "untuk membuka detail deviasi.")
             return
         from .deviasi_view import show_deviasi_popup_qt
+        # parity audit 8-a P1-3: fallback nama app utk entri komparasi
+        barang = snap.get("barang_app") or snap.get("barang", "")
+        resto = snap.get("resto_app") or snap.get("resto", "")
+        s = str(snap.get("satuan", "") or "")
         show_deviasi_popup_qt(
-            self.window(), data,
-            str(snap.get("barang", "")), str(snap.get("resto", "")),
-            satuan=str(snap.get("satuan", "")) or None,
-            h=snap.get("h"), cek_text=str(snap.get("cek", "")) or None)
+            self.window(), data, str(barang), str(resto),
+            satuan=None if s in ("", "-", "nan", "None") else s,
+            h=snap.get("h"),
+            saldo_sistem_map=self.ctx.saldo_sistem_map,
+            saldo_sistem_mode=self.ctx.shared_saldo_mode.mode,
+            cek_text=str(snap.get("cek", "")) or None)
 
     def _on_header_filter(self, col: str, values) -> None:
         self._col_sel[col] = values
         self._refresh()
 
     # ------------------------------------------------------------
+    def _closing_key(self):
+        try:
+            return _closing_so_key(self.ctx.append1_df)
+        except Exception:
+            return None
+
     def _on_export(self) -> None:
         store = self.engine.store
         if not store.rows:
@@ -194,14 +319,27 @@ class FollowUpViewQt(QWidget):
             "Excel Workbook (*.xlsx)")
         if not path:
             return
-        with busy_feedback(self.ctx.set_status, "Export Follow Up"):
-            try:
-                msg = store.export_xlsx(path)
-                self.ctx.log(f"☑ Follow Up export: {msg}")
-                self.ctx.set_status(f"✓ Export Follow Up: {msg}", "done")
-            except Exception as e:
-                self.ctx.log(f"⚠ Export Follow Up gagal: {e}")
-                self.ctx.set_status(f"⚠ Export gagal: {e}", "error")
+        closing = self._closing_key()
+
+        def work():
+            return {"msg": store.export_xlsx(path, closing_key=closing),
+                    "path": path}
+
+        def done(res):
+            self.ctx.log(f"☑ Follow Up export: {res['msg']}")
+            self.ctx.set_status(f"✓ Export Follow Up: {res['msg']}",
+                                "done")
+
+        def on_fail(msg, _tb):
+            self.ctx.log(f"⚠ Export Follow Up gagal: {msg}")
+            self.ctx.set_status(f"⚠ Export gagal: {msg}", "error")
+
+        from ..workers import FunctionWorker
+        self._worker = FunctionWorker(work, parent=self)
+        self._worker.done.connect(done)
+        self._worker.failed.connect(on_fail)
+        self._worker.finished.connect(self._worker.deleteLater)
+        self._worker.start()
 
     def _on_import(self) -> None:
         path, _f = QFileDialog.getOpenFileName(
@@ -209,16 +347,43 @@ class FollowUpViewQt(QWidget):
             "Excel Workbook (*.xlsx)")
         if not path:
             return
-        with busy_feedback(self.ctx.set_status, "Impor Follow Up"):
-            try:
-                result = self.engine.store.import_xlsx(path)
-                n = result.get("n", 0) if isinstance(result, dict) else 0
-                self.ctx.log(f"☑ Follow Up impor: {n} baris")
-                self.ctx.set_status(f"✓ Impor {n} baris follow up",
-                                    "done")
-            except Exception as e:
-                self.ctx.log(f"⚠ Impor Follow Up gagal: {e}")
-                self.ctx.set_status(f"⚠ Impor gagal: {e}", "error")
+        store = self.engine.store
+
+        def work():
+            return store.import_xlsx(path)
+
+        def done(result):
+            # AUDIT FIX: kunci hasil BENAR + cek error + notify_changed
+            if not isinstance(result, dict):
+                warn_box(self, "Impor", "Hasil impor tidak dikenali.")
+                return
+            err = result.get("error")
+            if err:
+                warn_box(self, "Impor", f"Impor gagal:\n{err}")
+                self.ctx.set_status(f"⚠ Impor gagal: {err}", "error")
+                return
+            n_add = result.get("n_added", 0)
+            n_dup = result.get("n_skip_dup", 0)
+            n_blank = result.get("n_skip_blank", 0)
+            n_read = result.get("n_read", 0)
+            store.notify_changed()   # refresh tabel + badge (main thread)
+            self.ctx.log(
+                f"☑ Follow Up impor: +{n_add} baru · {n_dup} duplikat "
+                f"dilewati · {n_blank} kosong · {n_read} baris dibaca")
+            self.ctx.set_status(
+                f"✓ Impor {n_add} baris follow up "
+                f"({n_dup} duplikat, {n_blank} kosong)", "done")
+
+        def on_fail(msg, _tb):
+            self.ctx.log(f"⚠ Impor Follow Up gagal: {msg}")
+            self.ctx.set_status(f"⚠ Impor gagal: {msg}", "error")
+
+        from ..workers import FunctionWorker
+        self._worker = FunctionWorker(work, parent=self)
+        self._worker.done.connect(done)
+        self._worker.failed.connect(on_fail)
+        self._worker.finished.connect(self._worker.deleteLater)
+        self._worker.start()
 
     def _on_clear(self) -> None:
         store = self.engine.store

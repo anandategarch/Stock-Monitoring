@@ -11,18 +11,37 @@ import time
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout,
-    QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget,
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
 )
 
 from ..state import (
-    load_acr_threshold, load_com_ambang, load_drastis_ambang,
-    load_h_preset, load_manual_ambang, load_saldo_sistem_mode,
-    save_acr_threshold, save_com_ambang, save_drastis_ambang,
-    save_h_preset, save_manual_ambang, save_saldo_sistem_mode,
+    load_acr_threshold,
+    load_com_ambang,
+    load_drastis_ambang,
+    load_h_preset,
+    load_manual_ambang,
+    load_saldo_sistem_mode,
+    save_acr_threshold,
+    save_com_ambang,
+    save_drastis_ambang,
+    save_h_preset,
+    save_manual_ambang,
+    save_saldo_sistem_mode,
 )
 from ..widgets import (
-    Card, KpiCard, icon_header, make_log_console,
+    Card,
+    KpiCard,
+    icon_header,
+    make_log_console,
 )
 from ..workers import PipelineWorker
 
@@ -169,10 +188,34 @@ class ProcessViewQt(QWidget):
     def _toggle_run(self) -> None:
         if self._worker is not None:
             return
+        # AUDIT FIX (parity _flush_prepipeline_card Tk v3.11.57): nilai
+        # yang DIKETIK bisa belum ter-commit bila user langsung klik
+        # MULAI / Ctrl+R (editingFinished tak sempat menyala) — flush
+        # programatik semua ambang SEBELUM pipeline berjalan.
         if not self._chk_auto.isChecked():
             self.ctx.shared_h.lock_preset(int(self._spin_h.value()))
             save_h_preset(int(self._spin_h.value()))
+        self._flush_thresholds()
         self._start()
+
+    def _flush_thresholds(self) -> None:
+        """Push nilai spin pra-pipeline ke shared-state + persist
+        (parity Tk: nilai terketik tak boleh hilang senyap)."""
+        try:
+            self.ctx.shared_acr.set(float(self._spin_acr.value()))
+            save_acr_threshold(float(self._spin_acr.value()))
+            self.ctx.shared_com.set(float(self._spin_com.value()))
+            save_com_ambang(float(self._spin_com.value()))
+            self.ctx.shared_drastis.set(float(self._spin_drastis.value()))
+            save_drastis_ambang(float(self._spin_drastis.value()))
+            self.ctx.shared_manual.set(float(self._spin_manual.value()))
+            save_manual_ambang(float(self._spin_manual.value()))
+            mode = ("4217" if self._cb_saldo.currentIndex() == 0
+                    else "pivot")
+            self.ctx.shared_saldo.set(mode)
+            save_saldo_sistem_mode(mode)
+        except Exception:
+            _LOG.debug("flush ambang pra-pipeline gagal", exc_info=True)
 
     def _start(self) -> None:
         self._btn_run.setEnabled(False)
@@ -227,6 +270,11 @@ class ProcessViewQt(QWidget):
         if tb:
             self.ctx.log(tb)
         self.ctx.set_status(f"⚠ Pipeline gagal: {msg}", "error")
+        # AUDIT FIX (parity Tk): dialog error — dulu hanya statusbar + log
+        from ..widgets import error_box
+        error_box(self, "Pipeline Gagal",
+                  f"Pipeline berhenti karena error:\n\n{msg}\n\n"
+                  "Detail traceback ada di log di bawah.")
 
     def _on_stopped(self) -> None:
         self._finish()

@@ -1,6 +1,20 @@
 """views/nominal_view.py — tab 💰 Nominal Deviasi (3 sub-tab, PySide6).
 
 Sub-tab: Per Resto (engine Tk-shared) · Tanpa Harga · Saldo Sistem Minus.
+
+v3.21.1 AUDIT FIX (deep audit migrasi):
+- _NominalEngine LENGKAP: saldo_sistem_mode + _lalu_provider (wired ke
+  ctx.lalu_file_df) + _assign_lalu_column/_result_cols/COLUMNS/
+  _safe_float/_cell_tags (dulu AttributeError — 3 sub-tab mati total).
+- _SaldoMinusEngine: + _col_to_df/_format_col_series/_cell_tags.
+- Mode saldo sistem diteruskan ke engine per-resto (parity v3.11.59
+  bug-1: nominal ≡ tab 📦/🧩); lalu_file_changed → refresh.
+- Popup resto: kolom Resto BENAR (values[0] — dulu values[1]) + dari
+  cache _pairs_df (tanpa recompute GUI-thread) + TOTAL + minus merah.
+- Tanpa Harga: peta NOHARGA_COL_TO_DF + alasan _noharga_ket (dulu 3
+  dari 6 kolom hilang senyap).
+- __iid disembunyikan; neg/total/konsisten/fluktuatif cells; empty
+  data membersihkan tabel; error path jujur.
 """
 from __future__ import annotations
 
@@ -8,36 +22,54 @@ import logging
 
 import pandas as pd
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QPushButton, QTabWidget, QVBoxLayout,
+    QComboBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QTabWidget,
+    QVBoxLayout,
     QWidget,
 )
 
 from src.ui.nominal_resto_view import (
-    NOHARGA_COLUMNS, NominalRestoView as TkNominal,
+    NOHARGA_COL_TO_DF,
+    NOHARGA_COLUMNS,
+)
+from src.ui.nominal_resto_view import (
+    NominalRestoView as TkNominal,
 )
 from src.ui.saldo_minus_view import SaldoMinusView as TkSaldoMinus
 
-from ..widgets import Card, DataTable, icon_header
+from ..theme import NEG_FG
+from ..widgets import Card, DataTable, EmptyState, icon_header
 from .common import payload_to_df
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt.nominal")
 
 
 class _NominalEngine:
-    """Duck-typed self utk TkNominal._compute_resto/_prepare_rows."""
+    """Duck-typed self utk TkNominal._compute_resto/_prepare_rows —
+    atribut & method LENGKAP (audit: 6 anggota hilang → crash)."""
 
     _compute_resto = TkNominal._compute_resto
     _prepare_rows = TkNominal._prepare_rows
     _format_col_series = TkNominal._format_col_series
+    _assign_lalu_column = TkNominal._assign_lalu_column
+    _result_cols = TkNominal._result_cols
+    _noharga_ket = staticmethod(TkNominal._noharga_ket)
+    _safe_float = staticmethod(TkNominal._safe_float)
+    COLUMNS = TkNominal.COLUMNS
 
     def __init__(self) -> None:
         self.data: pd.DataFrame | None = None
         self.harga_map: dict = {}
         self.konversi_map: dict | None = None
         self.saldo_sistem_map: dict = {}
+        self.saldo_sistem_mode = "4217"
         self.tanggal_h = 26
         self._lalu_df = None
-        self._lalu_extra: dict = {}
+        self._lalu_provider = None          # wired oleh view → ctx
+        self._lalu_extra: list = []          # [(col_id, label, week)]
         self._lalu_frames: list = []
         self._lalu_loaded = None
         self._noharga_df = None
@@ -46,12 +78,15 @@ class _NominalEngine:
         self._kategori_sel: str | None = None
         self._n_dev_h_unfiltered = 0
         self._col_to_df: dict = {}
+        self._cell_tags = True
 
 
 class _SaldoMinusEngine:
-    """Duck-typed self utk TkSaldoMinus._compute."""
+    """Duck-typed self utk TkSaldoMinus._compute — lengkap."""
 
     _compute = TkSaldoMinus._compute
+    _col_to_df = staticmethod(TkSaldoMinus._col_to_df)
+    _format_col_series = TkSaldoMinus._format_col_series
 
     def __init__(self) -> None:
         self.data: pd.DataFrame | None = None
@@ -62,10 +97,15 @@ class _SaldoMinusEngine:
         self._minus_h = None
         self._minus_mode = None
         self._minus_stats = None
+        self._cell_tags = True
 
 
 class NominalViewQt(QWidget):
     """Tab 💰 dengan QTabWidget 3 sub-tab (parity _sub_nb Tk)."""
+
+    _MINUS_COLS = ["Resto", "Nama Barang", "Satuan", "Qty Mulai Minus",
+                   "Mulai Minus", "Durasi", "Min Qty", "Max Qty", "Tipe",
+                   "Nomor PO", "Status PO", "Keterangan"]
 
     def __init__(self, ctx, parent=None) -> None:
         super().__init__(parent)
@@ -77,6 +117,11 @@ class NominalViewQt(QWidget):
         self.rincian_po_df: pd.DataFrame | None = None
         self._dirty = False
         self._busy = False
+        self._pending = False
+        self._worker = None
+        self._col_sel1: dict[str, list | None] = {}
+        self._col_sel2: dict[str, list | None] = {}
+        self._col_sel3: dict[str, list | None] = {}
 
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 8)
@@ -98,6 +143,14 @@ class NominalViewQt(QWidget):
         self._lbl_h = QLabel("TANGGAL H · atur di 📦 Deviasi GR")
         self._lbl_h.setObjectName("muted")
         r1.addWidget(self._lbl_h)
+        r1.addWidget(QLabel("KATEGORI"))
+        self._cb_kategori = QComboBox()
+        self._cb_kategori.setMinimumWidth(200)
+        self._cb_kategori.currentIndexChanged.connect(self._on_kategori)
+        r1.addWidget(self._cb_kategori)
+        btn_kat_reset = QPushButton("✕ Reset Kategori")
+        btn_kat_reset.clicked.connect(self._reset_kategori)
+        r1.addWidget(btn_kat_reset)
         r1.addStretch(1)
         btn1 = QPushButton("↔ Auto-Fit")
         btn1.clicked.connect(lambda: self._autofit(self._tbl1))
@@ -105,9 +158,13 @@ class NominalViewQt(QWidget):
         cl1.addLayout(r1)
         self._tbl1 = DataTable()
         self._tbl1.double_clicked.connect(self._on_double_resto)
+        self._tbl1.setup_header_filters(
+            [c[0] for c in TkNominal.COLUMNS], self._on_hf1,
+            lambda c: self._col_sel1.get(c))
         cl1.addWidget(self._tbl1, 1)
         self._foot1 = QLabel("Belum ada data.")
         self._foot1.setObjectName("hint")
+        self._foot1.setWordWrap(True)
         cl1.addWidget(self._foot1)
         l1.addWidget(c1, 1)
         self._tabs.addTab(self._t1, "Per Resto")
@@ -121,8 +178,12 @@ class NominalViewQt(QWidget):
         cl2.addWidget(icon_header(
             "Pasangan Tanpa Harga", "warning",
             tooltip="Pasangan ber-deviasi tanpa harga di 41.09 — tidak "
-                    "ikut nominal"))
+                    "ikut nominal (GLOBAL — tak terikat filter kategori "
+                    "tab Per Resto)"))
         self._tbl2 = DataTable()
+        self._tbl2.setup_header_filters(
+            [c[0] if isinstance(c, tuple) else c for c in NOHARGA_COLUMNS],
+            self._on_hf2, lambda c: self._col_sel2.get(c))
         cl2.addWidget(self._tbl2, 1)
         self._foot2 = QLabel("Belum ada data.")
         self._foot2.setObjectName("hint")
@@ -140,8 +201,15 @@ class NominalViewQt(QWidget):
             "Saldo Sistem Minus", "warning",
             tooltip="Pasangan yang saldo sistemnya minus (durasi, tipe, "
                     "nomor PO)"))
+        self._kpi_minus = QLabel("")
+        self._kpi_minus.setObjectName("hint")
+        self._kpi_minus.setWordWrap(True)
+        cl3.addWidget(self._kpi_minus)
         self._tbl3 = DataTable()
         self._tbl3.double_clicked.connect(self._on_double_minus)
+        self._tbl3.setup_header_filters(
+            self._MINUS_COLS, self._on_hf3,
+            lambda c: self._col_sel3.get(c))
         cl3.addWidget(self._tbl3, 1)
         self._foot3 = QLabel("Belum ada data.")
         self._foot3.setObjectName("hint")
@@ -149,10 +217,24 @@ class NominalViewQt(QWidget):
         l3.addWidget(c3, 1)
         self._tabs.addTab(self._t3, "Saldo Sistem Minus")
 
+        self._empty = EmptyState(
+            "Belum ada data Nominal Deviasi",
+            "Jalankan pipeline di tab 🚀 Proses.",
+            cta_text="🚀 Jalankan Pipeline",
+            cta_cb=self._go_proses)
+        self._empty.hide()
+        root.addWidget(self._empty, 1)
+
         ctx.data_ready.connect(self._on_data_ready)
         ctx.shared_changed.connect(self._on_shared_changed)
+        ctx.lalu_file_changed.connect(self._on_lalu_file_changed)
 
     # ------------------------------------------------------------
+    def _go_proses(self) -> None:
+        cb = getattr(self.ctx, "go_to_tab", None)
+        if callable(cb):
+            cb("proses")
+
     def on_shown(self) -> None:
         if self._dirty:
             self._dirty = False
@@ -168,7 +250,30 @@ class NominalViewQt(QWidget):
         self.konversi_map = konversi_map
         self.saldo_sistem_map = saldo_sistem_map or {}
         self.rincian_po_df = rincian_po_df
+        self._gen = getattr(self, "_gen", 0) + 1   # invalidasi in-flight
+        # filter state di-reset saat data baru (parity Tk)
+        self._col_sel1 = {}
+        self._col_sel2 = {}
+        self._col_sel3 = {}
+        if data is None or data.empty:
+            self._clear_tables()
+            self._tabs.hide()
+            self._empty.show()
+            return
+        self._empty.hide()
+        self._tabs.show()
+        self._populate_kategori()
         self._refresh()
+
+    def _clear_tables(self) -> None:
+        self._tbl1.model_().set_dataframe(
+            pd.DataFrame(columns=[c[0] for c in TkNominal.COLUMNS]))
+        self._tbl2.model_().set_dataframe(pd.DataFrame())
+        self._tbl3.model_().set_dataframe(
+            pd.DataFrame(columns=self._MINUS_COLS))
+        for f in (self._foot1, self._foot2, self._foot3):
+            f.setText("Belum ada data.")
+        self._kpi_minus.setText("")
 
     def _on_data_ready(self) -> None:
         if self.ctx.append1_df is not None:
@@ -178,6 +283,13 @@ class NominalViewQt(QWidget):
                            self.ctx.saldo_sistem_map,
                            self.ctx.rincian_po_df)
 
+    def _on_lalu_file_changed(self) -> None:
+        """File deviasi bulan lalu berganti → recompute (kolom lalu)."""
+        if self.isVisible():
+            self._refresh()
+        else:
+            self._dirty = True
+
     def _on_shared_changed(self, name: str, _v) -> None:
         if name in ("tanggal_h", "saldo_mode"):
             if self.isVisible():
@@ -186,45 +298,122 @@ class NominalViewQt(QWidget):
                 self._dirty = True
 
     # ------------------------------------------------------------
+    def _populate_kategori(self) -> None:
+        """KATEGORI combo tab Per Resto — entri virtual gabungan HANYA
+        bila relevan dgn data + default Deviasi-fallback (parity Tk
+        v3.9.49 — audit FIX: entry gabungan di data tanpa kategori
+        rekap memfilter 0 baris)."""
+        from src.pipeline.helpers import (
+            KATEGORI_BLANK_LABEL, KATEGORI_DEFAULT_LABEL,
+            kategori_has_default_values,
+        )
+        df = self.data
+        self._cb_kategori.blockSignals(True)
+        self._cb_kategori.clear()
+        self._cb_kategori.addItem("Semua", None)
+        has_default = False
+        if df is not None and "KATEGORI" in df.columns:
+            has_default = kategori_has_default_values(df["KATEGORI"])
+        if has_default:
+            self._cb_kategori.addItem(KATEGORI_DEFAULT_LABEL,
+                                      KATEGORI_DEFAULT_LABEL)
+        if df is not None and "KATEGORI" in df.columns:
+            for v in sorted({str(x) for x in df["KATEGORI"].dropna()
+                             if str(x).strip()
+                             and str(x) != KATEGORI_DEFAULT_LABEL}):
+                if self._cb_kategori.findData(v) < 0:
+                    self._cb_kategori.addItem(v, v)
+        self._cb_kategori.addItem(KATEGORI_BLANK_LABEL, KATEGORI_BLANK_LABEL)
+        i_def = self._cb_kategori.findData(KATEGORI_DEFAULT_LABEL)
+        i_dev = -1
+        for i in range(self._cb_kategori.count()):
+            if str(self._cb_kategori.itemText(i)).strip().lower() == \
+                    "deviasi":
+                i_dev = i
+                break
+        sel = i_def if i_def >= 0 else (i_dev if i_dev >= 0 else 0)
+        self._cb_kategori.setCurrentIndex(sel)
+        self._cb_kategori.blockSignals(False)
+
+    def _on_kategori(self, *_a) -> None:
+        val = self._cb_kategori.currentData()
+        eng = getattr(self, "_eng", None)
+        if eng is not None:
+            eng._kategori_sel = val
+        self._refresh()
+
+    def _reset_kategori(self) -> None:
+        self._cb_kategori.blockSignals(True)
+        self._cb_kategori.setCurrentIndex(0)
+        self._cb_kategori.blockSignals(False)
+        eng = getattr(self, "_eng", None)
+        if eng is not None:
+            eng._kategori_sel = None
+        self._refresh()
+
+    # ------------------------------------------------------------
     def _refresh(self) -> None:
-        if self._busy or self.data is None or self.data.empty:
+        if self._busy:
+            self._pending = True
+            return
+        if self.data is None or self.data.empty:
             return
         self._busy = True
+        self._gen = getattr(self, "_gen", 0) + 1
+        gen = self._gen
         h = self.ctx.shared_h.h
         data = self.data
         self._eng = getattr(self, "_eng", None) or _NominalEngine()
-        self._eng.data = data
-        self._eng.harga_map = self.harga_map
-        self._eng.konversi_map = self.konversi_map
-        self._eng.saldo_sistem_map = self.saldo_sistem_map
-        self._eng.tanggal_h = h
-        self._eng._lalu_df = self.ctx.lalu_file_df
-        self._seng = getattr(self, "_seng", None) or _SaldoMinusEngine()
-        self._seng.data = data
-        self._seng.saldo_sistem_map = self.saldo_sistem_map
-        self._seng.rincian_po_df = self.rincian_po_df
         eng = self._eng
+        eng.data = data
+        eng.harga_map = self.harga_map
+        eng.konversi_map = self.konversi_map
+        eng.saldo_sistem_map = self.saldo_sistem_map
+        eng.tanggal_h = h
+        # AUDIT FIX: mode saldo sistem + provider lalu diteruskan
+        # (parity v3.11.59 bug-1 + jalur lalu hidup).
+        eng.saldo_sistem_mode = self.ctx.shared_saldo_mode.mode
+        eng._lalu_provider = lambda: self.ctx.lalu_file_df
+        eng._kategori_sel = self._cb_kategori.currentData()
+        self._seng = getattr(self, "_seng", None) or _SaldoMinusEngine()
         seng = self._seng
+        seng.data = data
+        seng.saldo_sistem_map = self.saldo_sistem_map
+        seng.rincian_po_df = self.rincian_po_df
         ss_mode = self.ctx.shared_saldo_mode.mode
+        col_sel1 = {c: s for c, s in self._col_sel1.items()
+                    if s is not None}
+        self._lbl_h.setText(f"TANGGAL H = {h} (atur di 📦 Deviasi GR)")
 
         def work():
             result = eng._compute_resto(data, h)
-            payload = eng._prepare_rows(result, {"col_sel": {}}, h)
+            payload = eng._prepare_rows(result, {"col_sel": col_sel1}, h)
             payload["noharga_df"] = eng._noharga_df
             payload["minus"] = seng._compute(
                 {"col_sel": {}, "tanggal_h": h,
                  "saldo_sistem_mode": ss_mode})
+            payload["pairs_df"] = eng._pairs_df
             return payload
 
         def done(payload):
+            if gen != getattr(self, "_gen", 0):
+                self._busy = False   # superseded — buang hasil basi
+                return
             self._busy = False
             self._render_resto(payload)
             self._render_noharga(payload.get("noharga_df"))
             self._render_minus(payload.get("minus"))
+            if self._pending:
+                self._pending = False
+                self._refresh()
 
         def on_fail(msg, _tb):
             self._busy = False
-            self._foot1.setText(f"⚠ Gagal menghitung nominal: {msg}")
+            self._pending = False
+            _LOG.error("compute nominal gagal: %s", msg, exc_info=True)
+            # audit FIX: jalur error jujur di SEMUA sub-tab
+            for f in (self._foot1, self._foot2, self._foot3):
+                f.setText(f"⚠ Gagal menghitung nominal: {msg}")
 
         from ..workers import FunctionWorker
         self._worker = FunctionWorker(work, parent=self)
@@ -233,92 +422,224 @@ class NominalViewQt(QWidget):
         self._worker.finished.connect(self._worker.deleteLater)
         self._worker.start()
 
-    # --- render per sub-tab --------------------------------------
-    _RESTO_COLS = ["Resto", "COM Deviasi", "Biaya Packaging",
-                   "Nominal Deviasi", "Nominal Deviasi Bulan Lalu",
-                   "Persen Kenaikan/Penurunan (Nominal)"]
+    # --- header filters (⧩) --------------------------------------
+    def _on_hf1(self, col: str, values) -> None:
+        self._col_sel1[col] = values
+        self._refresh()
 
+    def _on_hf2(self, col: str, values) -> None:
+        self._col_sel2[col] = values
+        self._render_noharga(getattr(self._eng, "_noharga_df", None))
+
+    def _on_hf3(self, col: str, values) -> None:
+        self._col_sel3[col] = values
+        self._render_minus(getattr(self, "_last_minus", {"items": []}))
+
+    # --- render per sub-tab --------------------------------------
     def _render_resto(self, payload) -> None:
         model = self._tbl1.model_()
         items = (payload or {}).get("items", [])
+        col_ids = self._eng._result_cols()
         if not items:
-            model.set_dataframe(pd.DataFrame(columns=self._RESTO_COLS))
+            model.set_dataframe(pd.DataFrame(columns=col_ids))
             self._foot1.setText((payload or {}).get(
                 "status", "Belum ada data."))
             return
-        col_ids = [c[0] for c in TkNominal.COLUMNS] \
-            if hasattr(TkNominal, "COLUMNS") else self._RESTO_COLS
         df, _iids = payload_to_df(items, col_ids, check_col=None)
+        model.set_row_key_column("__iid")
+        hl = {}
+        for iid, col in (payload or {}).get("neg_cells", []) or []:
+            hl[(str(iid), str(col))] = (None, NEG_FG, False)
+        for iid, col in (payload or {}).get("total_cells", []) or []:
+            hl[(str(iid), str(col))] = (None, None, True)
+        model.set_highlight_cells(hl)
+
+        def _row_colors(rec: dict):
+            iid = str(rec.get("__iid", ""))
+            if iid == "row_total":
+                return ("#0f172a", "#e2e8f0", True)   # TOTAL pinned style
+            return (None, None, False)
+
+        model.set_row_colors(_row_colors)
         model.set_numeric_columns(
-            [c for c in df.columns if c not in ("Resto",)])
+            [c for c in col_ids if c not in ("Resto",)])
         self._tbl1.set_dataframe(df, narrow_hide=["Biaya Packaging"])
         self._foot1.setText(payload.get("status", ""))
 
     def _render_noharga(self, nh_df) -> None:
         model = self._tbl2.model_()
-        cols = [c[0] if isinstance(c, tuple) else c
-                for c in NOHARGA_COLUMNS]
+        disp_cols = [c[0] if isinstance(c, tuple) else c
+                     for c in NOHARGA_COLUMNS]
         if nh_df is None or getattr(nh_df, "empty", True):
-            model.set_dataframe(pd.DataFrame(columns=cols))
+            model.set_dataframe(pd.DataFrame(columns=disp_cols))
             self._foot2.setText("Belum ada data.")
             return
-        df = nh_df
+        df = nh_df.copy()
+        # AUDIT FIX: peta display→df + alasan keterangan (dulu 3 dari 6
+        # kolom hilang senyap — NOHARGA_COL_TO_DF diabaikan).
+        if "Harga Tampil" in df.columns:
+            df["Keterangan"] = df["Harga Tampil"].map(
+                self._eng._noharga_ket)
+        out = pd.DataFrame({
+            disp: df[dfcol] if dfcol in df.columns else ""
+            for disp, dfcol in NOHARGA_COL_TO_DF.items()})
+        # kolom Keterangan display = alasan (bukan harga mentah)
+        if "Harga Tampil" in df.columns:
+            out["Keterangan"] = df["Harga Tampil"].map(
+                self._eng._noharga_ket)
+        # filter ⧩ lokal — nilai display (label) ATAU mentah
+        for disp, dfcol in NOHARGA_COL_TO_DF.items():
+            sel = self._col_sel2.get(disp)
+            if sel is None or dfcol not in out.columns:
+                continue
+            raw = out[dfcol].astype(str)
+            if dfcol == "Qty Deviasi":
+                disp_vals = raw.map(
+                    lambda v: f"{float(v):,.0f}".replace(",", ".")
+                    if _is_num(v) else str(v))
+            else:
+                disp_vals = raw
+            mask = raw.isin({str(x) for x in sel}) | \
+                disp_vals.isin({str(x) for x in sel})
+            out = out[mask]
+        out = out.reset_index(drop=True)
         model.set_numeric_columns(["Kuantiti Deviasi"])
-        self._tbl2.set_dataframe(
-            df[[c for c in cols if c in df.columns]])
-        self._foot2.setText(f"{len(df)} pasangan tanpa harga")
+        self._tbl2.set_dataframe(out)
+        self._foot2.setText(
+            f"{len(out)} pasangan tanpa harga (global — pra-filter "
+            "kategori tab Per Resto)")
 
     def _render_minus(self, payload) -> None:
+        self._last_minus = payload or {}
         model = self._tbl3.model_()
         items = (payload or {}).get("items", [])
-        cols = ["Resto", "Nama Barang", "Satuan", "Qty Mulai Minus",
-                "Mulai Minus", "Durasi", "Min Qty", "Max Qty", "Tipe",
-                "Nomor PO", "Status PO", "Keterangan"]
         if not items:
-            model.set_dataframe(pd.DataFrame(columns=cols))
+            model.set_dataframe(pd.DataFrame(columns=self._MINUS_COLS))
             self._foot3.setText((payload or {}).get(
                 "status", "Belum ada data."))
+            self._kpi_minus.setText("")
             return
-        # items pakai COLUMNS saldo minus — ambil id kolom dari class Tk
         col_ids = [c[0] for c in TkSaldoMinus.COLUMNS] \
-            if hasattr(TkSaldoMinus, "COLUMNS") else cols
+            if hasattr(TkSaldoMinus, "COLUMNS") else self._MINUS_COLS
         df, _iids = payload_to_df(items, col_ids, check_col=None)
-        model.set_numeric_columns(
-            [c for c in df.columns if c in
-             ("Qty Mulai Minus", "Mulai Minus", "Durasi", "Min Qty",
-              "Max Qty")])
-        self._tbl3.set_dataframe(
-            df, narrow_hide=["Keterangan"])
-        self._foot3.setText(payload.get("status", ""))
+        # filter ⧩ lokal (client-side — parity saldo_minus Tk)
+        for col, sel in self._col_sel3.items():
+            if sel is None or col not in df.columns:
+                continue
+            df = df[df[col].astype(str).isin({str(x) for x in sel})]
+        df = df.reset_index(drop=True)
+        model.set_row_key_column("__iid")
+        hl = {}
+        for iid, col in (payload or {}).get("neg_cells", []) or []:
+            hl[(str(iid), str(col))] = (None, NEG_FG, False)
+        for iid, col in (payload or {}).get(
+                "resto_khusus_cells", []) or []:
+            hl[(str(iid), str(col))] = ("#92400e", "#fef3c7", False)
+        model.set_highlight_cells(hl)
 
+        def _row_colors(rec: dict):
+            iid = str(rec.get("__iid", ""))
+            kons = {str(i) for i, _c in
+                    (payload or {}).get("konsisten_cells", []) or []}
+            fluk = {str(i) for i, _c in
+                    (payload or {}).get("fluktuatif_cells", []) or []}
+            if iid in kons:
+                return ("#991b1b", None, False)
+            if iid in fluk:
+                return ("#b45309", None, False)
+            return (None, None, False)
+
+        model.set_row_colors(_row_colors)
+        model.set_numeric_columns(
+            ["Qty Mulai Minus", "Mulai Minus", "Durasi", "Min Qty",
+             "Max Qty"])
+        self._tbl3.set_dataframe(df, narrow_hide=["Keterangan"])
+        self._foot3.setText((payload or {}).get("status", ""))
+        self._kpi_minus.setText((payload or {}).get("kpi", ""))
+
+    # ------------------------------------------------------------
     def _on_double_resto(self, rec: dict) -> None:
-        """Popup detail resto — filter payload per resto (parity Tk)."""
+        """Popup rincian per-barang utk resto — AUDIT FIX: kolom Resto
+        = values[0] (dulu values[1] = COM Deviasi → popup SELALU kosong)
+        + data dari cache _pairs_df (tanpa recompute GUI thread)."""
         resto = str(rec.get("Resto", ""))
-        data = self.data
-        if data is None:
+        pairs = getattr(self._eng, "_pairs_df", None)
+        if not resto or pairs is None or pairs.empty:
             return
-        from PySide6.QtWidgets import QDialog
+        sub = pairs[pairs["Resto"].astype(str) == resto].copy()
+        if sub.empty:
+            return
+        sub = sub.assign(
+            _abs=pd.to_numeric(sub.get("Nominal"), errors="coerce")
+            .abs().fillna(0)).sort_values("_abs", ascending=False)\
+            .drop(columns="_abs").reset_index(drop=True)
         h = self.ctx.shared_h.h
-        eng = self._eng
-        result = eng._compute_resto(data, h)
-        payload = eng._prepare_rows(result, {"col_sel": {}}, h)
-        items = [it for it in payload.get("items", [])
-                 if resto and str(it[2]["values"][1] if len(it[2]["values"]) > 1 else "") == resto]
+        # kolom display: Nama Barang (Satuan) · Kuantiti Deviasi ·
+        # Nominal Sekarang · (+ Nominal Bulan Lalu bila tersedia)
+        show = pd.DataFrame({
+            "Nama Barang": sub["Nama Barang"].astype(str) + " (" +
+            sub["Satuan"].astype(str) + ")",
+            "Kuantiti Deviasi": pd.to_numeric(
+                sub.get("Qty Deviasi"), errors="coerce"),
+            "Nominal Deviasi Sekarang": pd.to_numeric(
+                sub.get("Nominal"), errors="coerce"),
+        })
+        lalu = getattr(self._eng, "_lalu_df", None)
+        if lalu is not None and not lalu.empty and \
+                "Nominal Lalu" in lalu.columns:
+            from src.ui.nominal_resto_view import (
+                _norm_name_lalu,
+                _norm_resto_lalu,
+                _norm_sat_lalu,
+            )
+            key_now = {
+                (r, b, s) for r, b, s in zip(
+                    sub["Resto"].astype(str).map(_norm_resto_lalu),
+                    sub["Nama Barang"].astype(str).map(_norm_name_lalu),
+                    sub["Satuan"].astype(str).map(_norm_sat_lalu))}
+            lmap = {}
+            for r, b, s, v in zip(
+                    lalu["_resto_norm"].astype(str),
+                    lalu["_bahan_norm"].astype(str),
+                    lalu["Satuan"].astype(str).map(_norm_sat_lalu),
+                    pd.to_numeric(lalu["Nominal Lalu"], errors="coerce")):
+                if (r, b, s) in key_now:
+                    lmap[(r, b, s)] = lmap.get((r, b, s), 0.0) + \
+                        (0.0 if pd.isna(v) else float(v))
+            show["Nominal Deviasi Bulan Lalu"] = [
+                lmap.get((r, b, s)) for r, b, s in zip(
+                    sub["Resto"].astype(str).map(_norm_resto_lalu),
+                    sub["Nama Barang"].astype(str).map(_norm_name_lalu),
+                    sub["Satuan"].astype(str).map(_norm_sat_lalu))]
+        # baris TOTAL (parity popup Tk)
+        tot = {"Nama Barang": "TOTAL"}
+        for c in show.columns[1:]:
+            tot[c] = pd.to_numeric(show[c], errors="coerce").sum()
+        show = pd.concat(
+            [show, pd.DataFrame([tot])], ignore_index=True)
+        show["__iid"] = [f"p{i}" for i in range(len(show))]
+
+        from PySide6.QtWidgets import QDialog
         dlg = QDialog(self.window())
-        dlg.setWindowTitle(f"Nominal Deviasi — {resto}")
+        dlg.setWindowTitle(f"Nominal Deviasi — {resto} (H={h})")
         dlg.resize(980, 600)
         lay = QVBoxLayout(dlg)
-        t = QLabel(resto)
+        t = QLabel(f"{resto} — per barang (H={h})")
         t.setStyleSheet("font-weight: 700; font-size: 14px; border: none;")
         lay.addWidget(t)
         tbl = DataTable()
         model = tbl.model_()
-        col_ids = [c[0] for c in TkNominal.COLUMNS] \
-            if hasattr(TkNominal, "COLUMNS") else self._RESTO_COLS
-        df, _i = payload_to_df(items, col_ids, check_col=None)
+        model.set_row_key_column("__iid")
+
+        def _total_row(rec: dict):
+            if str(rec.get("__iid", "")) == f"p{len(show) - 1}":
+                return ("#0f172a", "#e2e8f0", True)
+            return (None, None, False)
+
+        model.set_row_colors(_total_row)
         model.set_numeric_columns(
-            [c for c in df.columns if c not in ("Resto", "Nama Barang")])
-        tbl.set_dataframe(df)
+            [c for c in show.columns if c != "Nama Barang"])
+        tbl.set_dataframe(show)
         lay.addWidget(tbl, 1)
         b = QPushButton("Tutup")
         b.clicked.connect(dlg.close)
@@ -330,10 +651,11 @@ class NominalViewQt(QWidget):
         if data is None:
             return
         from .deviasi_view import show_deviasi_popup_qt
+        s = str(rec.get("Satuan", "") or "")
         show_deviasi_popup_qt(
             self.window(), data, str(rec.get("Nama Barang", "")),
             str(rec.get("Resto", "")),
-            satuan=str(rec.get("Satuan", "")) or None,
+            satuan=None if s in ("", "-", "nan", "None") else s,
             h=self.ctx.shared_h.h,
             saldo_sistem_map=self.saldo_sistem_map,
             saldo_sistem_mode=self.ctx.shared_saldo_mode.mode)
@@ -341,3 +663,11 @@ class NominalViewQt(QWidget):
     def _autofit(self, tbl: DataTable) -> None:
         tbl._fit_cache.clear()
         tbl._auto_columns()
+
+
+def _is_num(v) -> bool:
+    try:
+        float(v)
+        return True
+    except (TypeError, ValueError):
+        return False

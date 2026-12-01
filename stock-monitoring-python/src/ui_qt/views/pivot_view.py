@@ -2,46 +2,113 @@
 
 Compute = Tk-shared ``_compute_payload`` (parity penuh formula pivot).
 Render: freeze kolom Nama Barang (QTableView ganda tersinkron — scroll
-vertikal & seleksi sinkron, tanpa data ganda) + heatmap growth + warna
-metrik + mode Per Resto / Per Tanggal.
+vertikal & seleksi sinkron, baris seragam 26px di kedua pane) + heatmap
+growth (heat_cells engine) + minus merah per sel (red_cells engine) +
+warna metrik pastel + mode Per Resto / Per Tanggal.
+
+v3.21.1 AUDIT FIX (deep audit migrasi):
+- Engine _PivotEngine LENGKAP: METRICS/_compute_row_tags/_metric_tag/
+  _growth_heat_tag/_cell_tags + _compute_com/_compute_growth dibungkus
+  staticmethod (dulu AttributeError + self bocor ke argumen pertama).
+- State keys tgl_start/tgl_end (dulu tgl_from/tgl_to → KeyError).
+- Render dari payload['items'] 3-tuple Tk + rows_data export.
+- Kolom __iid disembunyikan; sort per-pane DIMATIKAN (duality desync);
+  header '25•' via tgl_label; kategori virtual + default Deviasi
+  (COM + Packaging); _pending queue; EmptyState + CTA; validasi &
+  swap kronologis rentang tanggal + Enter; export async.
 """
 from __future__ import annotations
 
 import logging
 
 import pandas as pd
-from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-    QSplitter, QVBoxLayout, QWidget,
-)
 from PySide6.QtCore import Qt as _Qt
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSplitter,
+    QVBoxLayout,
+    QWidget,
+)
 
+from src.pipeline.helpers import (
+    KATEGORI_BLANK_LABEL,
+    KATEGORI_DEFAULT_LABEL,
+    kategori_match_mask,
+)
+from src.ui.export_sheets import tgl_label
 from src.ui.pivot_view import PivotTableView as TkPivot
 
-from ..widgets import Card, DataTable, EmptyState, icon_header
+from ..theme import NEG_FG
+from ..widgets import (
+    Card,
+    DataTable,
+    EmptyState,
+    icon_header,
+    info_box,
+    warn_box,
+)
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt.pivot")
 
-_METRICS = ["SALDO AWAL", "1.SO", "2.SALDO AKHIR", "3.DEVIASI", "4.IN",
-            "5.BARANG MASUK", "6.PEMAKAIAN (COM)", "7.Selisih IN",
-            "8.BARANG KELUAR", "9.ACR", "10.% Growth Deviasi"]
-
+# Warna label metrik (fg utk baris metric; parent barang = bold+abu).
 _METRIC_FG = {"3.DEVIASI": "#b45309", "7.Selisih IN": "#b45309",
               "10.% Growth Deviasi": "#7c3aed", "5.BARANG MASUK": "#059669",
               "4.IN": "#0f766e", "6.PEMAKAIAN (COM)": "#92400e"}
 
 
+def _tgl_chrono_key(v):
+    """Kunci urut kronologis — negatif = bulan lalu (parity _chrono Tk)."""
+    try:
+        iv = int(float(str(v).replace(",", ".")))
+        return (0, -iv) if iv < 0 else (1, iv)
+    except (TypeError, ValueError):
+        return (2, str(v))
+
+
+def _parse_tgl(text, fallback):
+    try:
+        v = int(str(text).strip())
+    except (TypeError, ValueError):
+        return None
+    if not (-31 <= v <= 31):
+        return None
+    return v
+
+
 class _PivotEngine:
-    """Duck-typed self utk TkPivot._compute_payload."""
+    """Duck-typed self utk TkPivot._compute_payload — atribut LENGKAP.
+
+    Semua method/atribut yang dibaca body _compute_payload WAJIB ada:
+    data, METRICS, _compute_row_tags (butuh _cell_tags), _metric_tag,
+    _growth_heat_tag, _cell_tags, _compute_com, _compute_growth,
+    _format_num, _format_pct (audit: 6 atribut hilang → tab mati).
+    """
 
     _compute_payload = TkPivot._compute_payload
-    _compute_growth = TkPivot._compute_growth
-    _compute_com = TkPivot._compute_com
+    _compute_row_tags = TkPivot._compute_row_tags
+    # staticmethod WAJIB dibungkus ulang — tanpa ini fungsi plain
+    # ter-bind sbg method (self bocor ke argumen pertama → TypeError).
+    _metric_tag = staticmethod(TkPivot._metric_tag)
+    _growth_heat_tag = staticmethod(TkPivot._growth_heat_tag)
+    _compute_growth = staticmethod(TkPivot._compute_growth)
+    _compute_com = staticmethod(TkPivot._compute_com)
     _format_num = staticmethod(TkPivot._format_num)
     _format_pct = staticmethod(TkPivot._format_pct)
 
+    METRICS = TkPivot.METRICS
+    GROWTH_HEAT_BG = TkPivot.GROWTH_HEAT_BG
+    METRIC_BG = TkPivot.METRIC_BG
+
     def __init__(self) -> None:
         self.data: pd.DataFrame | None = None
+        # Qt selalu mendukung warna per sel (Role) — jalur tag Tk 8 off.
+        self._cell_tags = True
 
 
 class PivotViewQt(QWidget):
@@ -54,7 +121,9 @@ class PivotViewQt(QWidget):
         self._hide_empty = True
         self._dirty = False
         self._busy = False
+        self._pending = False
         self._payload: dict | None = None
+        self._worker = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 8)
@@ -71,7 +140,8 @@ class PivotViewQt(QWidget):
         self._cb_mode.addItem("Tanggal", "tanggal")
         self._cb_mode.currentIndexChanged.connect(self._on_mode)
         row.addWidget(self._cb_mode)
-        row.addWidget(QLabel("RESTO"))
+        self._lbl_resto = QLabel("RESTO")
+        row.addWidget(self._lbl_resto)
         self._cb_resto = QComboBox()
         self._cb_resto.setMinimumWidth(120)
         self._cb_resto.currentIndexChanged.connect(self._refresh)
@@ -83,16 +153,18 @@ class PivotViewQt(QWidget):
         row.addWidget(self._cb_source)
         row.addWidget(QLabel("KATEGORI"))
         self._cb_kategori = QComboBox()
-        self._cb_kategori.setMinimumWidth(140)
+        self._cb_kategori.setMinimumWidth(170)
         self._cb_kategori.currentIndexChanged.connect(self._refresh)
         row.addWidget(self._cb_kategori)
         row.addWidget(QLabel("TANGGAL"))
         self._ed_from = QLineEdit("-25")
         self._ed_from.setFixedWidth(48)
+        self._ed_from.returnPressed.connect(self._refresh)
         row.addWidget(self._ed_from)
         row.addWidget(QLabel("…"))
         self._ed_to = QLineEdit("31")
         self._ed_to.setFixedWidth(48)
+        self._ed_to.returnPressed.connect(self._refresh)
         row.addWidget(self._ed_to)
         btn_apply = QPushButton("Terapkan")
         btn_apply.clicked.connect(self._refresh)
@@ -106,6 +178,11 @@ class PivotViewQt(QWidget):
         btn_reset.clicked.connect(self._reset)
         row.addWidget(btn_reset)
         fl.addLayout(row)
+        self._legend = QLabel(
+            "• = tanggal bulan lalu (input rentang: −25…−31) · "
+            "dobel-klik baris = detail source data")
+        self._legend.setObjectName("hint")
+        fl.addWidget(self._legend)
         root.addWidget(fc)
 
         # --- tabel (freeze pane) ------------------------------------
@@ -124,31 +201,47 @@ class PivotViewQt(QWidget):
         self._split = QSplitter(_Qt.Orientation.Horizontal)
         self._tbl_name = DataTable()
         self._tbl_main = DataTable()
-        self._tbl_name.setFixedWidth(360)
+        # Sort per-pane DIMATIKAN — sorting satu pane memutus korespondensi
+        # baris nama↔nilai (audit FIX; Tk pivot memang tanpa sort kolom).
+        for t in (self._tbl_name, self._tbl_main):
+            t.setSortingEnabled(False)
+        self._tbl_name.setMinimumWidth(240)
+        self._tbl_name.setMaximumWidth(480)
         self._split.addWidget(self._tbl_name)
         self._split.addWidget(self._tbl_main)
         self._split.setStretchFactor(1, 1)
+        self._split.setSizes([360, 900])
         tl.addWidget(self._split, 1)
         self._footer = QLabel("Belum ada data.")
         self._footer.setObjectName("hint")
+        self._footer.setWordWrap(True)
         tl.addWidget(self._footer)
         root.addWidget(tc, 1)
-        # sinkron scroll vertikal kedua view (freeze pane)
+        self._table_card = tc
+        # sinkron scroll vertikal + seleksi kedua view (freeze pane)
         self._sync_lock = False
         self._tbl_name.verticalScrollBar().valueChanged.connect(
             lambda v: self._sync_v(self._tbl_main, v))
         self._tbl_main.verticalScrollBar().valueChanged.connect(
             lambda v: self._sync_v(self._tbl_name, v))
-        self._tbl_name.double_clicked.connect(self._on_double_name)
+        self._tbl_name.double_clicked.connect(self._on_double)
+        self._tbl_main.double_clicked.connect(self._on_double)
         self._empty = EmptyState(
             "Belum ada data Pivot",
             "Jalankan pipeline di tab 🚀 Proses. Pivot akan menghitung "
-            "matriks barang × resto/tanggal untuk 11 metrik.")
+            "matriks barang × resto/tanggal untuk 11 metrik.",
+            cta_text="🚀 Jalankan Pipeline",
+            cta_cb=lambda: self._go_proses())
         self._empty.hide()
         root.addWidget(self._empty, 1)
         ctx.data_ready.connect(self._on_data_ready)
 
     # ------------------------------------------------------------
+    def _go_proses(self) -> None:
+        cb = getattr(self.ctx, "go_to_tab", None)
+        if callable(cb):
+            cb("proses")
+
     def _sync_v(self, target: DataTable, value: int) -> None:
         if self._sync_lock:
             return
@@ -165,8 +258,28 @@ class PivotViewQt(QWidget):
 
     def load_data(self, data: pd.DataFrame) -> None:
         self.engine.data = data
+        # invalidasi job in-flight (gen naik → done() hasil lama dibuang)
+        self._gen = getattr(self, "_gen", 0) + 1
+        if data is None or data.empty:
+            # data kosong → tabel KOSONG + empty state jujur (audit:
+            # dulu matriks dataset LAMA tertinggal di layar).
+            self._payload = None
+            self._tbl_name.model_().set_dataframe(pd.DataFrame())
+            self._tbl_main.model_().set_dataframe(pd.DataFrame())
+            self._populate_filters()
+            self._table_card_visible(False)
+            self._footer.setText(
+                "0 baris terbaca dari pipeline (cek folder data / RootPath "
+                "di tab Config).")
+            return
+        self._table_card_visible(True)
         self._populate_filters()
         self._refresh()
+
+    def _table_card_visible(self, on: bool) -> None:
+        # kartu tabel & empty state swap (pola deviasi _show_empty)
+        self._table_card.setVisible(on)
+        self._empty.setVisible(not on)
 
     def _on_data_ready(self) -> None:
         if self.ctx.append1_df is not None:
@@ -175,8 +288,7 @@ class PivotViewQt(QWidget):
     def _populate_filters(self) -> None:
         df = self.engine.data
         for cb, col in ((self._cb_resto, "NAMA RESTO"),
-                        (self._cb_source, "SOURCE KIRIMAN"),
-                        (self._cb_kategori, "KATEGORI")):
+                        (self._cb_source, "SOURCE KIRIMAN")):
             cb.blockSignals(True)
             cb.clear()
             cb.addItem("(All)", None)
@@ -185,9 +297,46 @@ class PivotViewQt(QWidget):
                                  if str(x).strip()}):
                     cb.addItem(v, v)
             cb.blockSignals(False)
+        # KATEGORI — entri virtual gabungan HANYA bila data memuat nilai
+        # rekap (kategori_has_default_values — tanpa gating, entry
+        # default memfilter 0 baris di data tanpa kategori rekap);
+        # default = gabungan → fallback 'Deviasi' → Semua (Tk v3.9.36/49).
+        from src.pipeline.helpers import kategori_has_default_values
+        self._cb_kategori.blockSignals(True)
+        self._cb_kategori.clear()
+        self._cb_kategori.addItem("Semua", None)
+        has_default = False
+        if df is not None and "KATEGORI" in df.columns:
+            has_default = kategori_has_default_values(df["KATEGORI"])
+        if has_default:
+            self._cb_kategori.addItem(KATEGORI_DEFAULT_LABEL,
+                                      KATEGORI_DEFAULT_LABEL)
+        if df is not None and "KATEGORI" in df.columns:
+            for v in sorted({str(x) for x in df["KATEGORI"].dropna()
+                             if str(x).strip()
+                             and str(x) != KATEGORI_DEFAULT_LABEL}):
+                cbv = self._cb_kategori.findData(v)
+                if cbv < 0:
+                    self._cb_kategori.addItem(v, v)
+        self._cb_kategori.addItem(KATEGORI_BLANK_LABEL, KATEGORI_BLANK_LABEL)
+        i_def = self._cb_kategori.findData(KATEGORI_DEFAULT_LABEL)
+        i_dev = -1
+        for i in range(self._cb_kategori.count()):
+            if str(self._cb_kategori.itemText(i)).strip().lower() \
+                    == "deviasi":
+                i_dev = i
+                break
+        sel = i_def if i_def >= 0 else (i_dev if i_dev >= 0 else 0)
+        self._cb_kategori.setCurrentIndex(sel)
+        self._cb_kategori.blockSignals(False)
 
     def _on_mode(self, *_a) -> None:
         self._mode = self._cb_mode.currentData()
+        # parity _apply_mode_ui Tk: filter RESTO hanya relevan di mode
+        # Tanggal (engine mengabaikannya di mode resto).
+        is_tanggal = self._mode == "tanggal"
+        self._lbl_resto.setVisible(is_tanggal)
+        self._cb_resto.setVisible(is_tanggal)
         self._refresh()
 
     def _reset(self) -> None:
@@ -198,21 +347,44 @@ class PivotViewQt(QWidget):
         self._refresh()
 
     # ------------------------------------------------------------
+    def _validated_range(self) -> tuple[int, int] | None:
+        """Parse + validasi + swap kronologis (parity _filter_state Tk)."""
+        t1 = _parse_tgl(self._ed_from.text(), None)
+        t2 = _parse_tgl(self._ed_to.text(), None)
+        if t1 is None or t2 is None:
+            warn_box(self, "Tanggal",
+                     "Rentang tanggal harus angka bulat −31…31 "
+                     "(bulan lalu ditulis negatif, mis. −25).")
+            return None
+        if _tgl_chrono_key(t1) > _tgl_chrono_key(t2):
+            t1, t2 = t2, t1      # swap kronologis (parity FIX M-7)
+            self._ed_from.setText(str(t1))
+            self._ed_to.setText(str(t2))
+        return t1, t2
+
     def _refresh(self) -> None:
         eng = self.engine
         if eng.data is None or eng.data.empty:
             self._footer.setText("Belum ada data.")
             return
+        rng = self._validated_range()
+        if rng is None:
+            return
         if self._busy:
+            self._pending = True   # antre — jangan drop (audit FIX)
             return
         self._busy = True
+        self._gen = getattr(self, "_gen", 0) + 1
+        gen = self._gen
+        t1, t2 = rng
         st = {
             "mode": self._mode,
             "resto": self._cb_resto.currentData() or "(All)",
             "source": self._cb_source.currentData() or "(All)",
-            "kategori": self._cb_kategori.currentData() or "(All)",
-            "tgl_from": self._ed_from.text().strip(),
-            "tgl_to": self._ed_to.text().strip(),
+            "kategori": (self._cb_kategori.currentData()
+                         or "(All)"),
+            "tgl_start": t1,
+            "tgl_end": t2,
             "hide_empty": self._chk_empty.isChecked(),
             "name_selected": None,
         }
@@ -221,12 +393,22 @@ class PivotViewQt(QWidget):
             return eng._compute_payload(st)
 
         def done(payload):
+            # AUDIT FIX (race): job ini superseded (data baru / load
+            # kosong) → buang hasil basi, jangan render ulang dataset lama
+            if gen != getattr(self, "_gen", 0):
+                self._busy = False
+                return
             self._busy = False
             self._payload = payload
             self._render(payload)
+            if self._pending:
+                self._pending = False
+                self._refresh()
 
         def on_fail(msg, _tb):
             self._busy = False
+            self._pending = False
+            _LOG.error("compute pivot gagal: %s", msg, exc_info=True)
             self._footer.setText(f"⚠ Gagal menghitung pivot: {msg}")
 
         from ..workers import FunctionWorker
@@ -239,118 +421,253 @@ class PivotViewQt(QWidget):
     # ------------------------------------------------------------
     def _render(self, payload: dict) -> None:
         items = payload.get("items", [])
-        columns = payload.get("columns", [])
+        columns = [str(c) for c in payload.get("columns", [])]
         if not items:
-            self._tbl_name.model_().set_dataframe(pd.DataFrame())
-            self._tbl_main.model_().set_dataframe(pd.DataFrame())
+            self._tbl_name.model_().set_dataframe(
+                pd.DataFrame(columns=["Nama Barang"]))
+            self._tbl_main.model_().set_dataframe(
+                pd.DataFrame(columns=columns))
             self._footer.setText(payload.get("status", "Tidak ada data."))
             return
-        # items Tk: [(iid, label, is_item, metric, values-by-col)]
-        name_rows = []
-        main_rows = []
-        iids = []
-        metric_col = []
-        for it in items:
-            iid, label, is_item, metric, vals = it[0], it[1], it[2], \
-                it[3], it[4]
+        # items Tk = [(parent_iid, iid, {text, values, tags, open})]:
+        # parent = baris barang; child = baris metric (text = nama metrik,
+        # values = sel terformat per kolom) — AUDIT FIX (dulu salah baca
+        # sbg 5-tuple rows_data → IndexError).
+        names: list[str] = []
+        iids: list[str] = []
+        metric_of: dict[str, str] = {}      # iid → metric ("" utk parent)
+        barang_of: dict[str, str] = {}      # iid → nama barang parent
+        main_rows: list[dict] = []
+        cur_barang = ""
+        for parent_iid, iid, info in items:
+            text = str(info.get("text", ""))
+            values = info.get("values", [])
+            is_parent = not bool(parent_iid)
+            if is_parent:
+                cur_barang = text
+                metric = ""
+            else:
+                metric = text
+            names.append(text)
             iids.append(str(iid))
-            name_rows.append({"Nama Barang": label,
-                              "Metrik": metric if is_item else ""})
-            metric_col.append(metric if is_item else "")
+            metric_of[str(iid)] = metric
+            barang_of[str(iid)] = cur_barang
             row = {"__iid": str(iid)}
             for j, col in enumerate(columns):
-                v = vals[j] if j < len(vals) else None
-                row[str(col)] = (None if v is None or v == ""
-                                 else v)
+                v = values[j] if j < len(values) else ""
+                row[col] = v
             main_rows.append(row)
-        df_name = pd.DataFrame(name_rows)
+
+        df_name = pd.DataFrame({"Nama Barang": names})
         df_name["__iid"] = iids
-        df_main = pd.DataFrame(main_rows)
-        # pewarnaan
+        df_main = pd.DataFrame(main_rows, columns=["__iid"] + columns)
+        # peta utk double-click (resolve parent/jenis) — audit FIX
+        self._barang_of = barang_of
+        self._metric_of = metric_of
+
         mn = self._tbl_name.model_()
         mm = self._tbl_main.model_()
         mn.set_row_key_column("__iid")
         mm.set_row_key_column("__iid")
 
+        # --- highlight per sel: minus merah + heatmap growth ----------
+        hl_map: dict[tuple[str, str], tuple] = {}
+
+        def _merge(iid, col, bg=None, fg=None, bold=None):
+            old = hl_map.get((iid, col)) or (None, None, False)
+            hl_map[(iid, col)] = (bg or old[0], fg or old[1],
+                                  bool(bold or old[2]))
+
+        for iid, col in payload.get("red_cells", []) or []:
+            _merge(str(iid), str(col), fg=NEG_FG)
+        heat_bg = self.engine.GROWTH_HEAT_BG
+        for tag, cells in (payload.get("heat_cells") or {}).items():
+            bg = heat_bg.get(tag)
+            if not bg:
+                continue
+            for iid, col in cells or []:
+                _merge(str(iid), str(col), bg=bg)
+        mm.set_highlight_cells(hl_map)
+
+        # --- warna baris: parent barang bold+abu; metric pastel -------
+        metric_bg = self.engine.METRIC_BG
+
         def _name_colors(rec: dict):
-            if not rec.get("Metrik"):
-                return ("#0f172a", "#e2e8f0")  # baris barang (header grp)
-            return (_METRIC_FG.get(str(rec.get("Metrik"))), None)
+            iid = str(rec.get("__iid", ""))
+            metric = metric_of.get(iid, "")
+            if not metric:      # parent = header grup barang
+                return ("#0f172a", "#e2e8f0", True)
+            return (_METRIC_FG.get(metric), None, False)
 
         mn.set_row_colors(_name_colors)
 
         def _main_colors(rec: dict):
-            metric = metric_col[main_rows.index(
-                next(r for r in main_rows if r["__iid"] == rec["__iid"]))
-            ] if False else None  # placeholder — pakai heat di bawah
-            return (None, None)
+            iid = str(rec.get("__iid", ""))
+            metric = metric_of.get(iid, "")
+            if not metric:
+                return ("#0f172a", "#e2e8f0", True)
+            return (None, metric_bg.get(metric), False)
 
-        # minus merah per sel (values numerik < 0) — via ForegroundRole
-        # otomatis model (nilai numerik negatif) ✓; growth heat kolom
-        # '% Growth Deviasi' via heat fn
-        def _heat(value, colname):
-            return None  # heatmap growth ditangani format warna baris
+        mm.set_row_colors(_main_colors)
 
-        mm.set_heat_map(_heat)
-        mm.set_numeric_columns(list(map(str, columns)))
-        self._tbl_name.set_dataframe(df_name, visible_cols=["Nama Barang",
-                                                            "Metrik"])
+        # header tanggal bulan-lalu '25•' (parity tgl_label)
+        mm.set_header_map({c: str(tgl_label(int(c)))
+                           if str(c).lstrip("-").isdigit() else c
+                           for c in columns})
+
+        self._tbl_name.set_dataframe(
+            df_name, visible_cols=["Nama Barang"], force_no_wrap=True,
+            width_caps={"Nama Barang": 420})
         self._tbl_main.set_dataframe(
-            df_main, visible_cols=[str(c) for c in columns] + ["__iid"])
+            df_main, visible_cols=columns, force_no_wrap=True)
         self._footer.setText(payload.get("status", ""))
 
-    def _on_double_name(self, rec: dict) -> None:
-        self._open_details(str(rec.get("Nama Barang", "")))
+    # ------------------------------------------------------------
+    def _on_double(self, rec: dict) -> None:
+        """Detail source data (parity _on_double_click Tk): resolve
+        parent barang + jenis metric (growth → 3.DEVIASI redirect)."""
+        iid = str(rec.get("__iid", ""))
+        metric = getattr(self, "_metric_of", {}).get(iid, "")
+        barang = getattr(self, "_barang_of", {}).get(iid, "")
+        if not barang:
+            # fallback: teks baris (parent) — baris child membawa nama
+            # metrik, bukan barang (audit FIX: jangan kirim metrik sbg
+            # nama barang ke popup).
+            text = str(rec.get("Nama Barang", ""))
+            if text in set(getattr(self, "_barang_of", {}).values()):
+                barang = text
+        jenis = None
+        if metric and metric != "10.% Growth Deviasi":
+            jenis = metric
+        elif metric == "10.% Growth Deviasi":
+            jenis = "3.DEVIASI"    # redirect parity Tk
+        if not barang:
+            return
+        self._open_details(barang, jenis=jenis)
 
-    def _open_details(self, nama_barang: str) -> None:
+    def _open_details(self, nama_barang: str, jenis: str | None = None) -> None:
         data = self.engine.data
         if data is None or not nama_barang:
             return
-        from src.ui.details_popup import build_details_frame
+        from src.ui.details_popup import _barang_masuk_map, _columns_with_bm
+        from src.ui.export_sheets import tgl_range_mask
+        f = data[data["Nama Barang"].astype(str) == nama_barang] \
+            if "Nama Barang" in data.columns else None
+        if f is None or f.empty:
+            warn_box(self, "Detail",
+                     f"Tidak ada baris data untuk barang:\n{nama_barang}")
+            return
+        # filter kartu aktif (parity Tk — kategori_match_mask virtual)
+        kat = self._cb_kategori.currentData()
+        if kat and "KATEGORI" in f.columns:
+            m = kategori_match_mask(f["KATEGORI"], kat)
+            if m is not None:
+                f = f[m]
+        src = self._cb_source.currentData()
+        if src and "SOURCE KIRIMAN" in f.columns:
+            f = f[f["SOURCE KIRIMAN"].astype(str) == src]
+        if self._mode == "tanggal":
+            resto = self._cb_resto.currentData()
+            if resto and "NAMA RESTO" in f.columns:
+                f = f[f["NAMA RESTO"].astype(str) == resto]
+        t1 = _parse_tgl(self._ed_from.text(), None)
+        t2 = _parse_tgl(self._ed_to.text(), None)
+        if t1 is not None and t2 is not None and "Tanggal" in f.columns:
+            if _tgl_chrono_key(t1) > _tgl_chrono_key(t2):
+                t1, t2 = t2, t1
+            f = f[tgl_range_mask(f["Tanggal"], t1, t2)]
+        if jenis and "JENIS" in f.columns:
+            f = f[f["JENIS"].astype(str) == jenis]
+        if f.empty:
+            warn_box(self, "Detail",
+                     "Tidak ada baris untuk kombinasi filter + barang ini.")
+            return
+        f = f.copy()
+        # kolom BARANG MASUK rekap resto (parity v3.13.2 — disisip tepat
+        # di kanan NILAI)
+        bm_map = {}
         try:
-            df = build_details_frame(data, nama_barang=nama_barang)
+            bm_map = _barang_masuk_map(data) or {}
         except Exception:
-            df = data[data["Nama Barang"].astype(str) == nama_barang] \
-                if "Nama Barang" in data.columns else None
-        from PySide6.QtWidgets import QDialog
+            bm_map = {}
+        from src.pipeline.helpers import norm_nama_barang_key, norm_nama_resto_key
+
+        def _bm(r):
+            try:
+                return bm_map.get((
+                    norm_nama_barang_key(str(r.get("Nama Barang", ""))),
+                    norm_nama_resto_key(str(r.get("NAMA RESTO", ""))),
+                    int(float(r.get("Tanggal", 0)))), None)
+            except (TypeError, ValueError):
+                return None
+
+        f["BARANG MASUK"] = [_bm(r) for r in f.to_dict("records")]
+        cols = [c for c in _columns_with_bm() if c[0] in f.columns]
+        col_ids = [c[0] for c in cols]
+        f = f[col_ids]
+        f = f.assign(_k=f["Tanggal"].map(_tgl_chrono_key)) \
+            .sort_values("_k", kind="mergesort").drop(columns="_k") \
+            .reset_index(drop=True)
+
         dlg = QDialog(self.window())
         dlg.setWindowTitle(f"Detail Source Data — {nama_barang}")
-        dlg.resize(1020, 640)
+        dlg.resize(1060, 640)
         lay = QVBoxLayout(dlg)
-        t = QLabel(nama_barang)
+        t = QLabel(f"{nama_barang}"
+                   + (f"  ·  {jenis}" if jenis else "  ·  semua JENIS"))
         t.setStyleSheet("font-weight: 700; font-size: 14px; border: none;")
         lay.addWidget(t)
         tbl = DataTable()
         tbl.model_().set_numeric_columns(["NILAI", "Tanggal"])
-        tbl.set_dataframe(df if df is not None else pd.DataFrame())
+        tbl.model_().set_sort_parser("Tanggal", _tgl_chrono_key)
+        tbl.set_dataframe(f)
         lay.addWidget(tbl, 1)
         b = QPushButton("Tutup")
         b.clicked.connect(dlg.close)
         lay.addWidget(b)
         dlg.show()
 
+    # ------------------------------------------------------------
     def _on_export(self) -> None:
         if not self._payload:
+            info_box(self, "Export Pivot",
+                     "Belum ada payload pivot — jalankan pipeline dulu.")
             return
-        from PySide6.QtWidgets import QFileDialog
         from datetime import datetime
+
+        from PySide6.QtWidgets import QFileDialog
         stamp = datetime.now().strftime("%Y%m%d_%H%M")
         path, _f = QFileDialog.getSaveFileName(
             self, "Export Pivot", f"pivot_{self._mode}_{stamp}.xlsx",
             "Excel Workbook (*.xlsx)")
         if not path:
             return
-        from src.ui.export_sheets import write_pivot_display_sheet
-        payload = self._payload
-        with self._ctx_status("Export Pivot"):
-            try:
-                write_pivot_display_sheet(path, payload)
-                self.ctx.log(f"🧮 Export pivot → {path}")
-                self.ctx.set_status(f"✓ Export: {path}", "done")
-            except Exception as e:
-                self.ctx.log(f"⚠ Export pivot gagal: {e}")
-                self.ctx.set_status(f"⚠ Export gagal: {e}", "error")
+        payload = dict(self._payload)
 
-    def _ctx_status(self, label: str):
-        from ..widgets import busy_feedback
-        return busy_feedback(self.ctx.set_status, label)
+        def work():
+            from src.ui.export_sheets import write_pivot_display_sheet
+            return {"n": write_pivot_display_sheet(path, payload),
+                    "path": path}
+
+        def done(res):
+            self.ctx.log(f"🧮 Export pivot → {res['path']} "
+                         f"({res['n']} baris data)")
+            self.ctx.set_status(
+                f"✓ Export pivot: {res['n']} baris → {res['path']}", "done")
+
+        def on_fail(msg, _tb):
+            locked = "Permission denied" in msg or "being used" in msg
+            if locked:
+                warn_box(self, "Export",
+                         "File sedang dibuka di Excel — tutup dulu lalu "
+                         f"ulangi export.\n\n{msg}")
+            else:
+                warn_box(self, "Export", f"Export pivot gagal:\n{msg}")
+            self.ctx.set_status(f"⚠ Export pivot gagal: {msg}", "error")
+
+        from ..workers import FunctionWorker
+        self._export_worker = FunctionWorker(work, parent=self)
+        self._export_worker.done.connect(done)
+        self._export_worker.failed.connect(on_fail)
+        self._export_worker.finished.connect(self._export_worker.deleteLater)
+        self._export_worker.start()

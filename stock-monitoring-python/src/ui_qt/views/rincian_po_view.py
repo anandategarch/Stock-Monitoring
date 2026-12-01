@@ -1,7 +1,13 @@
 """views/rincian_po_view.py — tab 🛒 Rincian PO (PySide6).
 
-Hierarki PO→item dirender tabel datar: baris induk PO (teal, anotasi
-tgl/jam) + baris item. Data = rincian_po_df pipeline (kolom PO_COLUMNS).
+v3.21.1 AUDIT FIX (deep audit migrasi):
+- Compute = Tk-shared ``_prepare_rows`` (engine-adapter — SATU sumber
+  kebenaran; dulu di-reimplement: import rusak resto_from_cabang_po
+  [ImportError — tab mati], baris (Tanpa Nomor) HILANG (groupby
+  dropna), tanggal mentah ISO '2024-10-01 00:00:00', Pemasok '—',
+  tanpa grand total).
+- Render flat: parent PO (teal bold) + anak item (anotasi ↳ status /
+  keterangan / tgl-jam) + GRAND TOTAL pinned; sort dimatikan (hierarki).
 """
 from __future__ import annotations
 
@@ -9,55 +15,64 @@ import logging
 
 import pandas as pd
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
+    QComboBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from src.ui.rincian_po_view import (
+    PO_COLUMNS,
+)
+from src.ui.rincian_po_view import (
+    RincianPoView as TkRincian,
 )
 
 from ..widgets import Card, DataTable, EmptyState, icon_header
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt.rincian_po")
 
-_BULAN_ID = ["", "Januari", "Februari", "Maret", "April", "Mei", "Juni",
-             "Juli", "Agustus", "September", "Oktober", "November",
-             "Desember"]
 
+class _RincianEngine:
+    """Duck-typed self utk TkRincian._prepare_rows — murni pandas."""
 
-def _fmt_tanggal_panjang(v) -> str:
-    """'01 Oktober 2026' (parity _BULAN_ID Tk)."""
-    try:
-        s = str(v)
-        for i, b in enumerate(_BULAN_ID):
-            if b and b in s:
-                return s
-        return s
-    except Exception:
-        return str(v)
+    _prepare_rows = TkRincian._prepare_rows
+    _format_col_series = TkRincian._format_col_series
+    _fmt_num = staticmethod(TkRincian._fmt_num)
+    _fmt_date = staticmethod(TkRincian._fmt_date)
+    _fmt_datetime = staticmethod(TkRincian._fmt_datetime)
+
+    def __init__(self) -> None:
+        self.data: pd.DataFrame | None = None
 
 
 class RincianPoViewQt(QWidget):
-    """Tabel PO: baris grup per Nomor # + baris item."""
+    """Tabel PO: baris grup per Nomor # + baris item + GRAND TOTAL."""
 
-    _COLS = ["Nomor #", "Tanggal", "Nama Resto", "Pemasok",
-             "Nama Barang", "Satuan", "Kuantitas"]
+    _COLS = ["Nomor #"] + PO_COLUMNS
 
     def __init__(self, ctx, parent=None) -> None:
         super().__init__(parent)
         self.ctx = ctx
-        self.data: pd.DataFrame | None = None
-        self._dirty = False
+        self.engine = _RincianEngine()
         self._col_sel: dict[str, list | None] = {}
         self._cabang: str | None = None
         self._status: str | None = None
+        self._dirty = False
+        self._worker = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 8)
         root.setSpacing(8)
 
-        card = Card()
-        cl = card._lay
+        self._card = Card()
+        cl = self._card._lay
         cl.addWidget(icon_header(
             "Rincian PO", "cart",
-            tooltip="Hierarki pesanan pembelian → item; dobel-klik grup "
-                    "= lihat PO terkait"))
+            tooltip="Hierarki pesanan pembelian → item (32.43); "
+                    "filter cabang/status + ⧩ per kolom"))
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addWidget(QLabel("CABANG PO"))
@@ -79,33 +94,54 @@ class RincianPoViewQt(QWidget):
         row.addWidget(self._btn_fit)
         cl.addLayout(row)
         self._table = DataTable()
+        # sort dimatikan — sorting flat memecah hierarki parent/anak
+        # (anak ber-kolom-kunci kosong terpencar dari PO-nya)
+        self._table.setSortingEnabled(False)
         self._table.setup_header_filters(
-            [c for c in self._COLS], self._on_header_filter,
+            self._COLS, self._on_header_filter,
             lambda c: self._col_sel.get(c))
-        self._table.double_clicked.connect(self._on_double)
         cl.addWidget(self._table, 1)
         self._footer = QLabel("Belum ada data.")
         self._footer.setObjectName("hint")
+        self._footer.setWordWrap(True)
         cl.addWidget(self._footer)
-        root.addWidget(card, 1)
+        root.addWidget(self._card, 1)
 
         self._empty = EmptyState(
             "Belum ada data Rincian PO",
-            "Jalankan pipeline di tab 🚀 Proses.")
+            "Jalankan pipeline di tab 🚀 Proses.",
+            cta_text="🚀 Jalankan Pipeline",
+            cta_cb=self._go_proses)
         self._empty.hide()
         root.addWidget(self._empty, 1)
 
         ctx.data_ready.connect(self._on_data_ready)
 
     # ------------------------------------------------------------
+    def _go_proses(self) -> None:
+        cb = getattr(self.ctx, "go_to_tab", None)
+        if callable(cb):
+            cb("proses")
+
     def on_shown(self) -> None:
         if self._dirty:
             self._dirty = False
             self._refresh()
 
     def load_data(self, data: pd.DataFrame) -> None:
-        self.data = data
-        self._col_sel = {}
+        self.engine.data = data
+        self._gen = getattr(self, "_gen", 0) + 1   # invalidasi in-flight
+        if data is None or data.empty:
+            self._table.model_().set_dataframe(
+                pd.DataFrame(columns=self._COLS))
+            self._card.hide()
+            self._empty.show()
+            self._footer.setText(
+                "0 baris terbaca dari pipeline (cek folder data / "
+                "RootPath di tab Config).")
+            return
+        self._empty.hide()
+        self._card.show()
         self._populate_combos()
         self._refresh()
 
@@ -114,7 +150,7 @@ class RincianPoViewQt(QWidget):
             self.load_data(self.ctx.rincian_po_df)
 
     def _populate_combos(self) -> None:
-        df = self.data
+        df = self.engine.data
         for cb, col, cur in ((self._cb_cabang, "Cabang PO", self._cabang),
                              (self._cb_status,
                               "Status Pesanan Pembelian", self._status)):
@@ -147,80 +183,84 @@ class RincianPoViewQt(QWidget):
         self._populate_combos()
         self._refresh()
 
+    # ------------------------------------------------------------
     def _refresh(self) -> None:
-        df = self.data
-        if df is None or df.empty:
-            self._empty.show()
-            self._empty.parentWidget().layout().setStretchFactor(
-                self._empty, 1)
+        eng = self.engine
+        if eng.data is None or eng.data.empty:
             return
-        self._empty.hide()
-        f = df
-        if self._cabang and "Cabang PO" in f.columns:
-            f = f[f["Cabang PO"].astype(str) == self._cabang]
-        if self._status and "Status Pesanan Pembelian" in f.columns:
-            f = f[f["Status Pesanan Pembelian"].astype(str)
-                  == self._status]
-        for col, sel in self._col_sel.items():
-            if col in f.columns and sel is not None:
-                f = f[f[col].astype(str).isin([str(x) for x in sel])]
-        # Bangun baris grup PO + item (parity tree #0 = Nomor #)
-        from src.ui.rincian_po_view import resto_from_cabang_po
-        rows: list[dict] = []
-        n_po = 0
-        n_item = 0
-        for nomor, grp in f.groupby("Nomor #", sort=False):
-            head = grp.iloc[0]
-            tgl_jam = str(head.get("Tgl/Jam Pembuatan", "") or "")
-            rows.append({
-                "Nomor #": f"{nomor}  ↳ {tgl_jam}".strip(),
-                "Tanggal": _fmt_tanggal_panjang(head.get("Tanggal", "")),
-                "Nama Resto": resto_from_cabang_po(
-                    str(head.get("Cabang PO", ""))),
-                "Pemasok": "—",
-                "Nama Barang": f"↳ {head.get('Status Pesanan Pembelian',
-                                                '')}",
-                "Satuan": "",
-                "Kuantitas": None,
-                "__po_head": True,
-                "__iid": f"po_{n_po}",
-            })
-            n_po += 1
-            for _, it in grp.iterrows():
-                rows.append({
-                    "Nomor #": "",
-                    "Tanggal": str(it.get("Tanggal", "")),
-                    "Nama Resto": resto_from_cabang_po(
-                        str(it.get("Cabang PO", ""))),
-                    "Pemasok": str(it.get("Pemasok", "")),
-                    "Nama Barang": str(it.get("Nama Barang", "")),
-                    "Satuan": str(it.get("Satuan", "")),
-                    "Kuantitas": it.get("Kuantitas", None),
-                    "__po_head": False,
-                    "__iid": f"it_{n_item}",
-                })
-                n_item += 1
-        out = pd.DataFrame(rows)
+        self._gen = getattr(self, "_gen", 0) + 1
+        gen = self._gen
+        st = {
+            "cabang": self._cabang,
+            "status_pesanan": self._status,
+            "col_sel": {c: s for c, s in self._col_sel.items()
+                        if s is not None},
+        }
+
+        def work():
+            return eng._prepare_rows(st)
+
+        def done(payload):
+            if gen != getattr(self, "_gen", 0):
+                return   # superseded — buang hasil basi
+            self._render(payload)
+
+        def on_fail(msg, _tb):
+            _LOG.error("compute rincian PO gagal: %s", msg,
+                       exc_info=True)
+            self._footer.setText(f"⚠ Gagal menghitung: {msg}")
+
+        from ..workers import FunctionWorker
+        self._worker = FunctionWorker(work, parent=self)
+        self._worker.done.connect(done)
+        self._worker.failed.connect(on_fail)
+        self._worker.finished.connect(self._worker.deleteLater)
+        self._worker.start()
+
+    # ------------------------------------------------------------
+    def _render(self, payload: dict) -> None:
+        items = payload.get("items", [])
         model = self._table.model_()
         model.set_row_key_column("__iid")
+        if not items:
+            model.set_dataframe(pd.DataFrame(columns=self._COLS))
+            self._footer.setText(payload.get("status",
+                                             "Tidak ada data."))
+            return
+        rows = []
+        kinds = {}
+        for parent_iid, iid, info in items:
+            text = str(info.get("text", ""))
+            values = info.get("values", [])
+            if iid == "grand_total":
+                kind = "total"
+            elif not parent_iid:
+                kind = "po"
+            else:
+                kind = "item"
+            kinds[str(iid)] = kind
+            rec = {"Nomor #": text}
+            for j, col in enumerate(PO_COLUMNS):
+                rec[col] = values[j] if j < len(values) else ""
+            rec["__iid"] = str(iid)
+            rows.append(rec)
+        df = pd.DataFrame(rows, columns=self._COLS + ["__iid"])
 
         def _row_colors(rec: dict):
-            if rec.get("__po_head"):
-                return ("#ffffff", "#e6f7f5")  # teal lembut — parity po_head
-            return (None, None)
+            kind = kinds.get(str(rec.get("__iid", "")), "item")
+            if kind == "po":
+                return ("#134e4a", "#ccfbf1", True)   # teal — parity Tk
+            if kind == "total":
+                return ("#0f172a", "#e2e8f0", True)   # slate grand total
+            return (None, None, False)
 
         model.set_row_colors(_row_colors)
         model.set_numeric_columns(["Kuantitas"])
+        # Kuantitas anak = angka terformat ('Total: 1.234' di parent) —
+        # parser ID menangani keduanya.
         self._table.set_dataframe(
-            out, visible_cols=self._COLS, narrow_hide=["Pemasok"])
-        tot = 0.0
-        try:
-            tot = float(pd.to_numeric(f["Kuantitas"],
-                                      errors="coerce").fillna(0).sum())
-        except Exception:
-            pass
-        self._footer.setText(f"{n_po} PO · {n_item} item · "
-                             f"Σ kuantitas {tot:,.0f}".replace(",", "."))
+            df, visible_cols=self._COLS, narrow_hide=["Pemasok"])
+        self._footer.setText(payload.get("status", ""))
 
     def _on_double(self, rec: dict) -> None:
         # parity: double-click PO → tidak ada popup khusus di Tk (hanya

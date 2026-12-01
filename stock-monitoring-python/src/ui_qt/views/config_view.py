@@ -12,7 +12,12 @@ import logging
 
 import pandas as pd
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -127,15 +132,39 @@ class ConfigViewQt(QWidget):
             warn_box(self, "Config", f"Gagal menyimpan: {e}")
 
     def _load_dev(self) -> None:
+        """AUDIT FIX: auto_bulanan_paths menerima TUPLE
+        (folder, (tahun, bulan), jumlah) — dulu dict → KeyError: 0 →
+        tombol 'Muat Sekarang' SELALU gagal. Periode dari data pipeline
+        (audit_result['period']) fallback bulan kalender sekarang
+        (parity app Tk)."""
+        import os
         folder = self._ed_dev.text().strip()
         if not folder:
             warn_box(self, "Dev Bulanan", "Isi folder deviasi bulanan "
                      "dulu (atau simpan config).")
             return
+        jumlah = int(self._spin_n.value())
+        if not (1 <= jumlah <= 12):
+            warn_box(self, "Dev Bulanan", "Jumlah File harus 1–12.")
+            return
+        if not os.path.isdir(folder):
+            warn_box(self, "Dev Bulanan",
+                     f"Folder belum ada di komputer ini:\n{folder}")
+            return
+        _adf = self.ctx.append1_df
+        if _adf is None or getattr(_adf, "empty", True):
+            warn_box(self, "Dev Bulanan",
+                     "Jalankan pipeline (tab 🚀 Proses) dulu — kolom "
+                     "Dev. Bulan Lalu butuh data saat ini.")
+            return
+        period = ((self.ctx.audit_result or {}).get("period"))
+        if not (isinstance(period, (list, tuple)) and len(period) == 2):
+            import datetime as _dt
+            _now = _dt.datetime.now()
+            period = (_now.year, _now.month)
         from src.ui.deviasi_file import auto_bulanan_paths
         try:
-            cfg = {"DeviasiBulananFolder": folder,
-                   "DeviasiBulananJumlah": int(self._spin_n.value())}
+            cfg = (folder, (int(period[0]), int(period[1])), jumlah)
             paths = auto_bulanan_paths(cfg)
         except Exception as e:
             warn_box(self, "Dev Bulanan", f"Gagal menentukan file: {e}")

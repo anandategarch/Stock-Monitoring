@@ -30,14 +30,29 @@ LOG_RUN_LINES = 2000
 # Shared singletons murni — DIKONGSI dgn view Tk (satu sumber kebenaran;
 # tanpa duplikasi logika; aman tanpa display).
 from src.ui.deviasi_view import (  # noqa: F401 (re-export utk view)
-    SharedACRThreshold, SharedCekRingkas, SharedComAmbang,
-    SharedDrastisAmbang, SharedKategori, SharedManualAmbang,
-    SharedPivotCache, SharedSaldoSistemMode, SharedTanggalH,
-    load_acr_threshold, load_cek_ringkas, load_com_ambang,
-    load_drastis_ambang, load_h_preset, load_manual_ambang,
-    load_saldo_sistem_mode, save_acr_threshold, save_cek_ringkas,
-    save_com_ambang, save_drastis_ambang, save_h_preset,
-    save_manual_ambang, save_saldo_sistem_mode,
+    SharedACRThreshold,
+    SharedCekRingkas,
+    SharedComAmbang,
+    SharedDrastisAmbang,
+    SharedKategori,
+    SharedManualAmbang,
+    SharedPivotCache,
+    SharedSaldoSistemMode,
+    SharedTanggalH,
+    load_acr_threshold,
+    load_cek_ringkas,
+    load_com_ambang,
+    load_drastis_ambang,
+    load_h_preset,
+    load_manual_ambang,
+    load_saldo_sistem_mode,
+    save_acr_threshold,
+    save_cek_ringkas,
+    save_com_ambang,
+    save_drastis_ambang,
+    save_h_preset,
+    save_manual_ambang,
+    save_saldo_sistem_mode,
 )
 from src.ui.followup import FollowUpStore, followup_path  # noqa: F401
 
@@ -79,7 +94,21 @@ class AppContext(QObject):
         self.followup_store.add_listener(self._on_followup_store_changed)
 
         # --- shared singletons + jembatan signal Qt ----------------
-        self.shared_h = SharedTanggalH()
+        # v3.11.56 parity Tk startup: h_preset settings.json → nilai
+        # awal DIKUNCI (lock_preset) supaya render pertama pipeline
+        # memakai H pilihan user; None (checkbox "Auto") = deteksi
+        # hari-standar {7,14,25} (pola app Tk __init__).
+        try:
+            _h_preset = load_h_preset()
+        except Exception:
+            _LOG.debug("load_h_preset gagal — fallback deteksi standar",
+                       exc_info=True)
+            _h_preset = None
+        self.shared_h = SharedTanggalH(
+            _h_preset if _h_preset is not None
+            else SharedTanggalH.detect_standard_h())
+        if _h_preset is not None:
+            self.shared_h.lock_preset(_h_preset)
         self.shared_acr = SharedACRThreshold()
         self.shared_com = SharedComAmbang()
         self.shared_saldo_mode = SharedSaldoSistemMode()

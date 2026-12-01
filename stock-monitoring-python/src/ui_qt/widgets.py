@@ -24,16 +24,31 @@ import pandas as pd
 from PySide6.QtCore import QModelIndex, QPoint, QRect, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QMenu, QPlainTextEdit, QPushButton, QTableView,
-    QVBoxLayout, QWidget,
+    QAbstractItemView,
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMenu,
+    QPlainTextEdit,
+    QPushButton,
+    QTableView,
+    QVBoxLayout,
+    QWidget,
 )
 
 from .icons import Icon
 from .models import CHECK_COL, StockDataFrameModel
 from .shared import fmt_id
 from .theme import (
-    C_BORDER, C_HEADER, UI_FONT_FAMILY, current_font_px,
+    C_BORDER,
+    C_HEADER,
+    UI_FONT_FAMILY,
+    current_font_px,
 )
 
 # ============================================================
@@ -129,6 +144,8 @@ class EmptyState(QWidget):
     def __init__(self, title: str, subtitle: str = "",
                  cta_text: str | None = None,
                  cta_cb: Callable[[], None] | None = None,
+                 cta2_text: str | None = None,
+                 cta2_cb: Callable[[], None] | None = None,
                  parent=None) -> None:
         super().__init__(parent)
         lay = QVBoxLayout(self)
@@ -144,14 +161,20 @@ class EmptyState(QWidget):
             s.setWordWrap(True)
             s.setAlignment(Qt.AlignmentFlag.AlignCenter)
             lay.addWidget(s)
-        if cta_text and cta_cb:
+        btns = []
+        for txt, cb in ((cta_text, cta_cb), (cta2_text, cta2_cb)):
+            if txt and cb:
+                btn = QPushButton(txt)
+                if not btns:
+                    btn.setObjectName("accent")
+                btns.append((btn, cb))
+        if btns:
             lay.addSpacing(10)
-            btn = QPushButton(cta_text)
-            btn.setObjectName("accent")
-            btn.clicked.connect(cta_cb)
             wrap = QHBoxLayout()
             wrap.addStretch(1)
-            wrap.addWidget(btn)
+            for btn, cb in btns:
+                btn.clicked.connect(cb)
+                wrap.addWidget(btn)
             wrap.addStretch(1)
             lay.addLayout(wrap)
         lay.addStretch(1)
@@ -324,8 +347,10 @@ class _HeaderFilterMenu(QWidget):
                 n_on += 1
                 sel.append(str(it.data(Qt.ItemDataRole.UserRole) or ""))
         name = self._model.column_name(self._col)
-        # Semua tercentang = filter dilepas (parity Tk)
-        if n_on == self._list.count() or n_on == 0:
+        # Semua tercentang = filter dilepas (parity Tk). Seleksi KOSONG
+        # = filter AKTIF → 0 baris (semantik Excel — parity Tk v3.9.13:
+        # uncheck semua jangan dilepas diam-diam).
+        if n_on == self._list.count():
             self._view._hf_apply(name, None)
         else:
             self._view._hf_apply(name, sel)
@@ -464,6 +489,7 @@ class DataTable(QTableView):
         self._visible_cols: list[str] | None = None
         self._width_caps: dict[str, int] = {}
         self._no_wrap = False
+        self._force_no_wrap = False
         self._in_fit = False
         # LRU fit-cache (kunci identitas objek df — pola Waste)
         self._fit_cache: "OrderedDict[tuple, dict]" = OrderedDict()
@@ -530,21 +556,28 @@ class DataTable(QTableView):
                       sort_desc: str | None = None,
                       narrow_hide: list[str] | None = None,
                       visible_cols: list[str] | None = None,
-                      width_caps: dict[str, int] | None = None) -> None:
+                      width_caps: dict[str, int] | None = None,
+                      force_no_wrap: bool = False) -> None:
         self._narrow_hide = list(narrow_hide or [])
         self._visible_cols = list(visible_cols) if visible_cols else None
         self._width_caps = dict(width_caps or {})
+        self._force_no_wrap = bool(force_no_wrap)
         self._model.set_dataframe(df)
-        # Terapkan visibilitas kolom
+        # Terapkan visibilitas kolom — kolom helper '__*' SELALU
+        # disembunyikan (internal row-key/fingerprint — bukan data
+        # pengguna; FIX audit: view yang lupa visible_cols menampilkan
+        # kolom sampah `__iid`/`__fp`).
         if df is not None and not df.empty:
-            if self._visible_cols is not None:
-                for i, c in enumerate(df.columns):
-                    self.setColumnHidden(i, str(c) not in set(self._visible_cols))
-            else:
-                for i in range(len(df.columns)):
-                    self.setColumnHidden(i, False)
-            # big-table mode (pola Waste): wrap mati + elide kanan
-            big = len(df) > 3000 or len(df.columns) > 24
+            for i, c in enumerate(df.columns):
+                hidden = str(c).startswith("__")
+                if not hidden and self._visible_cols is not None:
+                    hidden = str(c) not in set(self._visible_cols)
+                self.setColumnHidden(i, hidden)
+            # big-table mode (pola Waste): wrap mati + elide kanan.
+            # force_no_wrap (freeze-pane pivot): baris SERAGAM 26px di
+            # kedua pane supaya sync scroll pixel-perfect tak desync.
+            big = (len(df) > 3000 or len(df.columns) > 24
+                   or self._force_no_wrap)
             self._no_wrap = big
             self.setWordWrap(not big)
             self.setTextElideMode(
@@ -998,6 +1031,44 @@ def open_table_find(table: DataTable) -> TableFindPopup:
         table._find_popup = popup
     popup.start()
     return popup
+
+
+def install_iid_tooltip(table: DataTable, fn: Callable[[str], str]) -> None:
+    """Tooltip per-BARIS berbasis __iid (parity CellTooltip Tk).
+
+    fn(iid) → teks tooltip (string kosong = tanpa tooltip). Dipasang
+    ulang aman tiap render (filter lama dibongkar dulu). Pola ini =
+    generalisasi _install_cek_tooltip deviasi (radar: tooltip bukti
+    lengkap per baris — baseline/level/Δ/IN/PO/BM)."""
+    from PySide6.QtCore import QEvent, QObject
+
+    class _IidTipFilter(QObject):
+        def eventFilter(self, obj, event) -> bool:  # noqa: N802
+            if event.type() == QEvent.Type.ToolTip:
+                idx = obj.indexAt(event.pos())
+                if idx.isValid():
+                    model = table.model_()
+                    df = model.dataframe
+                    if "__iid" in list(df.columns) and idx.row() < len(df):
+                        iid = str(df.iat[idx.row(),
+                                         list(df.columns).index("__iid")])
+                        text = ""
+                        try:
+                            text = str(fn(iid) or "")
+                        except Exception:
+                            text = ""
+                        if text:
+                            event.setToolTip(text)
+                            return False
+            return False
+
+    old = getattr(table, "_iid_tip_filter", None)
+    viewport = table.viewport()
+    if old is not None:
+        viewport.removeEventFilter(old)
+    filt = _IidTipFilter(viewport)
+    viewport.installEventFilter(filt)
+    table._iid_tip_filter = filt
 
 
 # ============================================================
