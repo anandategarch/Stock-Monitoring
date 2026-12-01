@@ -25922,15 +25922,19 @@ def main():
     root.update()
 
     # ==================================================================
-    print("\n== §117. (v3.20.1) FIX CEK 'Tanpa Sistem' palsu saat SO(H)=0 "
-          "(syarat saldo NYATA ≠ 0) ==")
-    # user: "ada bug di mana kondisi SO 0 dan saldo Sistem 0 menghasilkan
-    # analisa palsu tanpa sistem padahal kedua nya kosong. Dan ini enggak
-    # hanya kondisi SO 0 tapi sistem >0 ya tapi juga kebalikan yaitu
-    # Sistem tidak sama dengan 0 tapi SO 0."
-    # fixture: peta 42.17 HANYA memuat RMAP (saldo 0 — keep_zero = sah);
-    # RSO0P punya saldo t=1 40 (fallback running-stock > 0), lainnya
-    # fallback 0. H=25.
+    print("\n== §117. (v3.20.1+v3.20.2) CEK 'Tanpa Sistem' — SO(H)=0 tanpa "
+          "label + DI-PETA SALDO 0 ber-label (SBYDAR) ==")
+    # user v3.20.1: "ada bug di mana kondisi SO 0 dan saldo Sistem 0
+    # menghasilkan analisa palsu tanpa sistem padahal kedua nya kosong.
+    # Dan ini enggak hanya kondisi SO 0 tapi sistem >0 ya tapi juga
+    # kebalikan yaitu Sistem tidak sama dengan 0 tapi SO 0."
+    # user v3.20.2: "kenapa SBYDAR Mika/cup dipping So 25 lebih dari 0
+    # dan sistem 0 tidak terdeteksi tanpa sistem dikolom cek tab
+    # deviasi pcs dan deviasi gr" — pasangan DI peta 42.17 keep_zero
+    # bersaldo 0 + SO fisik nyata → HARUS ber-label.
+    # fixture: peta 42.17 memuat RMAP (saldo 0 — keep_zero), RMAPZ
+    # (saldo 0), RMAP5 (saldo 5.000); RSO0P punya saldo t=1 40
+    # (fallback running-stock > 0), lainnya fallback 0. H=25.
     _rows117 = lambda b, r, t, j, v: {   # noqa: E731 — pola §86
         "Nama Barang": b, "NAMA RESTO": r, "Tanggal": t, "JENIS": j,
         "NILAI": float(v), "SATUAN": "GR", "SOURCE KIRIMAN": "Eksternal"}
@@ -25941,10 +25945,16 @@ def main():
         _rows117("GELAS", "RSO50", 25, "1.SO", 50.0),
         _rows117("GELAS", "RSOX", 25, "1.SO", -25.0),
         _rows117("GELAS", "RMAP", 25, "1.SO", 30.0),
+        # v3.20.2 — kasus tambahan: di-peta saldo 0 & SO rekap 0
+        # (kedua kosong) + di-peta saldo > 0 (sistem melacak stok).
+        _rows117("GELAS", "RMAPZ", 25, "1.SO", 0.0),
+        _rows117("GELAS", "RMAP5", 25, "1.SO", 30.0),
     ])
     from src.ui.deviasi_view import DeviasiView as _DV117
     _v117 = _DV117(root, satuan_mode="GR")
-    _v117.saldo_sistem_map = {("GELAS", "RMAP"): 0.0}
+    _v117.saldo_sistem_map = {("GELAS", "RMAP"): 0.0,
+                              ("GELAS", "RMAPZ"): 0.0,
+                              ("GELAS", "RMAP5"): 5000.0}
     _res117 = _v117._compute_pivot(_df117, h=25)
     _cek117 = {str(_rw117["Resto"]): str(_rw117["CEK"])
                for _, _rw117 in _res117.iterrows()}
@@ -25967,10 +25977,24 @@ def main():
           "bukan kosong) & tak di peta → TETAP 'Tanpa Sistem'",
           _cek117.get("RSOX", "").startswith("Tanpa Sistem"),
           f"RSOX={_cek117.get('RSOX')!r}")
-    check("(v3.20.1) §117-A5: pasangan ADA di peta 42.17 (saldo 0 sistem "
-          "= keep_zero SAH) → TANPA 'Tanpa Sistem' (kontrak lama utuh)",
-          "Tanpa Sistem" not in _cek117.get("RMAP", "Tanpa Sistem"),
+    check("(v3.20.2) §117-A5: KASUS USER SBYDAR — pasangan ADA di peta "
+          "42.17 keep_zero bersaldo 0 ('sistem 0') & SO rekap NYATA 30 "
+          "(≠0) → KINI ber-label 'Tanpa Sistem' sbg LABEL UTAMA (dulu "
+          "v3.20.0 salah kelas 'saldo 0 = informasi sah' → lenyap; "
+          "sistem bilang stok KOSONG padahal fisik ada = sistem tak "
+          "memiliki saldo barang itu)",
+          _cek117.get("RMAP", "").startswith("Tanpa Sistem"),
           f"RMAP={_cek117.get('RMAP')!r}")
+    check("(v3.20.2) §117-A7: di-peta saldo 0 & SO rekap terekam 0 "
+          "('kedua nya kosong' versi keep_zero) → TANPA label (kontrak "
+          "v3.20.1 so_h ≠ 0 utuh — bukan analisa palsu)",
+          "Tanpa Sistem" not in _cek117.get("RMAPZ", "Tanpa Sistem"),
+          f"RMAPZ={_cek117.get('RMAPZ')!r}")
+    check("(v3.20.2) §117-A8: di-peta saldo 5.000 (> 0 — sistem "
+          "benar-benar melacak stok) & SO 30 → TANPA label (bukan gap "
+          "data sistem — deviasi terverifikasi basis 42.17)",
+          "Tanpa Sistem" not in _cek117.get("RMAP5", "Tanpa Sistem"),
+          f"RMAP5={_cek117.get('RMAP5')!r}")
     _v117.saldo_sistem_mode = "pivot"
     _res117p = _v117._compute_pivot(_df117, h=25)
     check("(v3.20.1) §117-A6: mode 'pivot' → kondisi MATI (tanpa override "
@@ -25989,23 +26013,29 @@ def main():
     _dv117.pack(fill="both", expand=True)
     root.update()
     root.update_idletasks()
-    _dv117.load_data(_df117, saldo_sistem_map={("GELAS", "RMAP"): 0.0})
+    _dv117.load_data(_df117, saldo_sistem_map={
+        ("GELAS", "RMAP"): 0.0, ("GELAS", "RMAPZ"): 0.0,
+        ("GELAS", "RMAP5"): 5000.0})
     wait_view(root, _dv117)
     _raw117 = {}
     for _k117 in _dv117.tree.get_children(""):
         _raw117[str(_dv117.tree.set(_k117, "Resto"))] = (
             str(_dv117._cek_map.get(str(_k117), "")),
             _dv117.tree.item(_k117, "tags"))
-    check("(v3.20.1) §117-B1: render tabel — RSO50 ber-label utama 'Tanpa "
+    check("(v3.20.1+v3.20.2) §117-B1: render tabel — RSO50 & RMAP "
+          "(di-peta saldo 0, kasus SBYDAR) ber-label utama 'Tanpa "
           "Sistem' (teks MENTAH _cek_map) + tag baris cek_tanpa_sistem; "
-          "RSOX (saldo minus) ikut ber-label; RSO0 & RSO0P (SO rekap 0) "
-          "TANPA label; RMAP (di peta) TANPA label",
+          "RSOX (saldo minus) ikut ber-label; RSO0 & RSO0P & RMAPZ (SO "
+          "rekap 0) TANPA label; RMAP5 (di-peta saldo 5.000) TANPA label",
           _raw117.get("RSO50", ("", ()))[0].startswith("Tanpa Sistem")
           and "cek_tanpa_sistem" in _raw117.get("RSO50", ("", ()))[1]
+          and _raw117.get("RMAP", ("", ()))[0].startswith("Tanpa Sistem")
+          and "cek_tanpa_sistem" in _raw117.get("RMAP", ("", ()))[1]
           and _raw117.get("RSOX", ("", ()))[0].startswith("Tanpa Sistem")
           and "Tanpa Sistem" not in _raw117.get("RSO0", ("x", ()))[0]
           and "Tanpa Sistem" not in _raw117.get("RSO0P", ("x", ()))[0]
-          and "Tanpa Sistem" not in _raw117.get("RMAP", ("x", ()))[0],
+          and "Tanpa Sistem" not in _raw117.get("RMAPZ", ("x", ()))[0]
+          and "Tanpa Sistem" not in _raw117.get("RMAP5", ("x", ()))[0],
           f"got {_raw117}")
     _top117.destroy()
     root.update()

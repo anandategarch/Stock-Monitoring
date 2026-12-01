@@ -1730,7 +1730,11 @@ class DeviasiView(tk.Frame):
             # v3.20.1 — fix user: "ADA" = saldo NYATA (so_h ≠ 0) — SO
             # rekap 0 (kosong) TIDAK lagi memicu label ini apapun nilai
             # Sistemnya (0 maupun > 0).
-            ("Tanpa Sistem · Saldo SO rekap ADA (≠0) · saldo 42.17 TIDAK",
+            # v3.20.2 — fix user (SBYDAR MIKA/CUP DIPPING): "saldo 42.17
+            # TIDAK" kini mencakup NOL — pasangan di-peta keep_zero
+            # bersaldo 0 (sistem bilang stok KOSONG) + SO fisik nyata ≠ 0
+            # juga ber-label (sistem tak memiliki saldo barang itu).
+            ("Tanpa Sistem · Saldo SO rekap ADA (≠0) · saldo 42.17 TIDAK/NOL",
              "#4d7c0f"),
             ("Kosong (AKTIF)", "#b45309"),
             # v3.13.0 — pecahan label lama "Kosong/Non Aktif".
@@ -3031,6 +3035,9 @@ class DeviasiView(tk.Frame):
         # Sistem = fallback running-stock): lime-700 — satu-satunya
         # hijau-lime di palet (beda dr emerald cek_naik #059669) utk
         # kelas temuan "data sistem tidak ada" ≠ anomali pola angka.
+        # v3.20.2 — "TIDAK" kini mencakup NOL: pasangan di-peta keep_zero
+        # bersaldo 0 + SO fisik nyata ≠ 0 juga ber-label (user SBYDAR
+        # MIKA/CUP DIPPING — sistem tak memiliki saldo barang itu).
         tree.tag_configure("cek_tanpa_sistem", foreground="#4d7c0f")
         # v3.11.9 — kondisi ke-10 "BOM 0" (Total ACR 0 & SO(H) > 0):
         # slate — anomali data (nir-pemakaian) ≠ anomali pola angka.
@@ -4123,6 +4130,23 @@ class DeviasiView(tk.Frame):
         # analisa palsu): pasangan SO-0/tak-di-peta TIDAK lagi
         # di-Tanpa-Sistem-kan. so_h < 0 (saldo minus tercatat) tetap
         # SAH (saldo nyata — bukan kosong).
+        # v3.20.2 — FIX BUG USER ("kenapa SBYDAR Mika/cup dipping So 25
+        # lebih dari 0 dan sistem 0 tidak terdeteksi tanpa sistem di
+        # kolom cek tab deviasi pcs dan deviasi gr"): kasus nyata —
+        # pasangan ADA di peta 42.17 (keep_zero) tapi saldo sistemnya
+        # TEPAT 0 (kolom Sistem tampil '-') SEDANGKA SO fisik nyata
+        # (24.916) → v3.20.0 salah kelas: "saldo 0 sistem = informasi
+        # sah" hanya berlaku utk KEBERADAAN BARIS (bukti sistem
+        # MELACAK barang), BUKAN utk kesimpulan "deviasi
+        # terverifikasi" — sistem bilang stok KOSONG padahal fisik ada
+        # = sistem TIDAK memiliki saldo barang ini → Deviasi = SO murni
+        # (24.916 − 0) sama tak terverifikasinya dgn pasangan tak
+        # di-peta. "Tanpa Sistem" kini DUA bentuk: (a) tak ada di peta
+        # 42.17, (b) ADA di peta tapi saldo sistem = 0 — keduanya
+        # hanya bila SO rekap NYATA (≠ 0, v3.20.1). Kontrak lain utuh:
+        # di-peta saldo > 0 → BUKAN (sistem benar-benar melacak stok);
+        # SO 0 → TANPA label apapun nilai peta (v3.20.1); mode pivot /
+        # peta kosong → kondisi mati.
         # PRIORITASI ke-2 — setelah Promix 04/RI Balancing (kelas
         # temuan STRUKTUR/PROVENANS DATA: fakta keberadaan baris, bukan
         # heuristik pola angka — label pola angka di bawahnya tetap
@@ -4135,7 +4159,12 @@ class DeviasiView(tk.Frame):
         # user memilih basis running-stock by design).
         cond_tanpa_sistem = np.zeros(n, dtype=bool)
         if _ss_mask is not None:
-            cond_tanpa_sistem = ((~_ss_mask) & _so_h_rec
+            # v3.20.2 — _sis_nol: pasangan ADA di peta 42.17 tapi saldo
+            # sistemnya 0 (sistem = nilai peta pasca-override — 0 persis
+            # dari baris keep_zero file; fallback running-stock tak
+            # tersentung klausa ini karena di-& dgn _ss_mask).
+            _sis_nol = _ss_mask & (sistem == 0)
+            cond_tanpa_sistem = (((~_ss_mask) | _sis_nol) & _so_h_rec
                                  & (so_h != 0))
 
         # v3.11.7 — SEMUA LABEL TERPICU TAMPIL BERGABUNG ' · ' (user:
