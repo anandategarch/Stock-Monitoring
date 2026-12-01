@@ -7,3 +7,6 @@ openpyxl>=3.1.0
 numpy>=1.24.0
 python-calamine>=0.8.0
 pyxlsb>=0.7.0
+
+# v3.21.0 — UI PySide6 (migrasi dari Tkinter; entry transisi: python -m src.ui_qt)
+PySide6>=6.6.0
