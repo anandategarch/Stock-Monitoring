@@ -26040,6 +26040,135 @@ def main():
     _top117.destroy()
     root.update()
 
+    # ==================================================================
+    print("\n== §118. (v3.20.2) AUDIT SALDO-SISTEM-0 LINTAS JALUR — tak "
+          "ada error serupa 'Tanpa Sistem' (pin regresi) ==")
+    # user: "Cek juga bug analisa di kolom Cek barangkali ada eror yang
+    # serupa dengan tanpa sistem" — SEMUA konsumen peta 42.17 diaudit
+    # utk kelas error yang sama (saldo 0 keep_zero diperlakukan SALAH
+    # sbg 'tak ada data' — falsy-check ala `if peta.get(k):`). HASIL
+    # AUDIT: HANYA cond_tanpa_sistem yang salah kelas (FIX v3.20.2-a);
+    # jalur saudara semuanya SUDAH BENAR memakai notna()/is-not-None
+    # (0 = nilai NYATA 'sistem bilang stok kosong'). Perilakunya di-PIN
+    # di sini supaya kelas error ini tak bisa regresi senyap:
+    #   (A) engine Shift Deviasi — titik H (anomali_shift v4.1.0)
+    #   (B) popup Detail Deviasi — baris H Saldo Akhir/Deviasi (v3.11.59)
+    #   (C) tab 🧮 Nominal — Qty Deviasi (hitung_nominal_pairs v3.11.8)
+    #   (D) kolom Sistem tabel utama — SUDAH di-PIN §86-b (zero=0.0
+    #       menimpa running-stock)
+    #   (E) analisa lalu→kini — label struktural TETAP UTAMA, segmen
+    #       analisa dihitung di atas deviasi basis peta & mengikuti
+    #       DI BELAKANG label (urutan pin)
+    from src.ui.anomali_shift import detect_shift_anomalies as _det118
+    from src.ui.deviasi_popup import build_popup_rows as _bpr118
+    from src.ui.nominal_common import hitung_nominal_pairs as _hnp118
+
+    def _r118(t, nilai, jenis="3.DEVIASI", barang="MIKA (V.20)",
+              resto="SBYDAR", sat="PCS"):
+        return {"Nama Barang": barang, "NAMA RESTO": resto, "Tanggal": t,
+                "JENIS": jenis, "NILAI": float(nilai), "SATUAN": sat}
+
+    # ---- (A) ENGINE — titik H = |SO_H − saldo sistem| (map 0 → SO murni)
+    _dev118 = {**{t: 10.0 + (t % 3) for t in range(3, 16)},
+               **{t: 1000.0 - (t % 5) for t in range(16, 26)}}
+    _rows118 = ([_r118(t, -v) for t, v in _dev118.items()]
+                + [_r118(25, 24916.0, jenis="1.SO")])
+    _df118 = pd.DataFrame(_rows118)
+    _map118 = {("MIKA (V.20)", "SBYDAR"): 0.0}   # keep_zero — 'sistem 0'
+    _e_nomap118 = _det118(_df118, 25)
+    _e_map118 = _det118(_df118, 25, saldo_sistem_map=_map118)
+    _dh_nomap118 = (float(_e_nomap118["dev_h"].iloc[0])
+                    if len(_e_nomap118) else None)
+    _dh_map118 = (float(_e_map118["dev_h"].iloc[0])
+                  if len(_e_map118) else None)
+    check("(v3.20.2) §118-A1: ENGINE Shift Deviasi — peta 42.17 saldo 0 "
+          "(keep_zero) TETAP menimpa titik H: dev_h = |SO_H − 0| = "
+          "24.916 (basis tabel utama — kasus SBYDAR), BUKAN running-"
+          "stock 1.000 (0 = nilai NYATA, bukan 'tak ada data' — tak "
+          "ada error serupa di jalur engine)",
+          _dh_map118 == 24916.0 and _dh_nomap118 == 1000.0
+          and len(_e_map118) == 1 and len(_e_nomap118) == 1,
+          f"map0={_dh_map118} nomap={_dh_nomap118} "
+          f"n={len(_e_map118)}/{len(_e_nomap118)}")
+
+    # ---- (B) POPUP — baris H: Saldo Akhir = 0 peta, Deviasi = SO_H murni
+    _df118b = pd.DataFrame([
+        _r118(25, 100.0, jenis="2.SALDO AKHIR"),
+        _r118(25, 24916.0, jenis="1.SO"),
+    ])
+    _pop_nomap118 = _bpr118(_df118b, "MIKA (V.20)", "SBYDAR",
+                            satuan="PCS", h=25)
+    _pop_map118 = _bpr118(_df118b, "MIKA (V.20)", "SBYDAR", satuan="PCS",
+                          h=25, saldo_sistem_map=_map118)
+    _ph_nomap118 = _pop_nomap118.iloc[0]
+    _ph_map118 = _pop_map118.iloc[0]
+    check("(v3.20.2) §118-B1: POPUP Detail Deviasi baris H — peta saldo "
+          "0 MENIMPA Saldo Akhir jadi 0 (tampil '-', bukan dilewati "
+          "sebagai 'tak ada') & Deviasi H = SO_H − 0 = 24.916 PERSIS "
+          "kolom Deviasi tabel utama; tanpa peta → running-stock 100 / "
+          "deviasi 24.816 (kontras bukti override hidup — tak ada "
+          "error serupa di jalur popup)",
+          str(_ph_map118["Saldo Akhir"]) == "-"
+          and str(_ph_map118["Deviasi"]) == "24.916"
+          and str(_ph_nomap118["Saldo Akhir"]) == "100"
+          and str(_ph_nomap118["Deviasi"]) == "24.816",
+          f"map0=({_ph_map118['Saldo Akhir']!r}, "
+          f"{_ph_map118['Deviasi']!r}) "
+          f"nomap=({_ph_nomap118['Saldo Akhir']!r}, "
+          f"{_ph_nomap118['Deviasi']!r})")
+
+    # ---- (C) NOMINAL — Qty Deviasi = SO_H − 0 (bukan 3.DEVIASI) -------
+    _df118c = pd.DataFrame([
+        {"Nama Barang": "BRG A", "NAMA RESTO": "R1", "JENIS": "1.SO",
+         "Tanggal": 25, "NILAI": 120.0, "SATUAN": "GR"},
+        {"Nama Barang": "BRG A", "NAMA RESTO": "R1",
+         "JENIS": "2.SALDO AKHIR", "Tanggal": 25, "NILAI": 100.0,
+         "SATUAN": "GR"},
+        {"Nama Barang": "BRG A", "NAMA RESTO": "R1",
+         "JENIS": "3.DEVIASI", "Tanggal": 25, "NILAI": 20.0,
+         "SATUAN": "GR"},
+    ])
+    _hm118 = {"BRG A": (1000.0, "GR")}
+    _n_nomap118 = _hnp118(_df118c, 25, _hm118, None)
+    _n_map118 = _hnp118(_df118c, 25, _hm118, None,
+                        {("BRG A", "R1"): 0.0})
+    check("(v3.20.2) §118-C1: NOMINAL (tab 🧮) — peta saldo 0 → Qty "
+          "Deviasi = SO_H − 0 = 120 (BUKAN 3.DEVIASI 20 — 0 = nilai "
+          "NYATA) + Nominal 120.000; tanpa peta → 20/20.000 (perilaku "
+          "lama utuh — mirror §93-E2 dgn saldo 0; tak ada error serupa "
+          "di jalur nominal)",
+          float(_n_map118["Qty Deviasi"].iloc[0]) == 120.0
+          and float(_n_map118["Nominal"].iloc[0]) == 120000.0
+          and float(_n_nomap118["Qty Deviasi"].iloc[0]) == 20.0,
+          f"map0={float(_n_map118['Qty Deviasi'].iloc[0])}/"
+          f"{float(_n_map118['Nominal'].iloc[0])} "
+          f"nomap={float(_n_nomap118['Qty Deviasi'].iloc[0])}")
+
+    # ---- (E) ANALISA lalu→kini — label struktural TETAP UTAMA --------
+    _df118e = pd.DataFrame([
+        {"Nama Barang": "GELAS", "NAMA RESTO": "RMAP", "Tanggal": 25,
+         "JENIS": "1.SO", "NILAI": 30.0, "SATUAN": "GR",
+         "SOURCE KIRIMAN": "Eksternal"},
+    ])
+    _v118e = _DV117(root, satuan_mode="GR")
+    _v118e.saldo_sistem_map = {("GELAS", "RMAP"): 0.0}
+    _res118e = _v118e._compute_pivot(
+        _df118e, h=25, lalu_map={("RMAP", "GELAS", "GR"): -30.0})
+    _cek118e = str(_res118e["CEK"].iloc[0])
+    check("(v3.20.2) §118-E1: ANALISA lalu→kini pasangan Tanpa Sistem "
+          "(di-peta saldo 0 — Deviasi = 30 − 0 basis peta) — label "
+          "struktural 'Tanpa Sistem' TETAP LABEL UTAMA (paling depan, "
+          "menentukan warna baris) & segmen analisa 'Berubah Arah' "
+          "(|30| vs lalu −30 — arah berlawanan, dihitung di atas "
+          "deviasi basis peta) mengikuti DI BELAKANG label struktural",
+          _cek118e.startswith("Tanpa Sistem")
+          and "Berubah Arah" in _cek118e
+          and _cek118e.index("Berubah Arah")
+          > _cek118e.index("Tanpa Sistem"),
+          f"CEK={_cek118e!r}")
+    _v118e.destroy()
+    root.update()
+
     root.destroy()   # v3.11.6 — ditunda dari akhir §89 (§91 butuh GUI)
 
     print()
