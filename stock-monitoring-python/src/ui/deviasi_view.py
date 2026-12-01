@@ -944,7 +944,16 @@ class DeviasiView(tk.Frame):
         ("In_H", 70, "e"),
         ("SO_H+1", 70, "e"),
         ("In_H+1", 70, "e"),
-        ("SO_H+2", 70, "e"),
+        # v3.20.1 — KOLOM RANK pengganti "SO_H+2" (user: "Hapus Kolom
+        # SO 27 dalam arti H = 25 dan buat analisa baru yaitu Rank per
+        # group Nama Barang dengan rankingkan absolute kuantiti
+        # deviasi ... Tempatkan kolom Rank pada SO 27 jika H = 25 ya
+        # sebagai gantinya"): heading 'SO 27' = kolom SO_H+2 saat H=25.
+        # Rank = peringkat |Deviasi| per grup Nama Barang (1 = terbesar,
+        # ikat method='min' — pola sheet asli user 13,13,13,16; deviasi
+        # 0 = tanpa peringkat '-'). Data SO_H+2 TETAP dihitung internal
+        # (snapshot so_p2 follow-up — pola Out_H/BK_H v3.9.34).
+        ("Rank", 50, "center"),
         ("Sistem", 80, "e"),
         ("Deviasi", 80, "e"),
         # v3.9.34 — kolom Nominal (Harga 41.09 × Deviasi) + Out_H/BK_H
@@ -2741,7 +2750,10 @@ class DeviasiView(tk.Frame):
         Tanggal" padahal tidak ada baris PCS ber-CEK itu) dan KATEGORI
         Deviasi menampilkan nilai dari kategori lain.
         v3.11.27 — kolom Rank DIHAPUS (cabang derived-nya dibongkar —
-        rank kini segmen teks CEK, bukan kolom filter)."""
+        rank kini segmen teks CEK, bukan kolom filter). v3.20.1 — Rank
+        KEMBALI sbg kolom NYATA di pivot frame (pengganti SO_H+2) →
+        jalur generik bekerja TANPA cabang derived (bug laten ⧩ Rank
+        era v3.9.65/acb78a6 tertutup by-design)."""
         pivot_df = self._filtered_pivot(exclude_col=col)
         if pivot_df is None or pivot_df.empty or col not in pivot_df.columns:
             return []
@@ -2754,6 +2766,11 @@ class DeviasiView(tk.Frame):
         popup ⧩ & APPLY tetap mengelompokkan label anomali check."""
         if col == "Dev to BOM%":
             return series.map(self._fmt_pct)
+        if col == "Rank":
+            # v3.20.1 — NaN (deviasi 0 → tanpa peringkat) → 0 → '-'
+            # identik sel tabel (pola Nominal v3.9.34 — NaN mentah akan
+            # tampil string kosong di popup ⧩, inkonsisten dgn sel).
+            return series.fillna(0).map(self._fmt_num)
         if col == "Nominal":
             # v3.9.34 — NaN (tanpa harga) → 0 → '-' identik sel tabel
             # (NaN mentah akan tampil string kosong di popup ⧩ —
@@ -3776,6 +3793,39 @@ class DeviasiView(tk.Frame):
 
         deviasi = so_h - sistem
 
+        # v3.20.1 — KOLOM RANK per grup NAMA BARANG (user: "Hapus Kolom
+        # SO 27 dalam arti H = 25 dan buat analisa baru yaitu Rank per
+        # group Nama Barang dengan rankingkan absolute kuantiti deviasi.
+        # Misal TGRGEL, air mineral 2500, MLGPAR air mineral 1230. Maka
+        # Kolom Rank untuk TGRGEL 1 karna tertinggi secara absolute
+        # kuantii deviasi nya"): peringkat PER-BARIS (resto) dalam
+        # kelompok Nama Barang, dasar |Deviasi| (kolom yang sama yang
+        # tampil — ikut mode saldo sistem aktif). IKAT = method='min'
+        # (konvensi sheet asli user: 13,13,13,16 — resto ber-|dev| sama
+        # berbagi peringkat, berikutnya LONCAT); Deviasi 0 = TANPA
+        # peringkat (NaN → tampil '-' — konvensi sheet asli: baris nol
+        # tanpa rank). Grup di-key (Nama Barang, kelas satuan tab
+        # GR/PCS) — pivot cache DIKONGSI GR+PCS (SharedPivotCache):
+        # tanpa kelas, baris GR & PCS barang sama saling berebut
+        # peringkat lintas tab; kelas = strip+upper == 'GR' (mirror
+        # filter _prepare_rows/_filtered_pivot) → peringkat PERSIS
+        # per-tab. Dihitung di pivot (bukan _prepare_rows) supaya
+        # popup ⧩ kolom Rank + filter col_sel bekerja generik (kolom
+        # ADA di frame — menutup kembali bug laten acb78a6 era
+        # v3.9.65 dgn jalur generik, tanpa cabang derived) & rank
+        # STABIL tak renumber mengikuti filter aktif.
+        _sat_cls201 = np.where(
+            pivot["SATUAN"].astype(str).str.strip().str.upper().to_numpy()
+            == "GR", "GR", "PCS")
+        _rk201 = pd.DataFrame({
+            "key": (pivot["Nama Barang"].astype(str).to_numpy()
+                    + "\x1f" + _sat_cls201),
+            "absd": np.abs(deviasi)})
+        _rk201["absd"] = _rk201["absd"].where(_rk201["absd"] != 0.0)
+        rank = (_rk201["absd"].groupby(_rk201["key"])
+                .rank(method="min", ascending=False)
+                .to_numpy(dtype="float64"))
+
         # --- v3.9.6: KATEGORI DEVIASI (mirror sheet DEVIASI GR/PCS asli) ---
         # Total ACR = BOM per (barang, resto, satuan) = Σ penjualan 9.ACR
         # tanggal 1..H (kolom "Dev to BOM%" sheet asli = Deviasi/Total ACR —
@@ -4371,6 +4421,9 @@ class DeviasiView(tk.Frame):
             "Sistem": sistem,
             "Deviasi": deviasi,
             "_ABS": np.abs(deviasi),
+            # v3.20.1 — Rank per grup Nama Barang (kelas satuan tab) by
+            # |Deviasi| desc method='min'; deviasi 0 → NaN ('-').
+            "Rank": rank,
             "CEK": cek,
             # v3.9.6 — kategori Deviasi:
             "Max Deviasi": np.abs(deviasi),   # di-update per-barang di bawah
@@ -4741,12 +4794,14 @@ class DeviasiView(tk.Frame):
         # Kini SEMUA kolom numerik diekstrak (identik perilaku v3.1 row.get).
         # v3.9.34 — Out_H/BK_H keluar tampilan (tetap dipakai rumus
         # internal); Nominal masuk jalur numerik (NaN tanpa harga → 0
-        # → tampil '-').
+        # → tampil '-'). v3.20.1 — Rank MASUK (kolom tabel pengganti
+        # SO_H+2); SO_H+2 TETAP diekstrak walau keluar tampilan —
+        # snapshot so_p2 (follow-up format file sample) membacanya.
         cols_np = {c: filtered[c].to_numpy() for c in
                    ("Resto", "Nama Barang", "Satuan",
                     "AKTIF/NON", "CEK")}   # v3.9.29 — KATEGORI keluar tampilan
         for c in ("SO_H-2", "SO_H-1", "In_H-1", "SO_H", "In_H",
-                  "SO_H+1", "In_H+1", "SO_H+2",
+                  "SO_H+1", "In_H+1", "SO_H+2", "Rank",
                   "Sistem", "Deviasi", "Nominal",
                   "Dev to BOM%"):
             cols_np[c] = pd.to_numeric(
@@ -5499,9 +5554,12 @@ class DeviasiView(tk.Frame):
         # v3.9.34 — Out_H/BK_H keluar tampilan; Nominal masuk parser
         # format Indonesia (mis. '(1.825)' → -1825, '-' → 0).
         # v3.11.27 — "Rank" keluar daftar (kolomnya dihapus).
+        # v3.20.1 — Rank KEMBALI sbg kolom tabel (pengganti SO_H+2) →
+        # parser numerik (urut 1,2,…,10 numerik — bukan leksikografis
+        # '10' < '2'); SO_H+2 keluar daftar (kolomnya dihapus).
         numeric_like = col in (
             "SO_H-2", "SO_H-1", "In_H-1", "SO_H", "In_H",
-            "SO_H+1", "In_H+1", "SO_H+2", "Sistem", "Deviasi",
+            "SO_H+1", "In_H+1", "Rank", "Sistem", "Deviasi",
             "Nominal", "Dev to BOM%", "Dev. Bulan Lalu")
         if parse is None:
             parse = self._parse_num_id if numeric_like else None

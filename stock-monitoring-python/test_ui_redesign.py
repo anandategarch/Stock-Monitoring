@@ -1348,15 +1348,21 @@ def main():
     # 3.DEVIASI tanggal NEGATIF — kuantiti; rumus W tetap internal utk
     # CEK Hitung Manual); CEK 210 dgn segmen analisa lalu-kini setelah
     # ' · '. v3.11.27: kolom Rank DIHAPUS — peringkat pindah ke segmen
-    # pertama teks CEK; skema kini 18 kolom.)
+    # pertama teks CEK; skema kini 18 kolom. v3.20.1: kolom RANK KEMBALI
+    # sbg kolom tabel DI POSISI SO_H+2 (user: "Hapus Kolom SO 27 dalam
+    # arti H = 25 ... Tempatkan kolom Rank pada SO 27 ... sebagai
+    # gantinya") — peringkat |Deviasi| per grup Nama Barang; SO_H+2
+    # lenyap dari tampilan (data tetap internal utk snapshot so_p2).)
     gr_cols = [c[0] for c in app.deviasi_gr_view.COLUMNS]
-    check("(v3.9.6→v3.11.27) Skema: Dev to BOM% + Dev. Bulan Lalu + CEK "
-          "di EKOR (kolom Rank DIHAPUS v3.11.27 — peringkat kini segmen "
-          "CEK); Max Deviasi/ACR/Total ACR/KATEGORI/Out_H/BK_H/"
-          "AKTIF-NON/Stok Seharusnya DIHAPUS; kolom Nominal (v3.9.34) ada",
+    check("(v3.9.6→v3.20.1) Skema: Rank DI POSISI 11 (pengganti SO_H+2/"
+          "'SO 27' — v3.20.1) · Dev to BOM% + Dev. Bulan Lalu + CEK di "
+          "EKOR; Max Deviasi/ACR/Total ACR/KATEGORI/Out_H/BK_H/AKTIF-NON/"
+          "Stok Seharusnya/SO_H+2 DIHAPUS; kolom Nominal (v3.9.34) ada",
           gr_cols[15:18] == ["Dev to BOM%", "Dev. Bulan Lalu", "CEK"]
-          and "Rank" not in gr_cols and len(gr_cols) == 18 and
-          "Max Deviasi" not in gr_cols and "ACR" not in gr_cols and
+          and "Rank" in gr_cols and len(gr_cols) == 18
+          and gr_cols.index("Rank") == 11
+          and "SO_H+2" not in gr_cols
+          and "Max Deviasi" not in gr_cols and "ACR" not in gr_cols and
           "Total ACR" not in gr_cols and "KATEGORI" not in gr_cols and
           "Out_H" not in gr_cols and "BK_H" not in gr_cols and
           "AKTIF/NON" not in gr_cols and
@@ -12409,17 +12415,20 @@ def main():
           and "Hitung Manual" in _cvals61,
           f"got {_cvals61}")
 
-    # --- (d) v3.11.30 — RANK DIHAPUS TOTAL dari kolom CEK --------------
-    # user: "hapus aja rank dari kolom cek di tab deviasi gr dan deviasi
-    # pcs" — era segmen "Rank N" (v3.11.27-29) ditutup; tabel datar
-    # per-baris murni (nama barang per-baris tetap).
-    check("(v3.11.27) KOLOM RANK DIHAPUS: tidak di COLUMNS, tidak di "
-          "tree, tidak di _col_sel (popup ⧩/colmgr dibangun dari "
-          "COLUMNS — otomatis ikut)",
-          "Rank" not in [c[0] for c in _dv61.COLUMNS]
-          and "Rank" not in [str(c) for c in _dv61.tree["columns"]]
-          and "Rank" not in _dv61._col_sel,
-          "kolom Rank masih ada")
+    # --- (d) v3.20.1 — KOLOM RANK KEMBALI (pengganti SO_H+2) -----------
+    # user: "Hapus Kolom SO 27 dalam arti H = 25 dan buat analisa baru
+    # yaitu Rank per group Nama Barang ... Tempatkan kolom Rank pada
+    # SO 27 jika H = 25 ya sebagai gantinya" — Rank kini kolom tabel
+    # DATAR per-baris (era merge-vertikal v3.11.16-29 TETAP bubaran);
+    # SO_H+2 lenyap dari tree (datanya tetap utk snapshot so_p2).
+    check("(v3.20.1) §61-d: KOLOM RANK KEMBALI sbg kolom tabel (pengganti "
+          "SO_H+2 — user) + SO_H+2 LENYAP dari tree (data tetap "
+          "internal utk snapshot so_p2 — pola Out_H/BK_H); mesin merge "
+          "tetap bubaran (tabel datar per-baris)",
+          "Rank" in [c[0] for c in _dv61.COLUMNS]
+          and "Rank" in [str(c) for c in _dv61.tree["columns"]]
+          and "SO_H+2" not in [str(c) for c in _dv61.tree["columns"]],
+          "kolom Rank/SO_H+2 tak sesuai")
     check("(v3.11.27) Mesin merge DIBUBARKAN: MERGE_COLS / "
           "_static_merge_layout / _rank_map / _gcek_map tak ada",
           not hasattr(_dv61, "MERGE_COLS")
@@ -12710,15 +12719,18 @@ def main():
           > _dv62.tree.bindtags().index("Treeview"),
           f"bindtags={_dv62.tree.bindtags()}")
 
-    # --- (g) kolom tersembunyi (◱) → datar aman (v3.11.27: 'Rank' bukan
-    #     kolom lagi — colmgr mengabaikan nama tak dikenal; nilai tetap
-    #     hidup di segmen CEK) ----------------------------------------------
-    _dv62._colmgr.hidden = ["Rank"]
+    # --- (g) kolom tersembunyi (◱) → datar aman (v3.20.1: 'SO_H+2' kolom
+    #     TERHAPUS — nama basi di settings era lama diabaikan colmgr;
+    #     nilai SO_H+2 tetap hidup internal utk snapshot so_p2) --------
+    _dv62._colmgr.hidden = ["SO_H+2"]
     _dv62._colmgr.apply()
     root.update()
-    check("(v3.9.52+v3.11.30) hide kolom tak dikenal ('Rank' sudah "
-          "dihapus) → tanpa crash; CEK murni label (tanpa rank)",
-          "Rank" not in [c[0] for c in _dv62.COLUMNS]
+    check("(v3.9.52+v3.20.1) hide kolom TERHAPUS ('SO_H+2' — nama basi "
+          "settings era lama) → tanpa crash; kolom Rank & CEK tetap "
+          "tampil (colmgr abaikan nama tak dikenal); CEK murni label "
+          "(tanpa prefiks rank)",
+          "SO_H+2" not in [c[0] for c in _dv62.COLUMNS]
+          and "Rank" in [c[0] for c in _dv62.COLUMNS]
           and not str(_dv62.tree.set(_kids62[1], "CEK"))
           .startswith("Rank "),
           "nilai rank muncul saat kolom disembunyikan")
@@ -12731,13 +12743,14 @@ def main():
     _pump62(root, 0.5)
     _exp62h = _nama_perrow_expected(_dv62, _ct62)
     _exp62hc = _merge_head_expected(_dv62, _ct62, "CEK")
-    check("(v3.9.61+v3.11.30) Clone: nama PER-BARIS + CEK label "
-          "PER-BARIS ikut ke tree clone (tabel datar — nilai utuh di "
-          "semua baris, TANPA overlay/band; tanpa rank)",
+    check("(v3.9.61+v3.20.1) Clone: nama PER-BARIS + CEK label "
+          "PER-BARIS + kolom Rank datar ikut ke tree clone (tabel datar "
+          "— nilai utuh di semua baris, TANPA overlay/band; tanpa mesin "
+          "merge)",
           all(str(_ct62.set(k, "Nama Barang")) == _exp62h[k]
               and str(_ct62.set(k, "CEK")) == _exp62hc[k]
               for k in _ct62.get_children(""))
-          and "Rank" not in [str(c) for c in _ct62["columns"]]
+          and "Rank" in [str(c) for c in _ct62["columns"]]
           and getattr(_ct62, "_rank_merge", None) is None,
           "clone tanpa nilai per-baris: "
           f"{[(_ct62.set(k, 'Nama Barang'), _ct62.set(k, 'CEK')) for k in _ct62.get_children('')]}")
@@ -17993,27 +18006,64 @@ def main():
                   for k in _dv77.tree.get_children("")
                   if _vis77r(k)),
           f"got {_ranks77b}")
-    # --- (d) v3.11.27 — popup ⧩ Rank & filter Rank DIBUBARKAN ------------
-    # kolom tak ada lagi: _col_values kolom tak dikenal → []; seleksi
-    # col_sel basi (settings.json era lama) diabaikan SENYAP (kolom tak
-    # ada di frame → loop filter melompatinya).
+    # --- (d) v3.20.1 — KOLOM RANK KEMBALI: ⧩ terisi + nilai ground-truth --
+    # Rank = kolom NYATA di pivot frame (bukan derived — bug laten ⧩
+    # era v3.9.65/acb78a6 tertutup by-design): popup menawarkan persis
+    # peringkat yang TAMPIL; seleksi col_sel basi kolom TERHAPUS di-
+    # abaikan senyap (kolom tak ada di frame → loop filter melompatinya).
+    _rk77d = {}
+    for _k77 in _dv77.tree.get_children(""):
+        _rk77d[(str((_dv77._row_snaps.get(str(_k77)) or {})
+                    .get("barang", "")),
+                str(_dv77.tree.set(_k77, "Resto")))] = str(
+                    _dv77.tree.set(_k77, "Rank"))
+    check("(v3.20.1) §77d: nilai Rank per grup Nama Barang by |Deviasi| "
+          "desc (method='min' — pola sheet asli user 13,13,13,16): TIE "
+          "GRUP RA/RB/RC ikat 3-arah semua '1' · LONCAT RA/RB '1' "
+          "(ikat |9|), RC '3' (LONCAT ke-3), RD '-' (deviasi 0 TANPA "
+          "peringkat) · SATU RA '1'",
+          _rk77d.get(("TIE GRUP", "RA")) == "1"
+          and _rk77d.get(("TIE GRUP", "RB")) == "1"
+          and _rk77d.get(("TIE GRUP", "RC")) == "1"
+          and _rk77d.get(("LONCAT", "RA")) == "1"
+          and _rk77d.get(("LONCAT", "RB")) == "1"
+          and _rk77d.get(("LONCAT", "RC")) == "3"
+          and _rk77d.get(("LONCAT", "RD")) == "-"
+          and _rk77d.get(("SATU", "RA")) == "1",
+          f"got {_rk77d}")
     _cv77 = {str(x) for x in _dv77._col_values("Rank")}
-    check("(v3.11.27) §77d: popup ⧩ Rank KOSONG (kolom DIHAPUS — "
-          "tak ditawarkan di header; v3.11.30 — tanpa rank sama "
-          "sekali)",
-          _cv77 == set(),
+    check("(v3.20.1) §77d: popup ⧩ Rank TERISI = peringkat yang TAMPIL "
+          "(kolom nyata di pivot frame — jalur generik, BUKAN [] era "
+          "v3.11.27-3.20.0 maupun cabang derived era v3.9.65)",
+          _cv77 == {str(_dv77.tree.set(_k77, "Rank"))
+                    for _k77 in _dv77.tree.get_children("")}
+          and bool(_cv77),
           f"got {_cv77}")
-    _pl77b = _dv77._prepare_rows({"col_sel": {"Rank": {"3"}},
+    _pl77b = _dv77._prepare_rows({"col_sel": {"Stok Seharusnya": {"3"}},
                                   "tanggal_h": 25, "kategori": None,
                                   "aktif": None})
     _rows77b = [(sn.get("barang"), sn.get("resto"))
                 for sn in _pl77b["row_snaps"].values()]
-    check("(v3.11.27) §77d: seleksi ⧩ Rank BASI (settings era lama) "
-          "DIIKANIKAN SENYAP — kolom tak ada di frame → SEMUA 8 baris "
-          "tetap tampil (graceful degradation, tanpa crash)",
+    check("(v3.11.27) §77d: seleksi ⧩ kolom TERHAPUS ('Stok Seharusnya' "
+          "— settings era v3.9.50) DIIKANIKAN SENYAP — kolom tak ada di "
+          "frame → SEMUA 8 baris tetap tampil (graceful degradation, "
+          "tanpa crash)",
           len(_pl77b["items"]) == 8
           and _rows77b[0] == ("LONCAT", "RA"),
           f"got n={len(_pl77b['items'])} rows={_rows77b}")
+    _pl77c = _dv77._prepare_rows({"col_sel": {"Rank": {"1"}},
+                                  "tanggal_h": 25, "kategori": None,
+                                  "aktif": None})
+    _rk77c = [str(sn.get("barang", ""))
+              for sn in _pl77c["row_snaps"].values()]
+    check("(v3.20.1) §77d: filter ⧩ Rank {'1'} BEKERJA (kolom nyata) → "
+          "hanya baris peringkat-1 tiap kelompok (TIE GRUP ×3 + LONCAT "
+          "RA/RB + SATU = 6 baris; RD dev-0 & RC rank-3 tersaring)",
+          len(_pl77c["items"]) == 6
+          and _rk77c.count("TIE GRUP") == 3
+          and _rk77c.count("LONCAT") == 2
+          and _rk77c.count("SATU") == 1,
+          f"got n={len(_pl77c['items'])} rows={_rk77c}")
     _dv77.destroy()
     _top77.destroy()
     root.update()
@@ -22913,10 +22963,11 @@ def main():
     _exp98h = _merge_head_expected(_dv98, _t98, "CEK")
     _nonempty98 = sum(1 for k in _kids98
                       if str(_t98.set(k, "CEK")).strip())
-    check("(v3.11.27) §98-A2 kolom CEK: PER-BARIS DATAR — SEMUA baris "
-          "berisi (prefiks 'Rank N · ' — tak ada sel kosong; layout "
-          "== kontrak; kolom Rank DIHAPUS dari tree)",
-          "Rank" not in [str(c) for c in _t98["columns"]]
+    check("(v3.11.27→v3.20.1) §98-A2 kolom CEK: PER-BARIS DATAR — SEMUA "
+          "baris berisi (kolom Rank KEMBALI v3.20.1 sbg kolom tabel "
+          "pengganti SO_H+2 — tanpa prefiks di teks CEK; layout == "
+          "kontrak)",
+          "Rank" in [str(c) for c in _t98["columns"]]
           and all(str(_t98.set(k, "CEK")) == _exp98h[k]
                   for k in _kids98)
           and _nonempty98 == len(_kids98),
