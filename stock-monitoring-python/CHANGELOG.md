@@ -3,6 +3,92 @@
 Versi kanonik: `APP_VERSION` di `src/ui/app.py`.
 Riwayat lengkap per-commit: `git log --oneline`.
 
+## v3.20.2 — FIX "TANPA SISTEM" TIDAK TERDETEKSI SAAT DI-PETA 42.17 SALDO 0 + AUDIT LINTAS JALUR
+
+User: *"kenapa SBYDAR Mika/cup dipping So 25 lebih dari 0 dan sistem 0
+tidak terdektsi tanpa sistem dikolom cek tab deviasi pcs dan deviasi gr"* +
+*"Cek juga bug analisa di kolom Cek barangkali ada eror yang serupa dengan
+tanpa sistem"*.
+
+### (A) Fix "Tanpa Sistem" — di-peta 42.17 bersaldo 0 + SO fisik nyata
+
+Akar bug: `cond_tanpa_sistem` v3.20.0 hanya memeriksa **keberadaan di
+peta** (`~_ss_mask`) — pasangan yang ADA di peta 42.17 (keep_zero)
+bersaldo sistem **0** diperlakukan "informasi sah → BUKAN Tanpa Sistem",
+apa pun kondisinya. Kasus user: **SBYDAR · MIKA/CUP DIPPING (V.20)** —
+SO_25 = 24.916 (saldo fisik NYATA), kolom Sistem = `-` (0 persis dari
+baris keep_zero file 42.17), CEK hanya menampilkan `Shift Deviasi +6` —
+padahal sistem bilang stok **KOSONG** sementara fisik menyimpan 24.916:
+sistem **tidak memiliki saldo** barang itu, Deviasi = SO murni
+(24.916 − 0) sama tak-terverifikasinya dengan pasangan yang tak ada di
+peta. Keberadaan baris di 42.17 hanya bukti sistem **melacak** barang —
+bukan bukti deviasi terverifikasi (salah kelas sejak v3.20.0).
+
+Kini "Tanpa Sistem" = DUA bentuk gap sistem (keduanya tetap mensyaratkan
+baris 1.SO rekap ADA di H + saldo NYATA ≠ 0 — fix v3.20.1 utuh):
+
+- **(a)** pasangan TIDAK ada di peta 42.17 (kontrak asli v3.20.0), atau
+- **(b)** pasangan ADA di peta tapi saldo sistem **TEPAT 0** — sistem
+  menyatakan stok kosong padahal SO fisik ≠ 0.
+
+Implementasi: `_sis_nol = _ss_mask & (sistem == 0)` (nilai peta
+pasca-override — 0 persis dari baris keep_zero; fallback running-stock
+tak tersentung klausa ini karena di-& dengan `_ss_mask`) →
+`cond = ((~_ss_mask) | _sis_nol) & _so_h_rec & (so_h != 0)`.
+
+Kontrak lain utuh:
+
+- di-peta saldo **> 0** → BUKAN label (sistem benar-benar melacak stok —
+  deviasi terverifikasi basis 42.17);
+- SO rekap **0** → TANPA label apa pun nilai petanya (fix v3.20.1 —
+  "kedua nya kosong" bukan analisa palsu);
+- `so_h < 0` (saldo minus tercatat = saldo nyata) → tetap ber-label;
+- mode **pivot** / peta kosong → kondisi mati (tak bisa membuktikan
+  "tak ada di sistem" tanpa file 42.17);
+- prioritas tetap **ke-2** → label utama (menentukan warna baris/footer
+  CEK; label pola angka seperti Shift Deviasi turun jadi segmen + badge
+  `+n` mode Ringkas);
+- tab 📦 GR & 🧩 PCS keduanya (pivot cache dikongsi — `_compute_pivot`
+  satu-satunya tempat hitung).
+
+Legend disinkron: **"Tanpa Sistem · Saldo SO rekap ADA (≠0) · saldo
+42.17 TIDAK/NOL"**.
+
+### (B) Audit "error serupa" lintas jalur — hasil: hanya cond_tanpa_sistem
+
+Semua konsumen peta 42.17 diaudit untuk kelas error yang sama (saldo 0
+keep_zero diperlakukan salah sebagai "tak ada data" — falsy-check ala
+`if peta.get(k):`). **Hanya `cond_tanpa_sistem` yang salah kelas**
+(fixed bagian A). Jalur saudara SUDAH BENAR memakai `notna()` /
+`is not None` (0 = nilai NYATA) — kini di-PIN §118 supaya kelas error
+ini tak bisa regresi senyap:
+
+| Jalur | Perilaku saldo-0 (dipin) |
+| --- | --- |
+| Engine Shift Deviasi (v4.1.0) — titik H | `dev_h = \|SO_H − 0\|` = 24.916 basis tabel utama (bukan running-stock) |
+| Popup Detail Deviasi — baris H (v3.11.59) | Saldo Akhir tertimpa 0 (tampil `-`) & Deviasi = SO_H − 0 persis kolom Deviasi tabel |
+| Nominal tab 🧮 (v3.11.8) | Qty Deviasi = SO_H − 0 (bukan `3.DEVIASI` running-stock) |
+| Kolom Sistem tabel utama (§86-b) | 0 dari peta tetap menimpa running-stock (sudah dipin sebelumnya) |
+| Analisa lalu→kini (v3.9.51) | Label struktural TETAP label utama; segmen analisa dihitung di atas deviasi basis peta & mengikuti DI BELAKANG label |
+
+Analisa lain (Peningkatan/Penurunan Qty ±%, Berubah Arah, Stabil
+toleransi, |lalu|=0 tanpa persen; BOM 0 guard `so_h > 0`; ACR to BOM
+guard `total_acr > 0`; Hitung Manual basis W = SO(H-1)+IN−BK−OUT) —
+TIDAK bergantung peta 42.17 → tak mungkin kena kelas error ini.
+
+### Tests
+
+- **§117 disinkron**: A5 DITULIS ULANG (RMAP di-peta saldo 0 + SO 30 →
+  KINI label utama "Tanpa Sistem" — kontrak baru) · **A7 BARU** (di-peta
+  saldo 0 & SO rekap 0 → tanpa label — v3.20.1 utuh) · **A8 BARU**
+  (di-peta saldo 5.000 & SO 30 → tanpa label) · B1 diperluas (RMAP
+  ber-tag `cek_tanpa_sistem`; RMAPZ/RMAP5 tanpa).
+- **§118 BARU (4 cek)** — pin regresi lintas jalur: A1 engine titik H ·
+  B1 popup baris H · C1 nominal Qty · E1 analisa urutan label-struktural
+  vs segmen analisa.
+- **Suite penuh: 1775 PASS 0 FAIL + test_mock ALL PASS + ruff 198 =
+  baseline (0 isu baru).**
+
 ## v3.20.1 — FIX "TANPA SISTEM" PALSU SAAT SO 0 + KOLOM RANK PENGGANTI "SO 27"
 
 User: *"ada bug di mana kondisi SO 0 dan saldo Sistem 0 menghasilkan
