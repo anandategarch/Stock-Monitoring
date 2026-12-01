@@ -3,6 +3,82 @@
 Versi kanonik: `APP_VERSION` di `src/ui/app.py`.
 Riwayat lengkap per-commit: `git log --oneline`.
 
+## v3.20.1 — FIX "TANPA SISTEM" PALSU SAAT SO 0 + KOLOM RANK PENGGANTI "SO 27"
+
+User: *"ada bug di mana kondisi SO 0 dan saldo Sistem 0 menghasilkan
+analisa palsu tanpa sistem padahal kedua nya kosong. Dan ini enggak
+hanya kondisi SO 0 tapi sistem >0 ya tapi juga kebalikan yaitu Sistem
+tidak sama dengan 0 tapi SO 0"* + *"Hapus Kolom SO 27 dalam arti
+H = 25 dan buat analisa baru yaitu Rank per group Nama Barang dengan
+rankingkan absolute kuantiti deviasi. Misal TGRGEL, air mineral 2500,
+MLGPAR air mineral 1230. Maka Kolom Rank untuk TGRGEL 1 karna
+tertinggi secara absolute kuantii deviasi nya. Tempatkan kolom Rank
+pada SO 27 jika H = 25 ya sebagia ganti nya"*.
+
+### (A) Fix "Tanpa Sistem" palsu — syarat saldo NYATA (so_h ≠ 0)
+
+Akar bug: `cond_tanpa_sistem` lama hanya mensyaratkan **baris** 1.SO
+rekap ADA di H (`_so_h_rec` — nilai berapa pun termasuk 0 tercatat).
+Baris SO terekam bernilai **0** = saldo SO **KOSONG** — "Saldo SO ada"
+yang bermakna = saldo **NYATA ≠ 0**. Akibatnya pasangan SO-0 yang tak
+ada di peta 42.17 di-label "Tanpa Sistem" **palsu**, apa pun nilai
+kolom Sistemnya — KEDUA kasus yang dilaporkan user kini mati:
+
+- SO 0 & Sistem 0 ("kedua nya kosong") → TANPA label
+- SO 0 & Sistem > 0 (fallback running-stock ada nilai — "kebalikan:
+  Sistem tidak sama dengan 0 tapi SO 0") → TANPA label
+
+Kontrak lain utuh: SO ≠ 0 & tak di peta → tetap "Tanpa Sistem";
+SO minus tercatat (saldo nyata) → tetap ber-label; pasangan di peta
+(saldo 0 = keep_zero sah) → bukan; mode pivot / peta kosong → kondisi
+mati. Legend disinkron: "Tanpa Sistem · Saldo SO rekap ADA (≠0) ·
+saldo 42.17 TIDAK".
+
+### (B) Kolom Rank per grup Nama Barang — pengganti kolom SO_H+2 ("SO 27")
+
+Kolom `SO_H+2` (heading `SO_27` saat H=25) **dihapus** dari tampilan
+tab 📦 Deviasi GR & 🧩 PCS; kolom **Rank** (50px, center) menempati
+posisi yang sama (antara `In_H+1` & `Sistem`):
+
+- **Rank = peringkat per-baris (resto) dalam grup Nama Barang, dasar
+  |Deviasi|** — persis contoh user: TGRGEL |2500| → 1, MLGPAR |1230|
+  → 2 (1 = tertinggi absolut).
+- **Ikat `method='min'`** (konvensi sheet asli user 13,13,13,16) —
+  resto ber-|Deviasi| sama berbagi peringkat, peringkat berikutnya
+  LONCAT (1,1,3,…).
+- **Deviasi 0 = tanpa peringkat** (`-` — konvensi sheet asli: baris
+  nol tanpa rank).
+- **Grup di-key (Nama Barang, kelas satuan GR/PCS)** — pivot cache
+  dikongsi 📦/🧩; tanpa kelas, baris GR & PCS barang yang sama saling
+  berebut peringkat lintas tab.
+- Dihitung di `_compute_pivot` sebagai kolom **NYATA** pivot frame
+  (bukan derived) → popup ⧩ + filter `col_sel` bekerja generik (bug
+  laten era v3.9.65/acb78a6 tertutup by-design) + rank **stabil** tak
+  renumber mengikuti filter aktif; sort ▲▼ numerik (1,2,…,10 — bukan
+  leksikografis).
+- Data `SO_H+2` **tetap** dihitung internal (snapshot `so_p2`
+  follow-up format file sample — pola Out_H/BK_H v3.9.34; fingerprint
+  follow-up tak berubah). Era merge-vertikal v3.11.16-29 tetap
+  bubaran; prefiks "Rank N" tetap absen dari teks CEK.
+
+### Tests
+
+- **§117 BARU (7 cek)** — matriks fix: A1 SO rekap 0 & sistem 0 →
+  tanpa label · A2 SO 0 & sistem fallback 40 → tanpa label · A3 SO 50
+  tak di peta → tetap "Tanpa Sistem" · A4 SO -25 (saldo minus nyata)
+  → tetap ber-label · A5 di-peta keep_zero → tanpa label · A6 mode
+  pivot → kondisi mati · B1 render GUI penuh (teks mentah `_cek_map`
+  + tag baris `cek_tanpa_sistem` lime-700).
+- **§77-d BARU (4 cek)** — ground-truth nilai Rank: TIE GRUP 3-arah
+  semua `1` · LONCAT RA/RB `1` (ikat), RC `3` (loncat), RD `-` (dev-0)
+  · popup ⧩ Rank terisi = peringkat yang tampil · filter ⧩ `{'1'}` →
+  hanya 6 baris peringkat-1; uji seleksi-basti dipindah ke kolom
+  terhapus "Stok Seharusnya" (era v3.9.50).
+- Disinkron: §1 skema 18 kolom (Rank indeks 11, SO_H+2 lenyap) ·
+  §61-d Rank kembali sebagai kolom tabel · §62-g hide nama kolom
+  terhapus aman · §62-h clone ⛶ membawa Rank datar · §98-A2.
+- **Suite penuh: 1769 PASS 0 FAIL + test_mock ALL PASS.**
+
 ## v3.20.0 — KOLOM CEK: MODE RINGKAS (OPSI TERBAIK) + LABEL "TANPA SISTEM"
 
 User: *"cek repo berikut terutama pada tab deviasi gr dan deviasi pcs
