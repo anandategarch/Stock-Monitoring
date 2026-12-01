@@ -3,6 +3,89 @@
 Versi kanonik: `APP_VERSION` di `src/ui/app.py`.
 Riwayat lengkap per-commit: `git log --oneline`.
 
+## v3.20.0 — KOLOM CEK: MODE RINGKAS (OPSI TERBAIK) + LABEL "TANPA SISTEM"
+
+User: *"cek repo berikut terutama pada tab deviasi gr dan deviasi pcs
+kolom Cek. Kolom Cek itu kolom analisa, menurut mu isi dari kolom Cek
+apakah tidak terlalu panjang jika dimerger semua temuan nya jadi 1
+baris gitu? atau ada opsi lain? Cari opsi terbaik ya"* + *"tambah juga
+analisa baru yaitu: analisa kolom cek untuk tampilkan analisa 'Tanpa
+Sistem' jika Saldo SO (File excel dari Folder Deviasi Weekly) ada
+namun Saldo sistem (File 42.17) tidak ada"*.
+
+### (A) Analisa panjang teks gabungan → OPSI TERBAIK: MODE RINGKAS
+
+**Ya, terlalu panjang.** Bukti: sel CEK = gabungan SEMUA temuan
+`' · '` — 13 label anomali + detail Shift `Level ×N tgl X (… · … hari ·
+cocok IN …)` + `COM Tinggi (+x)` + `Beda dari Resto Lain (Surplus ·
+18/20 resto lain Defisit)` + analisa lalu-kini `Penurunan Qty -p,0%` →
+**4–6 segmen / 150–200 karakter**, sementara lebar kolom default
+**210px ≈ 30 karakter** → terpotong visual, sulit di-scan, satu baris
+tabel "berisik".
+
+Opsi yang dipertimbangkan: (1) tetap digabung utuh — masalah asli;
+(2) kolom per-jenis temuan — meledak lebar tabel; (3) multi-baris per
+sel — Treeview tak mendukung wrap per-baris; (4) singkatan label —
+tidak terbaca. **Terbaik = label utama + badge jumlah temuan lain**,
+dengan detail lengkap tetap hidup di 3 jalur:
+
+- **`CEK: Ringkas` (DEFAULT)** — sel = label utama (penentu warna
+  baris/prioritas/footer/snapshot) + badge `'+n'` (mis.
+  `Turun Drastis +2`); segmen tunggal tampil apa adanya.
+- **Hover tooltip** — teks gabungan utuh (muncul bila sel menyembunyikan
+  segmen ATAU ≥ 20 char — aturan lama diperluas).
+- **Popup double-click — kartu `TEMUAN CEK (n)` BARU** di atas tabel:
+  SATU BARIS PER TEMUAN, ber-warna palet label (jauh lebih terbaca
+  drpd gabungan 1 baris); `deviasi_popup` param `cek_text` (teks mentah
+  `_cek_map`); radar tak meneruskan (bukan baris CEK) → tanpa kartu.
+- **Toggle `CEK: Ringkas/Lengkap`** di toolbar tabel (sebelah ▲▼ sort)
+  — kembali ke perilaku lama kapan pun; dibagi 📦/🧩
+  (`SharedCekRingkas`, pola `SharedSaldoSistemMode`) + persist
+  `settings.json` key `cek_ringkas`.
+- **HANYA lapisan display**: `_cek_map` (teks MENTAH utuh) tetap
+  satu-sumber kebenaran — sort kolom CEK, parser ▲▼ Kenaikan/Penurunan
+  %, filter ⧩ + `CEK ▾`, snapshot follow-up, footer `CEK n`, warna
+  baris TIDAK berubah di kedua mode; ganti mode = re-render dari pivot
+  cache TANPA recompute; `_cek_disp_map` (display) → `_merge_value_get`
+  WYSIWYG utk auto-fit + filter clone ⛶; copy TSV = WYSIWYG sel.
+
+### (B) Label CEK baru "Tanpa Sistem"
+
+`cond_tanpa_sistem` = baris `1.SO` rekap **Deviasi Weekly ADA** di
+tanggal H (`_so_h_rec` — baris ADA, nilai berapa pun) TAPI pasangan
+**TIDAK ada di peta saldo sistem 42.17** (folder `6. 42.17`;
+`_ss_mask` di-hoist dari blok override) → kolom Sistem jatuh ke
+fallback running-stock, angka Deviasi tak bisa dibandingkan langsung
+ke file 42.17 — barang tak terlacak di sistem.
+
+- HANYA aktif mode `'4217'` & peta non-kosong (mode `'pivot'` / folder
+  kosong → kondisi MATI — tanpa file 42.17 yang dimuat, "tak ada di
+  sistem" tak bisa dibuktikan).
+- Saldo sistem 42.17 **bernilai 0 = informasi sah** (`keep_zero`) →
+  BUKAN `Tanpa Sistem`.
+- SO tidak direkam di H tetap milik `Turun Drastis (SO Tidak
+  Diinput)` (bukan label ini).
+- Prioritas **ke-2** — setelah `Promix 04` / `RI Balancing` (kelas
+  temuan struktur/provenans data: fakta keberadaan baris, bukan
+  heuristik pola angka — gap data sistem menentukan CARA BACA seluruh
+  baris; label pola angka tetap tampil sebagai segmen berikutnya).
+- `_CEK_CHECK_LABELS` 13 → **14 label** (ikut otomatis `CEK ▾`
+  multi-pilih = 21 label) + tag warna `cek_tanpa_sistem` lime-700
+  `#4d7c0f` (satu-satunya lime di palet — kelas "data sistem tidak
+  ada" ≠ anomali pola angka) + legend.
+- `followup._CEK_CANONICAL_LABELS` disinkronkan — sekalian menambal
+  kelalaian sinkronisasi `Shift Deviasi` sejak v3.18.1.
+
+### Tests
+
+Helper asersi CEK (`_cek33`/`_row_vals30`/`_vals38`/`_cek29`/
+`_rendered31`/`_cek94d*`/`_merge_raw_runs`/§61 sort/§98-A4/§99-A2/
+§109-B1/§115-B2/baris BARANG ACR §6) kini membaca teks MENTAH
+`_cek_map` (atau display `_cek_disp_map` utk kontrak display) —
+kontrak hitungan gabungan-segmen tak peka mode tampilan;
+§109-A1/§115-A1/§115-B1 disinkron (14/21 label); legenda mode Ringkas
+diredaksi bebas kata "klik" (patuh audit §2c-06).
+
 ## v3.19.3 — ENGINE v4.1.0 — PARITAS BASIS DEVIASI H (SALDO SISTEM 42.17)
 
 User: *"coba cek kenapa sumpit bjmhas ini kena flag di tanggal 16 namun

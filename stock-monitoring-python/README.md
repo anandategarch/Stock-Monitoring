@@ -2,13 +2,14 @@
 
 Aplikasi desktop untuk monitoring stok resto berbasis **Python + Tkinter**. Porting pipeline Power Query M (1.009 baris, 30 query) ke Python — membaca export Accurate Online, menggabungkan, memutar (pivot), menghitung running stock & deviasi, lalu menampilkan langsung di UI tanpa output Excel perantara.
 
-> **Versi terkini: v3.19.3** — riwayat lengkap: [CHANGELOG.md](CHANGELOG.md)
+> **Versi terkini: v3.20.0** — riwayat lengkap: [CHANGELOG.md](CHANGELOG.md)
 
 ## Fitur Utama
 
 - **Pipeline end-to-end** dari 14 sumber Excel (Rekap Mentah, 22.05, 42.15, 32.24, 42.05, 9901, 42.17 Saldo Awal & Sistem, 41.09 Harga, 32.43 Rincian PO, DBS Kategori) → 892k+ baris append1 terstruktur
 - **9 tab analisa** dengan tabel interaktif (sort, filter ⧩, multi-select, copy Excel-style, auto-fit, layar penuh)
-- **Analisa deviasi otomatis** — kolom CEK dengan 12 label anomali (Promix 04, RI Balancing, Kosong (AKTIF), Non Aktif (Masih Stok), Beda Tanggal, Hitung Manual, Hilang dari Pencatatan, Turun Drastis + varian SO Tidak Diinput, Naik Drastis, ACR to BOM, BOM 0) + segmen COM Tinggi/Rendah per satuan, Beda dari Resto Lain, Potensi PO belum dibuat, analisa lalu-kini berbasis Qty
+- **Analisa deviasi otomatis** — kolom CEK dengan 14 label anomali (Promix 04, RI Balancing, **Tanpa Sistem** (v3.20.0 — Saldo SO rekap ADA namun pasangan tak ada di peta 42.17 → Sistem = fallback running-stock), Kosong (AKTIF), Non Aktif (Masih Stok), Beda Tanggal, Hitung Manual, Hilang dari Pencatatan, Turun Drastis + varian SO Tidak Diinput, Naik Drastis, Shift Deviasi, ACR to BOM, BOM 0) + segmen COM Tinggi/Rendah per satuan, Beda dari Resto Lain, Potensi PO belum dibuat, analisa lalu-kini berbasis Qty
+- **Mode tampilan CEK Ringkas (v3.20.0)** — sel kolom Cek = label utama + badge `+n` jumlah temuan lain (mis. `Turun Drastis +2`) — jawaban atas teks gabungan 1 baris yang terlalu panjang (150–200 karakter vs lebar kolom ~30); detail lengkap tetap hidup: hover tooltip (teks utuh), popup double-click kartu **TEMUAN CEK** satu baris per temuan ber-warna palet label, tombol toggle `CEK: Ringkas/Lengkap` di toolbar (dibagi tab 📦/🧩 + persist); sort/filter/snapshot tetap baca teks mentah di kedua mode
 - **🚨 Radar Anomali Shift Deviasi** — pasangan (Barang × Resto × Satuan) yang deviasinya TERGESER LEVEL: engine v4.0.0 4 gerbong validasi (≥2 hari BERSAMBUNG di level baru · lompatan MENDADAK ≥50% Δ · MASIH AKTIF di tanggal H · ×2 baseline + Δ≥5); naik bertahap/ramp & spike 1-hari/sudah-tamat DILEWATI; deret dibaca langsung dari baris 3.DEVIASI (identik popup) dgn TITIK H basis saldo sistem 42.17 (v4.1.0 — paritas kolom Deviasi tabel utama: bila saldo sistem ≠ running-stock, titik H = abs(SO_H − saldo sistem 42.17) — baris radar & popup tak mungkin bertentangan); kolom inti Resto · Nama Barang · Tanggal Kejadian · Durasi · Rasio · Deviasi · Penyebab + tooltip analisa lengkap; popup Detail Deviasi menandai ⚑ tanggal kejadian (v3.18.5); filter KATEGORI ter-link 2-arah dgn tab 📦/🧩 (v3.18.6)
 - **Filter helper CEK multi-pilih** tab 📦/🧩 — tombol CEK ▾ + jendela checkbutton, match-ANY: label ringkasan tanpa angka: ACR to BOM · COM Rendah/Tinggi · Beda Tanggal · Shift Deviasi dll + opsi (tanpa CEK) (v3.19.1; kecocokan prefix tetap v3.18.7)
 - **Saldo sistem minus** — rekapan pasangan Eksternal/Campuran dengan saldo < 0 di rentang 1..H, dengan keterangan mulai minus dari tanggal berapa
@@ -16,7 +17,7 @@ Aplikasi desktop untuk monitoring stok resto berbasis **Python + Tkinter**. Port
 - **File deviasi bulan lalu** — dimuat manual via tombol 📂 (parse async, gak bekui UI), pattern `{12+month}.{BULAN} {TAHUN}.xlsx`
 - **Log persisten + crash trace** — `logs/app.log` (rotasi otomatis) merekam seluruh log run pipeline & exception runtime; `crash.log` append ber-timestamp per kejadian (v3.15)
 - **Tooltip hover** untuk cell panjang (CEK narasi, Keterangan, Rekomendasi) — muncul dekat cursor
-- **Persistensi** — filter, ukuran window, zoom, threshold ACR/COM tersimpan lintas sesi (settings.json)
+- **Persistensi** — filter, ukuran window, zoom, threshold ACR/COM, mode tampilan CEK tersimpan lintas sesi (settings.json)
 - **DPI-aware** — tajam di layar scaling 125%/150%; zoom Ctrl+Scroll 50%–200%
 
 ## Persyaratan
