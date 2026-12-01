@@ -971,9 +971,11 @@ class DeviasiView(tk.Frame):
     # Aktif (Masih Stok)") & +varian "Turun Drastis (SO Tidak
     # Diinput)" → 12 label; v3.18.1 +"Shift Deviasi" → 13 label; footer
     # 'CEK n' tetap menghitung BARIS ber-label utama kanonik
-    # (semantik tak berubah).
+    # (semantik tak berubah). v3.20.0 — +"Tanpa Sistem" → 14 label
+    # (Saldo SO rekap ADA di H namun pasangan TAK ada di peta saldo
+    # sistem 42.17 — lihat kondisi cond_tanpa_sistem).
     _CEK_CHECK_LABELS = (
-        "Promix 04", "RI Balancing", "Kosong (AKTIF)",
+        "Promix 04", "RI Balancing", "Tanpa Sistem", "Kosong (AKTIF)",
         "Non Aktif (Masih Stok)", "Beda Tanggal", "Hitung Manual",
         "Hilang dari Pencatatan", "Turun Drastis",
         "Turun Drastis (SO Tidak Diinput)", "Naik Drastis",
@@ -985,8 +987,9 @@ class DeviasiView(tk.Frame):
     # helper filter. Buat filter seperti Akfit/non yaa jadi nama filter
     # nya CEK dan isi nya ringkasan aja misal: ACR TO BOM / COM RENDAH /
     # COM TINGGI / BEDA TANGGAL / SHIFT DEVIASI dan lain lain jadi gak
-    # perlu sebut angka nya kalau di filter helper ini"): 13 label utama
-    # kanonik + segmen analisa yang bisa muncul di teks CEK — TANPA
+    # perlu sebut angka nya kalau di filter helper ini"): 14 label utama
+    # kanonik (v3.20.0 +Tanpa Sistem) + segmen analisa yang bisa muncul
+    # di teks CEK — TANPA
     # angka. Kecocokan: segmen teks CEK ber-prefiks label (lihat
     # _cek_label_hit — 'COM Tinggi (+25)' cocok 'COM Tinggi'; label
     # 'Turun Drastis' juga menampung varian '(SO Tidak Diinput)').
@@ -1585,6 +1588,10 @@ class DeviasiView(tk.Frame):
         legend = LegendRow(self.content, [
             ("Promix 04", "#0e7490"),     # v3.9.19 — kondisi ke-0
             ("RI Balancing", "#92400e"),  # v3.9.23 (poin 6) — kondisi ke-1
+            # v3.20.0 — label "Tanpa Sistem" (Saldo SO rekap ADA · saldo
+            # sistem 42.17 TIDAK — Sistem kolom = fallback running-stock).
+            ("Tanpa Sistem · Saldo SO rekap ADA · saldo 42.17 TIDAK",
+             "#4d7c0f"),
             ("Kosong (AKTIF)", "#b45309"),
             # v3.13.0 — pecahan label lama "Kosong/Non Aktif".
             ("Non Aktif (Masih Stok)", "#d97706"),
@@ -2789,6 +2796,12 @@ class DeviasiView(tk.Frame):
         # (keluarga warna sama dgn popup Rincian IN v3.9.19 #b45309,
         # dgn nuansa lebih tua supaya terbedakan dari Kosong (AKTIF))
         tree.tag_configure("cek_ri_bal", foreground="#92400e")
+        # v3.20.0 — label "Tanpa Sistem" (Saldo SO rekap Deviasi Weekly
+        # ADA di H, saldo sistem 42.17 TIDAK — gap data sistem; kolom
+        # Sistem = fallback running-stock): lime-700 — satu-satunya
+        # hijau-lime di palet (beda dr emerald cek_naik #059669) utk
+        # kelas temuan "data sistem tidak ada" ≠ anomali pola angka.
+        tree.tag_configure("cek_tanpa_sistem", foreground="#4d7c0f")
         # v3.11.9 — kondisi ke-10 "BOM 0" (Total ACR 0 & SO(H) > 0):
         # slate — anomali data (nir-pemakaian) ≠ anomali pola angka.
         tree.tag_configure("cek_bom0", foreground="#475569")
@@ -3466,6 +3479,12 @@ class DeviasiView(tk.Frame):
         # kosong / barang tak bersaldo di 42.17). Kolom lain (SO_H,
         # Deviasi = SO_H − Sistem, Nominal, Rank) mengikuti otomatis.
         _ss_map = getattr(self, "saldo_sistem_map", None) or {}
+        # v3.20.0 — _ss_mask di-HOIST keluar blok (init None): mask
+        # "pasangan ADA di peta 42.17" kini juga dipakai kondisi CEK
+        # "Tanpa Sistem" (user: "tampilkan analisa 'Tanpa Sistem' jika
+        # Saldo SO ada namun Saldo sistem tidak ada") — None = override
+        # 42.17 TIDAK aktif (peta kosong / mode 'pivot') → kondisi mati.
+        _ss_mask: np.ndarray | None = None
         # v3.11.40 — MODE SALDO SISTEM (user: "2 mode saldo sistem — default
         # 42.17 / opsi pivot"): mode "pivot" = TANPA override file 42.17
         # (pakai running-stock saldo akhir pivot = arr('2.SALDO AKHIR', H)
@@ -3818,6 +3837,32 @@ class DeviasiView(tk.Frame):
                     cond_shift[_i] = True
                     _sh_txt[_i] = shift_segment_text(_rec, self._fmt_num)
 
+        # v3.20.0 — kondisi "Tanpa Sistem" (user: "tambah juga analisa
+        # baru yaitu: analisa kolom cek untuk tampilkan analisa 'Tanpa
+        # Sistem' jika Saldo SO (File excel dari Folder Deviasi Weekly)
+        # ada namun Saldo sistem (File 42.17) tidak ada"): pasangan punya
+        # baris Saldo SO rekap Deviasi Weekly pada tanggal analisa H
+        # (_so_h_rec — baris ADA, nilai berapa pun termasuk 0 tercatat)
+        # TAPI TIDAK ada di peta saldo sistem 42.17 (folder '6. 42.17',
+        # keep_zero — saldo 0 sistem = informasi SAH yang TETAP dianggap
+        # "ada"). Kolom Sistem pasangan ini jatuh ke fallback
+        # running-stock → angka Deviasi TIDAK bisa dibandingkan langsung
+        # ke file 42.17 → barang tak terlacak di sistem (master data
+        # gudang / kategori 42.17 tak memuat pasangan ini).
+        # PRIORITASI ke-2 — setelah Promix 04/RI Balancing (kelas
+        # temuan STRUKTUR/PROVENANS DATA: fakta keberadaan baris, bukan
+        # heuristik pola angka — label pola angka di bawahnya tetap
+        # tampil sbg segmen); gap data sistem menentukan CARA BACA
+        # seluruh baris (basis pembanding), pola angka baru bermakna
+        # setelah basisnya jelas.
+        # _ss_mask None = peta 42.17 kosong / mode 'pivot' → kondisi
+        # MATI (tanpa file 42.17 yang dimuat, "tak ada di sistem" tak
+        # bisa dibuktikan — jangan menuduh tanpa bukti; mode pivot =
+        # user memilih basis running-stock by design).
+        cond_tanpa_sistem = np.zeros(n, dtype=bool)
+        if _ss_mask is not None:
+            cond_tanpa_sistem = (~_ss_mask) & _so_h_rec
+
         # v3.11.7 — SEMUA LABEL TERPICU TAMPIL BERGABUNG ' · ' (user:
         # "Semua yang terpicu"): dulu np.select mengembalikan HANYA
         # label prioritas pertama — kondisi lain yang juga terpenuhi
@@ -3829,6 +3874,7 @@ class DeviasiView(tk.Frame):
         _CEK_COND_LABELS = (
             (cond_promix.to_numpy(dtype=bool), "Promix 04"),
             (cond_ri_bal, "RI Balancing"),
+            (cond_tanpa_sistem, "Tanpa Sistem"),
             (cond_kosong_aktif, "Kosong (AKTIF)"),
             (cond_nonaktif_stok, "Non Aktif (Masih Stok)"),
             (cond_tanggal, "Beda Tanggal"),
@@ -4626,6 +4672,8 @@ class DeviasiView(tk.Frame):
                 tags.append("cek_promix")
             elif cek_val == "RI Balancing":      # v3.9.23 (poin 6) — ke-1
                 tags.append("cek_ri_bal")
+            elif cek_val == "Tanpa Sistem":      # v3.20.0 — ke-2
+                tags.append("cek_tanpa_sistem")
             elif cek_val == "Kosong (AKTIF)":    # v3.13.0 — pecahan lama
                 tags.append("cek_kosong")
             elif cek_val == "Non Aktif (Masih Stok)":    # v3.13.0 — idem

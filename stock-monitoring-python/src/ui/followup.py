@@ -174,11 +174,15 @@ CHECK_ON, CHECK_OFF = "☑", "☐"
 # v3.13.0 — mirror _CEK_CHECK_LABELS deviasi_view (12 label kanonik;
 # label LAMA "Kosong/Non Aktif" dipertahankan utk entri followup.json
 # persisten era sebelum pecah — display tetap apa adanya).
+# v3.20.0 — sinkron penuh dgn deviasi_view (14 label): +"Shift Deviasi"
+# (kelalaian sinkron sejak v3.18.1 — label tampil apa adanya, tak
+# berdampak fungsional, kini eksplisit) & +"Tanpa Sistem" (Saldo SO
+# rekap ADA · saldo sistem 42.17 TIDAK).
 _CEK_CANONICAL_LABELS = (
-    "Promix 04", "RI Balancing", "Kosong (AKTIF)",
+    "Promix 04", "RI Balancing", "Tanpa Sistem", "Kosong (AKTIF)",
     "Non Aktif (Masih Stok)", "Beda Tanggal", "Hitung Manual",
     "Hilang dari Pencatatan", "Turun Drastis",
-    "Turun Drastis (SO Tidak Diinput)", "Naik Drastis",
+    "Turun Drastis (SO Tidak Diinput)", "Naik Drastis", "Shift Deviasi",
     "ACR to BOM", "BOM 0", "Kosong/Non Aktif",
 )
 # v3.13.0 — label analisa di-RENAME basis Qty ("Peningkatan/Penurunan

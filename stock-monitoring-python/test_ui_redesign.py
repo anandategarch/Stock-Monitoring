@@ -24859,12 +24859,15 @@ def main():
                               _dev109.get(_t109, -224.0)))
     _rows109.append(_r109(23, "4.IN", 1000.0))
     _df109 = pd.DataFrame(_rows109)
-    check("(v3.18.1) §109-A1: _CEK_CHECK_LABELS 13 label (+'Shift "
-          "Deviasi') + urutan prioritas (setelah 'Naik Drastis', "
-          "sebelum 'ACR to BOM')",
-          len(DeviasiView._CEK_CHECK_LABELS) == 13
+    check("(v3.18.1) §109-A1: _CEK_CHECK_LABELS 14 label (+'Shift "
+          "Deviasi' + urutan prioritas (setelah 'Naik Drastis', "
+          "sebelum 'ACR to BOM') · v3.20.0 +'Tanpa Sistem' (setelah "
+          "'RI Balancing'))",
+          len(DeviasiView._CEK_CHECK_LABELS) == 14
           and DeviasiView._CEK_CHECK_LABELS.index("Shift Deviasi")
-          == DeviasiView._CEK_CHECK_LABELS.index("Naik Drastis") + 1,
+          == DeviasiView._CEK_CHECK_LABELS.index("Naik Drastis") + 1
+          and DeviasiView._CEK_CHECK_LABELS.index("Tanpa Sistem")
+          == DeviasiView._CEK_CHECK_LABELS.index("RI Balancing") + 1,
           f"got {DeviasiView._CEK_CHECK_LABELS}")
     _top109 = tk.Toplevel(root)
     _top109.geometry("1250x700+15+15")
@@ -25497,18 +25500,18 @@ def main():
 
     from src.ui.deviasi_view import _cek_label_hit as _hit115
     _CFL115 = DeviasiView._CEK_FILTER_LABELS
-    check("(v3.18.7) §115-A1: _CEK_FILTER_LABELS — 20 label ringkasan "
-          "(13 label kanonik UTUH + 7 label segmen TANPA angka/kurung "
+    check("(v3.18.7) §115-A1: _CEK_FILTER_LABELS — 21 label ringkasan "
+          "(14 label kanonik UTUH + 7 label segmen TANPA angka/kurung "
           "detail), memuat contoh user (ACR to BOM · COM Rendah · COM "
           "Tinggi · Beda Tanggal · Shift Deviasi)",
-          len(_CFL115) == 20
+          len(_CFL115) == 21
           and {"ACR to BOM", "COM Rendah", "COM Tinggi", "Beda Tanggal",
-               "Shift Deviasi"} <= set(_CFL115)
+               "Shift Deviasi", "Tanpa Sistem"} <= set(_CFL115)
           and not any("(" in lab
                       or any(ch.isdigit() for ch in lab)
-                      for lab in _CFL115[13:])
+                      for lab in _CFL115[14:])
           and all(DeviasiView._CEK_CHECK_LABELS[i] == _CFL115[i]
-                  for i in range(13)),
+                  for i in range(14)),
           f"n={len(_CFL115)} labels={_CFL115}")
     check("(v3.18.7) §115-A2: _cek_label_hit — 'Shift Deviasi · Level "
           "×6,0 tgl 23 (…)' cocok 'Shift Deviasi' (detail angka TAK "
@@ -25537,12 +25540,13 @@ def main():
     check("(v3.19.1) §115-B1: bar CEK ▾ multi-pilih di kartu Filter "
           "(gaya AKTIF/NON — user: 'Buat filter seperti Akfit/non yaa "
           "jadi nama filter nya CEK' + 'oiya filter helper CEK bisa "
-          "multi filter ya') — domain 20 label kanonik; tanpa seleksi "
+          "multi filter ya') — domain 21 label kanonik (v3.20.0 "
+          "+'Tanpa Sistem'); tanpa seleksi "
           "= tanpa filter (semua baris tampil); passes() = True",
           _bar115 is not None
           and _bar115.selection() is None
           and _dv115._cek_sel is None
-          and len(_bar115._labels) == 20
+          and len(_bar115._labels) == 21
           and _bar115.passes("Shift Deviasi \u00b7 Level \u00d76,0")
           and _n_all115 >= 1,
           f"labels={len(_bar115._labels)} rows={_n_all115}")
