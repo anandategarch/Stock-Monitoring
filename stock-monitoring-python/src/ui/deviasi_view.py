@@ -1056,7 +1056,9 @@ class DeviasiView(tk.Frame):
     # 'CEK n' tetap menghitung BARIS ber-label utama kanonik
     # (semantik tak berubah). v3.20.0 — +"Tanpa Sistem" → 14 label
     # (Saldo SO rekap ADA di H namun pasangan TAK ada di peta saldo
-    # sistem 42.17 — lihat kondisi cond_tanpa_sistem).
+    # sistem 42.17 — lihat kondisi cond_tanpa_sistem). v3.20.1 — fix
+    # user: "Tanpa Sistem" kini mensyaratkan so_h ≠ 0 (SO rekap 0 =
+    # saldo KOSONG — analisa palsu saat SO 0 & sistem 0 / sistem > 0).
     _CEK_CHECK_LABELS = (
         "Promix 04", "RI Balancing", "Tanpa Sistem", "Kosong (AKTIF)",
         "Non Aktif (Masih Stok)", "Beda Tanggal", "Hitung Manual",
@@ -1716,7 +1718,10 @@ class DeviasiView(tk.Frame):
             ("RI Balancing", "#92400e"),  # v3.9.23 (poin 6) — kondisi ke-1
             # v3.20.0 — label "Tanpa Sistem" (Saldo SO rekap ADA · saldo
             # sistem 42.17 TIDAK — Sistem kolom = fallback running-stock).
-            ("Tanpa Sistem · Saldo SO rekap ADA · saldo 42.17 TIDAK",
+            # v3.20.1 — fix user: "ADA" = saldo NYATA (so_h ≠ 0) — SO
+            # rekap 0 (kosong) TIDAK lagi memicu label ini apapun nilai
+            # Sistemnya (0 maupun > 0).
+            ("Tanpa Sistem · Saldo SO rekap ADA (≠0) · saldo 42.17 TIDAK",
              "#4d7c0f"),
             ("Kosong (AKTIF)", "#b45309"),
             # v3.13.0 — pecahan label lama "Kosong/Non Aktif".
@@ -4050,13 +4055,24 @@ class DeviasiView(tk.Frame):
         # Sistem' jika Saldo SO (File excel dari Folder Deviasi Weekly)
         # ada namun Saldo sistem (File 42.17) tidak ada"): pasangan punya
         # baris Saldo SO rekap Deviasi Weekly pada tanggal analisa H
-        # (_so_h_rec — baris ADA, nilai berapa pun termasuk 0 tercatat)
+        # (_so_h_rec — baris ADA) dengan SALDO BERNILAI (so_h ≠ 0)
         # TAPI TIDAK ada di peta saldo sistem 42.17 (folder '6. 42.17',
         # keep_zero — saldo 0 sistem = informasi SAH yang TETAP dianggap
         # "ada"). Kolom Sistem pasangan ini jatuh ke fallback
         # running-stock → angka Deviasi TIDAK bisa dibandingkan langsung
         # ke file 42.17 → barang tak terlacak di sistem (master data
         # gudang / kategori 42.17 tak memuat pasangan ini).
+        # v3.20.1 — FIX BUG USER ("ada bug di mana kondisi SO 0 dan saldo
+        # Sistem 0 menghasilkan analisa palsu tanpa sistem padahal kedua
+        # nya kosong. Dan ini enggak hanya kondisi SO 0 tapi sistem >0
+        # ya tapi juga kebalikan yaitu Sistem tidak sama dengan 0 tapi
+        # SO 0"): syarat so_h ≠ 0 DITAMBAHKAN — baris 1.SO rekap yang
+        # terekam bernilai 0 = saldo SO KOSONG ("Saldo SO ada" yang
+        # bermakna = saldo NYATA ≠ 0), apapun nilai kolom Sistemnya
+        # (fallback 0 MAUPUN > 0 — keduanya dilaporkan user sebagai
+        # analisa palsu): pasangan SO-0/tak-di-peta TIDAK lagi
+        # di-Tanpa-Sistem-kan. so_h < 0 (saldo minus tercatat) tetap
+        # SAH (saldo nyata — bukan kosong).
         # PRIORITASI ke-2 — setelah Promix 04/RI Balancing (kelas
         # temuan STRUKTUR/PROVENANS DATA: fakta keberadaan baris, bukan
         # heuristik pola angka — label pola angka di bawahnya tetap
@@ -4069,7 +4085,8 @@ class DeviasiView(tk.Frame):
         # user memilih basis running-stock by design).
         cond_tanpa_sistem = np.zeros(n, dtype=bool)
         if _ss_mask is not None:
-            cond_tanpa_sistem = (~_ss_mask) & _so_h_rec
+            cond_tanpa_sistem = ((~_ss_mask) & _so_h_rec
+                                 & (so_h != 0))
 
         # v3.11.7 — SEMUA LABEL TERPICU TAMPIL BERGABUNG ' · ' (user:
         # "Semua yang terpicu"): dulu np.select mengembalikan HANYA
