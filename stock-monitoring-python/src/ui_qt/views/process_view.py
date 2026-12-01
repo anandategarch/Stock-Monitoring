@@ -1,0 +1,245 @@
+"""views/process_view.py — tab 🚀 Proses (PySide6).
+
+Kontrol pipeline (MULAI/⏹ Stop), kartu pra-pipeline (H, ambang —
+shared state + persist settings.json), KPI, ringkasan, log konsol.
+Pipeline via PipelineWorker (QThread — tanpa blokir GUI thread).
+"""
+from __future__ import annotations
+
+import logging
+import time
+
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout,
+    QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget,
+)
+
+from ..state import (
+    load_acr_threshold, load_com_ambang, load_drastis_ambang,
+    load_h_preset, load_manual_ambang, load_saldo_sistem_mode,
+    save_acr_threshold, save_com_ambang, save_drastis_ambang,
+    save_h_preset, save_manual_ambang, save_saldo_sistem_mode,
+)
+from ..widgets import (
+    Card, KpiCard, icon_header, make_log_console,
+)
+from ..workers import PipelineWorker
+
+_LOG = logging.getLogger("stock_monitoring.ui_qt.proses")
+
+
+class ProcessViewQt(QWidget):
+
+    def __init__(self, ctx, parent=None) -> None:
+        super().__init__(parent)
+        self.ctx = ctx
+        self._worker: PipelineWorker | None = None
+        self._t0 = None
+        self._timer = QTimer(self)
+        self._timer.setInterval(1000)
+        self._timer.timeout.connect(self._tick)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(8, 8, 8, 8)
+        root.setSpacing(8)
+
+        # --- kontrol -----------------------------------------------
+        c1 = Card()
+        l1 = c1._lay
+        l1.addWidget(icon_header("Kontrol Pipeline", "play"))
+        row = QHBoxLayout()
+        self._btn_run = QPushButton("🚀 MULAI PROSES")
+        self._btn_run.setObjectName("accent")
+        self._btn_run.setShortcut("Ctrl+R")
+        self._btn_run.clicked.connect(self._toggle_run)
+        row.addWidget(self._btn_run)
+        self._btn_stop = QPushButton("⏹ Stop")
+        self._btn_stop.setObjectName("danger")
+        self._btn_stop.setEnabled(False)
+        self._btn_stop.clicked.connect(self._stop)
+        row.addWidget(self._btn_stop)
+        self._lbl_status = QLabel("Siap.")
+        self._lbl_status.setObjectName("muted")
+        row.addWidget(self._lbl_status, 1)
+        c1.add_layout(row)
+        root.addWidget(c1)
+
+        # --- pra-pipeline -------------------------------------------
+        c2 = Card()
+        l2 = c2._lay
+        l2.addWidget(icon_header(
+            "Pra-Pipeline", "gear",
+            tooltip="Nilai dibagi dgn tab 📦/🧩 Deviasi (shared state) "
+                    "dan dipersist ke settings.json"))
+        form = QFormLayout()
+        self._spin_h = QSpinBox()
+        self._spin_h.setRange(1, 31)
+        self._spin_h.setValue(load_h_preset() or 26)
+        form.addRow("TANGGAL H", self._spin_h)
+        self._chk_auto = QCheckBox("Auto (deteksi dari data)")
+        self._chk_auto.setChecked(load_h_preset() is None)
+        self._chk_auto.toggled.connect(self._on_auto_h)
+        form.addRow("", self._chk_auto)
+        self._spin_acr = QDoubleSpinBox()
+        self._spin_acr.setRange(1, 200)
+        self._spin_acr.setValue(load_acr_threshold())
+        self._spin_acr.editingFinished.connect(
+            lambda: (ctx.shared_acr.set(float(self._spin_acr.value())),
+                     save_acr_threshold(float(self._spin_acr.value()))))
+        form.addRow("AMBANG ACR to BOM (%)", self._spin_acr)
+        self._spin_com = QDoubleSpinBox()
+        self._spin_com.setRange(0, 500)
+        self._spin_com.setValue(load_com_ambang())
+        self._spin_com.editingFinished.connect(
+            lambda: (ctx.shared_com.set(float(self._spin_com.value())),
+                     save_com_ambang(float(self._spin_com.value()))))
+        form.addRow("AMBANG COM ± (%)", self._spin_com)
+        self._spin_drastis = QDoubleSpinBox()
+        self._spin_drastis.setRange(5, 95)
+        self._spin_drastis.setValue(load_drastis_ambang())
+        self._spin_drastis.editingFinished.connect(
+            lambda: (ctx.shared_drastis.set(
+                float(self._spin_drastis.value())),
+                save_drastis_ambang(float(self._spin_drastis.value()))))
+        form.addRow("AMBANG DRASTIS ±", self._spin_drastis)
+        self._spin_manual = QDoubleSpinBox()
+        self._spin_manual.setRange(1.05, 5.0)
+        self._spin_manual.setSingleStep(0.05)
+        self._spin_manual.setDecimals(2)
+        self._spin_manual.setValue(load_manual_ambang())
+        self._spin_manual.editingFinished.connect(
+            lambda: (ctx.shared_manual.set(
+                float(self._spin_manual.value())),
+                save_manual_ambang(float(self._spin_manual.value()))))
+        form.addRow("AMBANG MANUAL (× rasio)", self._spin_manual)
+        self._cb_saldo = QComboBox()
+        self._cb_saldo.addItems(["42.17", "Pivot"])
+        self._cb_saldo.setCurrentIndex(
+            0 if load_saldo_sistem_mode() == "4217" else 1)
+        self._cb_saldo.currentIndexChanged.connect(
+            lambda _i: (ctx.shared_saldo.set(
+                "4217" if self._cb_saldo.currentIndex() == 0 else "pivot"),
+                save_saldo_sistem_mode(
+                    "4217" if self._cb_saldo.currentIndex() == 0
+                    else "pivot")))
+        form.addRow("SALDO SISTEM", self._cb_saldo)
+        l2.addLayout(form)
+        root.addWidget(c2)
+
+        # --- KPI -----------------------------------------------------
+        kpi = QHBoxLayout()
+        self._kpi_status = KpiCard("STATUS PIPELINE", "#0f766e")
+        self._kpi_waktu = KpiCard("WAKTU BERJALAN", "#0f172a")
+        self._kpi_a1 = KpiCard("BARIS APPEND1", "#0f172a")
+        self._kpi_po = KpiCard("BARIS RINCIAN PO", "#0f172a")
+        for k in (self._kpi_status, self._kpi_waktu, self._kpi_a1,
+                  self._kpi_po):
+            kpi.addWidget(k, 1)
+        root.addLayout(kpi)
+
+        # --- log -----------------------------------------------------
+        c3 = Card()
+        l3 = c3._lay
+        l3.addWidget(icon_header("Log Proses", "info"))
+        self._log = make_log_console()
+        l3.addWidget(self._log, 1)
+        rowl = QHBoxLayout()
+        bl = QPushButton("🧹 Bersihkan Log")
+        bl.clicked.connect(self._log.clear)
+        rowl.addWidget(bl)
+        rowl.addStretch(1)
+        l3.addLayout(rowl)
+        root.addWidget(c3, 1)
+
+        ctx.log_line.connect(self._log.append_line)
+        ctx.status.connect(self._on_status)
+
+    # ------------------------------------------------------------
+    def _on_auto_h(self, on: bool) -> None:
+        if on:
+            self.ctx.shared_h.clear_preset()
+            save_h_preset(None)
+            self._spin_h.setEnabled(False)
+        else:
+            self.ctx.shared_h.lock_preset(int(self._spin_h.value()))
+            save_h_preset(int(self._spin_h.value()))
+            self._spin_h.setEnabled(True)
+
+    def _toggle_run(self) -> None:
+        if self._worker is not None:
+            return
+        if not self._chk_auto.isChecked():
+            self.ctx.shared_h.lock_preset(int(self._spin_h.value()))
+            save_h_preset(int(self._spin_h.value()))
+        self._start()
+
+    def _start(self) -> None:
+        self._btn_run.setEnabled(False)
+        self._btn_stop.setEnabled(True)
+        self._kpi_status.set_value("BERJALAN")
+        self._t0 = time.monotonic()
+        self._timer.start()
+        self.ctx.is_running = True
+        self._worker = PipelineWorker(parent=self)
+        self._worker.log_line.connect(self.ctx.log)
+        self._worker.done.connect(self._on_done)
+        self._worker.failed.connect(self._on_failed)
+        self._worker.stopped.connect(self._on_stopped)
+        self._worker.finished.connect(self._worker.deleteLater)
+        self._worker.start()
+
+    def _stop(self) -> None:
+        if self._worker is not None:
+            self._worker.cancel()
+            self._lbl_status.setText("Menghentikan (di checkpoint "
+                                     "berikutnya)…")
+
+    def _finish(self) -> None:
+        self._worker = None
+        self._btn_run.setEnabled(True)
+        self._btn_stop.setEnabled(False)
+        self._timer.stop()
+        self.ctx.is_running = False
+
+    def _on_done(self, result: dict) -> None:
+        self._finish()
+        elapsed = time.monotonic() - (self._t0 or time.monotonic())
+        self._kpi_status.set_value("SELESAI")
+        self._kpi_waktu.set_value(f"{elapsed:.1f} s")
+        a1 = result.get("append1_df")
+        po = result.get("rincian_po_df")
+        self._kpi_a1.set_value(
+            f"{len(a1):,}".replace(",", ".") if a1 is not None else "-")
+        self._kpi_po.set_value(
+            f"{len(po):,}".replace(",", ".") if po is not None else "-")
+        # set_dataset → semua tab lain via signal data_ready
+        self.ctx.set_dataset(a1, po, result.get("in_detail_df"),
+                             result.get("audit_result"))
+        self.ctx.set_status(
+            f"✓ Pipeline selesai ({elapsed:.1f} s) — "
+            f"{len(a1) if a1 is not None else 0} baris append1", "done")
+
+    def _on_failed(self, msg: str, tb: str) -> None:
+        self._finish()
+        self._kpi_status.set_value("ERROR")
+        self.ctx.log(f"⚠ Pipeline ERROR: {msg}")
+        if tb:
+            self.ctx.log(tb)
+        self.ctx.set_status(f"⚠ Pipeline gagal: {msg}", "error")
+
+    def _on_stopped(self) -> None:
+        self._finish()
+        self._kpi_status.set_value("DIHENTIKAN")
+        self.ctx.set_status("Pipeline dihentikan pengguna", "info")
+
+    def _tick(self) -> None:
+        if self._t0 is not None:
+            self._kpi_waktu.set_value(
+                f"{time.monotonic() - self._t0:.0f} s")
+
+    def _on_status(self, text: str, kind: str) -> None:
+        colors = {"done": "#16a34a", "error": "#dc2626"}
+        self._lbl_status.setStyleSheet(
+            f"color: {colors.get(kind, '#64748b')}; border: none;")
+        self._lbl_status.setText(text)

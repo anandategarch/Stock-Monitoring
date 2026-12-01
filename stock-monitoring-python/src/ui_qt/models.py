@@ -1,0 +1,526 @@
+"""models.py — StockDataFrameModel(QAbstractTableModel) di atas DataFrame.
+
+Adaptasi PandasTableModel Waste v2.21.1 + kebutuhan Stock Monitoring:
+- DataFrame sumber data (TANPA cap baris buatan — virtualized).
+- Nilai bisa STRING TERFORMAT (payload view Tk — WYSIWYG parity) atau
+  numerik mentah (diformat fmt_id saat display).
+- Sorting numeric-aware DI DALAM MODEL (pola Waste: tanpa proxy) dengan
+  parser format Indonesia (parity _parse_num_id) utk kolom string numerik.
+- Pewarnaan: BackgroundRole/ForegroundRole/FontRole — minus merah,
+  zero abu, highlight sel (rowkey, kolom), heatmap per kolom, warna
+  baris per label (fg/bg), zebra per grup.
+- Checkbox per baris (kolom ✓ — parity FollowUpStore) via CheckStateRole
+  + setData + signal check_toggled; pembaruan SATU SEL (dataChanged),
+  bukan reset model.
+- Header dinamis (alias display — parity _col_display_name) + tooltip
+  header.
+- Penanganan DataFrame kosong & NaN ('-' / '').
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Callable, Iterable
+
+import numpy as np
+import pandas as pd
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
+from PySide6.QtGui import QColor, QFont
+
+from .shared import fmt_id, parse_num_id
+from .theme import HIGHLIGHT_BG, NEG_FG
+
+_LOG = logging.getLogger("stock_monitoring.ui_qt")
+
+CHECK_COL = "✓"
+
+
+def _qcolor(hex_or_none) -> QColor | None:
+    if not hex_or_none:
+        return None
+    try:
+        return QColor(str(hex_or_none))
+    except Exception:
+        return None
+
+
+class StockDataFrameModel(QAbstractTableModel):
+    """Model tabel di atas pandas.DataFrame (pola Waste PandasTableModel).
+
+    Konfigurasi opt-in via setter (lihat docstring metode):
+        set_check_column(name)          — kolom ✓ checkbox
+        set_row_key_column(name)        — kunci baris stabil utk highlight
+        set_highlights(cells, bg, fg, bold) — sel (rowkey, kolom) diwarnai
+        set_row_colors(fn)              — (fg, bg) per baris dari record
+        set_heat_column(name, fn)       — heatmap per sel (nilai→QColor)
+        set_header_map(dict)            — alias judul kolom
+        set_tooltip_map(dict)           — tooltip header
+        set_numeric_columns(set)        — kolom sort numeric (parser ID)
+        set_value_formatter(fn)         — formatter nilai display custom
+    """
+
+    #: Dibunyikan saat checkbox ✓ berubah (baris model, checked, rowkey)
+    check_toggled = Signal(int, bool, object)
+
+    def __init__(self, df: pd.DataFrame | None = None, parent=None) -> None:
+        super().__init__(parent)
+        self._df = df if df is not None else pd.DataFrame()
+        # Snapshot numpy utk jalur cepat text_at (pola Waste v2.12.1)
+        self._arr: np.ndarray | None = None
+        self._texts: dict[tuple[int, int], str] = {}
+        self._rebuild_snapshot()
+
+        self._check_col: str | None = None
+        self._check_idx: int | None = None
+        self._key_col: str | None = None
+        self._key_idx: int | None = None
+
+        # Highlight sel: {(rowkey, colname): (bg, fg, bold)}
+        self._hl: dict[tuple[Any, str], tuple[str | None, str | None, bool]] = {}
+        # (fg, bg) per baris — fn(record_dict) → (fg_hex, bg_hex)
+        self._row_colors_fn: Callable[[dict], tuple[Any, Any]] | None = None
+        # Heatmap: fn(value, colname) → bg hex
+        self._heat_fn: Callable[[Any, str], Any] | None = None
+
+        self._header_map: dict[str, str] = {}
+        self._tooltip_map: dict[str, str] = {}
+        # Kolom yang dianggap numerik saat sort (string terformat ID)
+        self._numeric_cols: set[str] = set()
+        # Formatter display custom: (value, colname) → str
+        self._fmt_fn: Callable[[Any, str], str] | None = None
+        # Alignment per kolom: {colname: int(Qt alignment)}
+        self._align_map: dict[str, int] = {}
+        # Urutan asli (pra-sort) utk apply_default_order
+        self._src_df: pd.DataFrame | None = None
+
+    # ============================================================
+    # Konfigurasi opt-in
+    # ============================================================
+    def set_check_column(self, name: str | None) -> None:
+        self._check_col = name
+        self._check_idx = None
+
+    def set_row_key_column(self, name: str | None) -> None:
+        self._key_col = name
+        self._key_idx = None
+
+    def set_highlights(
+            self, cells: Iterable[tuple[Any, str]],
+            bg: str | None = HIGHLIGHT_BG, fg: str | None = None,
+            bold: bool = False) -> None:
+        """Sel (rowkey, kolom) diwarnai (mis. minus/zero/COM cells)."""
+        self._hl = {(k, c): (bg, fg, bold) for k, c in cells}
+
+    def set_highlight_cells(
+            self, mapping: dict[tuple[Any, str],
+                                tuple[str | None, str | None, bool]]) -> None:
+        """Set highlight PER SEL dgn tuple (bg, fg, bold) berbeda-beda
+        (parity tag cell Tk: minus-merah / zero-abu / amber / COM)."""
+        self._hl = dict(mapping)
+
+    def add_highlight(self, key, col: str, bg: str | None = HIGHLIGHT_BG,
+                      fg: str | None = None, bold: bool = False) -> None:
+        self._hl[(key, col)] = (bg, fg, bold)
+
+    def clear_highlights(self) -> None:
+        self._hl = {}
+
+    def set_row_colors(self, fn: Callable[[dict], tuple[Any, Any]] | None) -> None:
+        """fn(record) → (fg_hex, bg_hex) — warna baris (parity tag Tk)."""
+        self._row_colors_fn = fn
+
+    def set_heat_map(self, fn: Callable[[Any, str], Any] | None) -> None:
+        """fn(value, colname) → bg hex — heatmap per sel."""
+        self._heat_fn = fn
+
+    def set_header_map(self, mapping: dict[str, str] | None) -> None:
+        self._header_map = dict(mapping or {})
+
+    def set_tooltip_map(self, mapping: dict[str, str] | None) -> None:
+        self._tooltip_map = dict(mapping or {})
+
+    def set_numeric_columns(self, cols: Iterable[str] | None) -> None:
+        self._numeric_cols = set(cols or ())
+
+    def set_value_formatter(
+            self, fn: Callable[[Any, str], str] | None) -> None:
+        self._fmt_fn = fn
+
+    def set_alignment(self, col: str, alignment: int) -> None:
+        self._align_map[col] = int(alignment)
+
+    # ============================================================
+    # Akses data
+    # ============================================================
+    @property
+    def dataframe(self) -> pd.DataFrame:
+        return self._df
+
+    def _rebuild_snapshot(self) -> None:
+        try:
+            self._arr = self._df.to_numpy(dtype=object)
+        except Exception:
+            self._arr = None
+
+    def _cell_value(self, row: int, col: int):
+        if self._arr is not None and self._arr.shape[:2] == self._df.shape:
+            try:
+                return self._arr[row, col]
+            except Exception:
+                pass
+        try:
+            return self._df.iat[row, col]
+        except Exception:
+            return None
+
+    def _cell_text(self, row: int, col: int) -> str:
+        key = (row, col)
+        memo = self._texts.get(key)
+        if memo is not None:
+            return memo
+        col_name = str(self._df.columns[col])
+        value = self._cell_value(row, col)
+        if self._fmt_fn is not None:
+            try:
+                text = str(self._fmt_fn(value, col_name))
+            except Exception:
+                text = "" if value is None else str(value)
+        elif value is None or (isinstance(value, float) and value != value) \
+                or value is pd.NA or value is pd.NaT:
+            text = ""
+        elif isinstance(value, (bool, np.bool_)):
+            text = ""
+        elif isinstance(value, (int, np.integer)):
+            text = fmt_id(int(value), 0)
+        elif isinstance(value, (float, np.floating)):
+            f = float(value)
+            text = fmt_id(f, 2) if f != int(f) else fmt_id(f, 0)
+        else:
+            text = str(value)
+        if len(self._texts) < 400_000:
+            self._texts[key] = text
+        return text
+
+    def text_at(self, row: int, col: int) -> str:
+        """Jalur bulk (pengukur lebar kolom) — parity Waste text_at."""
+        if self._check_col is not None and \
+                col == self._check_col_index():
+            return ""
+        return self._cell_text(row, col)
+
+    def _check_col_index(self) -> int | None:
+        if self._check_col is None:
+            return None
+        if self._check_idx is None or \
+                self._check_idx >= len(self._df.columns) or \
+                str(self._df.columns[self._check_idx]) != self._check_col:
+            try:
+                self._check_idx = list(self._df.columns).index(self._check_col)
+            except ValueError:
+                self._check_idx = None
+        return self._check_idx
+
+    def _key_col_index(self) -> int | None:
+        if self._key_col is None:
+            return None
+        if self._key_idx is None or \
+                self._key_idx >= len(self._df.columns) or \
+                str(self._df.columns[self._key_idx]) != self._key_col:
+            try:
+                self._key_idx = list(self._df.columns).index(self._key_col)
+            except ValueError:
+                self._key_idx = None
+        return self._key_idx
+
+    def _row_key(self, row: int):
+        idx = self._key_col_index()
+        if idx is None:
+            return row
+        v = self._cell_value(row, idx)
+        return None if v is None else str(v)
+
+    def record(self, row: int) -> dict | None:
+        """Dict baris (kolom → nilai) — utk popup/follow-up."""
+        if not (0 <= row < len(self._df)):
+            return None
+        return {str(c): self._cell_value(row, i)
+                for i, c in enumerate(self._df.columns)}
+
+    def column_name(self, col: int) -> str:
+        try:
+            return str(self._df.columns[col])
+        except Exception:
+            return ""
+
+    # ============================================================
+    # Set DataFrame (reset) & pembaruan lokal
+    # ============================================================
+    def set_dataframe(self, df: pd.DataFrame | None) -> None:
+        self.beginResetModel()
+        self._src_df = None
+        self._df = df if df is not None else pd.DataFrame()
+        self._texts = {}
+        self._check_idx = None
+        self._key_idx = None
+        self._rebuild_snapshot()
+        self.endResetModel()
+
+    def keep_as_source(self) -> None:
+        """Simpan urutan saat ini sbg urutan default (pra-sort)."""
+        self._src_df = self._df.copy(deep=False)
+
+    def apply_default_order(self) -> None:
+        """Kembalikan urutan default (pola apply_default_order Waste)."""
+        if self._src_df is None or self._src_df is self._df:
+            return
+        self.set_dataframe(self._src_df)
+        self._src_df = None
+
+    def notify_column_changed(self, name: str) -> None:
+        """Pembaruan SATU KOLOM tanpa reset model (parity Waste)."""
+        if name in self._df.columns and len(self._df) > 0:
+            col = list(self._df.columns).index(name)
+            if self._arr is not None and self._arr.shape == self._df.shape:
+                try:
+                    self._arr[:, col] = self._df[name].to_numpy()
+                except Exception:
+                    self._rebuild_snapshot()
+            self._texts = {k: v for k, v in self._texts.items()
+                           if k[1] != col}
+            self.dataChanged.emit(self.index(0, col),
+                                  self.index(len(self._df) - 1, col))
+
+    def set_check_state(self, row: int, checked: bool) -> None:
+        """Set ✓ dari luar (sinkronisasi antar-tab) — satu sel."""
+        idx_col = self._check_col_index()
+        if idx_col is None or not (0 <= row < len(self._df)):
+            return
+        if self._arr is not None and self._arr.shape == self._df.shape:
+            with np.errstate(invalid="ignore"):
+                try:
+                    self._arr[row, idx_col] = bool(checked)
+                except Exception:
+                    pass
+        try:
+            self._df.iat[row, idx_col] = bool(checked)
+        except Exception:
+            pass
+        idx = self.index(row, idx_col)
+        self.dataChanged.emit(idx, idx)
+
+    # ============================================================
+    # Kontrak Qt
+    # ============================================================
+    def rowCount(self, parent=QModelIndex()) -> int:  # noqa: N802
+        return 0 if parent.isValid() else len(self._df)
+
+    def columnCount(self, parent=QModelIndex()) -> int:  # noqa: N802
+        return 0 if parent.isValid() else len(self._df.columns)
+
+    def headerData(self, section, orientation, role=Qt.DisplayRole):  # noqa: N802
+        if orientation == Qt.Orientation.Horizontal and \
+                0 <= section < len(self._df.columns):
+            name = str(self._df.columns[section])
+            if role == Qt.ItemDataRole.DisplayRole:
+                return self._header_map.get(name, name)
+            if role == Qt.ItemDataRole.ToolTipRole:
+                return self._tooltip_map.get(name)
+            if role == Qt.ItemDataRole.FontRole:
+                f = QFont()
+                f.setWeight(QFont.Weight.DemiBold)
+                return f
+        return None
+
+    def _is_check_cell(self, col: int) -> bool:
+        return (self._check_col is not None
+                and col == self._check_col_index())
+
+    def data(self, index: QModelIndex, role=Qt.DisplayRole):  # noqa: N802
+        if not index.isValid() or \
+                not (0 <= index.row() < len(self._df)) or \
+                not (0 <= index.column() < len(self._df.columns)):
+            return None
+        row, col = index.row(), index.column()
+        col_name = self.column_name(col)
+        value = self._cell_value(row, col)
+        key = self._row_key(row)
+        hl = self._hl.get((key, col_name)) if key is not None else None
+
+        # --- kolom ✓ checkbox -------------------------------------
+        if self._is_check_cell(col):
+            if role == Qt.ItemDataRole.CheckStateRole:
+                return (Qt.CheckState.Checked if bool(value)
+                        else Qt.CheckState.Unchecked)
+            if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.EditRole):
+                return ""
+            if role == Qt.ItemDataRole.ToolTipRole:
+                return ("Centang = masukkan baris ke daftar ☑ Follow Up. "
+                        "Lepas centang = keluarkan dari daftar.")
+            if role == Qt.ItemDataRole.TextAlignmentRole:
+                return int(Qt.AlignmentFlag.AlignCenter)
+            if role == Qt.ItemDataRole.DecorationRole:
+                return None
+            return None
+
+        if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.EditRole):
+            return self._cell_text(row, col)
+        if role == Qt.ItemDataRole.ToolTipRole:
+            text = self._cell_text(row, col)
+            return text if len(text) > 18 else None
+        if role == Qt.ItemDataRole.TextAlignmentRole:
+            if col_name in self._align_map:
+                return self._align_map[col_name]
+            if self._is_numeric_value(value):
+                return int(Qt.AlignmentFlag.AlignRight
+                           | Qt.AlignmentFlag.AlignVCenter)
+            return int(Qt.AlignmentFlag.AlignLeft
+                       | Qt.AlignmentFlag.AlignVCenter)
+        if role == Qt.ItemDataRole.BackgroundRole:
+            # 1) highlight sel (rowkey, kolom)
+            if hl is not None:
+                return _qcolor(hl[0])
+            # 2) heatmap per sel
+            if self._heat_fn is not None:
+                try:
+                    bg = self._heat_fn(value, col_name)
+                    if bg:
+                        return _qcolor(bg)
+                except Exception:
+                    pass
+            # 3) warna baris (parity tag baris Tk)
+            if self._row_colors_fn is not None:
+                try:
+                    _fg, bg = self._row_colors_fn(self.record(row) or {})
+                    if bg:
+                        return _qcolor(bg)
+                except Exception:
+                    pass
+            return None
+        if role == Qt.ItemDataRole.ForegroundRole:
+            if hl is not None and hl[1]:
+                return _qcolor(hl[1])
+            if self._row_colors_fn is not None:
+                try:
+                    fg, _bg = self._row_colors_fn(self.record(row) or {})
+                    if fg:
+                        return _qcolor(fg)
+                except Exception:
+                    pass
+            if isinstance(value, (int, float, np.integer, np.floating)) \
+                    and not isinstance(value, bool) and value < 0:
+                return _qcolor(NEG_FG)
+            return None
+        if role == Qt.ItemDataRole.FontRole:
+            if hl is not None and hl[2]:
+                f = QFont()
+                f.setBold(True)
+                return f
+            return None
+        return None
+
+    def _is_numeric_col(self, col: int) -> bool:
+        """True bila mayoritas nilai kolom numerik (bukan string terformat)."""
+        try:
+            sample = self._df.iloc[: min(50, len(self._df)), col]
+        except Exception:
+            return False
+        vals = [v for v in sample if v is not None]
+        if not vals:
+            return False
+        n_num = sum(1 for v in vals if self._is_numeric_value(v))
+        return n_num >= max(1, int(len(vals) * 0.8))
+
+    @staticmethod
+    def _is_numeric_value(value) -> bool:
+        return isinstance(value, (int, float, np.integer, np.floating)) \
+            and not isinstance(value, bool)
+
+    def flags(self, index: QModelIndex):  # noqa: N802
+        base = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+        if index.isValid() and self._is_check_cell(index.column()):
+            base |= Qt.ItemFlag.ItemIsUserCheckable
+        return base
+
+    def setData(self, index: QModelIndex, value,  # noqa: N802
+                role=Qt.EditRole) -> bool:
+        if not index.isValid() or \
+                role != Qt.ItemDataRole.CheckStateRole or \
+                not self._is_check_cell(index.column()):
+            return False
+        if isinstance(value, Qt.CheckState):
+            checked = value == Qt.CheckState.Checked
+        elif isinstance(value, bool):
+            checked = value
+        elif isinstance(value, int):
+            checked = bool(value)
+        else:
+            return False
+        row, col = index.row(), index.column()
+        try:
+            self._df.iat[row, col] = bool(checked)
+        except Exception:
+            return False
+        if self._arr is not None and self._arr.shape == self._df.shape:
+            try:
+                self._arr[row, col] = bool(checked)
+            except Exception:
+                pass
+        self.dataChanged.emit(index, index)
+        self.check_toggled.emit(row, bool(checked), self._row_key(row))
+        return True
+
+    # ============================================================
+    # Sorting — numeric-aware, NaN/blank akhir, stable (pola Waste)
+    # ============================================================
+    def sort(self, column: int, order=Qt.AscendingOrder) -> None:  # noqa: N802
+        if column < 0 or column >= len(self._df.columns) or self._df.empty:
+            return
+        name = str(self._df.columns[column])
+        ascending = order == Qt.SortOrder.AscendingOrder
+        if self._src_df is None:
+            self._src_df = self._df.copy(deep=False)
+        try:
+            col = self._df[name]
+            if name in self._numeric_cols:
+                # Kolom string terformat numerik (payload Tk) — parser ID
+                if self._is_numeric_value(next(iter(col), None)):
+                    key = pd.to_numeric(col, errors="coerce")
+                else:
+                    key = col.astype(str).map(parse_num_id)
+            elif self._is_numeric_col(column):
+                key = pd.to_numeric(col, errors="coerce")
+            else:
+                key = col.astype(str).str.lower()
+            sorted_df = (self._df.assign(_k=key)
+                         .sort_values("_k", ascending=ascending,
+                                      na_position="last",
+                                      kind="mergesort")
+                         .drop(columns="_k"))
+            self.beginResetModel()
+            try:
+                self._df = sorted_df.reset_index(drop=True)
+                self._texts = {}
+                self._rebuild_snapshot()
+            finally:
+                self.endResetModel()
+        except Exception:
+            _LOG.debug("sort kolom '%s' gagal — tabel dibiarkan",
+                       name, exc_info=True)
+
+    # ------------------------------------------------------------
+
+    def _is_numeric_col(self, col: int) -> bool:
+        """True bila mayoritas nilai kolom numerik (bukan string terformat)."""
+        try:
+            sample = self._df.iloc[: min(50, len(self._df)), col]
+        except Exception:
+            return False
+        vals = [v for v in sample if v is not None]
+        if not vals:
+            return False
+        n_num = sum(1 for v in vals if self._is_numeric_value(v))
+        return n_num >= max(1, int(len(vals) * 0.8))
+
+    @staticmethod
+    def _is_numeric_value(value) -> bool:
+        return isinstance(value, (int, float, np.integer, np.floating)) \
+            and not isinstance(value, bool)

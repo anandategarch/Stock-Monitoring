@@ -1,0 +1,1416 @@
+"""views/deviasi_view.py — tab 📦 Deviasi GR / 🧩 Deviasi PCS (PySide6).
+
+MIGRASI TANPA PERUBAHAN LOGIKA BISNIS (kontrak §9):
+Pivot + baris + CEK + snapshot follow-up dihitung oleh METHOD YANG SAMA
+dgn view Tk lama — ``DeviasiEngine`` mengikat fungsi
+``DeviasiView._compute_pivot`` / ``_prepare_rows`` (src/ui/deviasi_view.py)
+sebagai method headless (pola engine-adapter): satu sumber kebenaran,
+tanpa duplikasi formula. View Qt hanya mengganti lapisan RENDER:
+QTableView + StockDataFrameModel (virtualized, tanpa cap baris, tanpa
+overlay label per sel).
+
+Fitur yang dipertahankan (parity audit):
+- Kolom & heading dinamis per H (_col_display_name).
+- Filter: KATEGORI, AKTIF/NON, CEK ▾ multi-pilih, ⧩ per kolom, ambang
+  ACR/COM/DRASTIS/MANUAL + mode SALDO SISTEM (shared lintas tab GR/PCS).
+- TANGGAL H editable di GR; chip read-only di PCS.
+- ✓ follow-up + konfirmasi uncheck + sinkronisasi lintas tab.
+- Double-click → popup detail (build_popup_rows murni + kartu TEMUAN CEK).
+- Sort header (numeric-aware parser Indonesia), ▲▼ analisa lalu-kini,
+  CEK: Ringkas/Lengkap, heatmap minus/zero/highlight per sel, warna
+  label CEK per baris, resto khusus, zebra.
+- Footer status baris · Σ|Deviasi| · CEK n · H.
+- ensure_refreshed (lazy) + capture/restore filter state + focus_pair.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Callable
+
+import pandas as pd
+from PySide6.QtCore import QObject, Qt
+from PySide6.QtWidgets import (
+    QApplication, QComboBox, QDialog, QDoubleSpinBox, QHBoxLayout,
+    QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton,
+    QVBoxLayout, QWidget,
+)
+
+from src.ui.deviasi_view import DeviasiView as TkDeviasi
+from src.ui.cek_filter import TANPA_CEK
+from src.ui.deviasi_popup import build_popup_rows
+from src.ui.nominal_common import dev_lalu_qty_map
+
+from ..models import StockDataFrameModel
+from ..theme import HIGHLIGHT_BG, NEG_FG, ZERO_FG
+from ..widgets import (
+    Card, DataTable, EmptyState, WLabel, ask_yes_no, icon_header, open_table_find,
+)
+
+_LOG = logging.getLogger("stock_monitoring.ui_qt.deviasi")
+
+CHECK_ON, CHECK_OFF = "☑", "☐"
+
+# Warna label CEK — single-source cek_filter (jangan duplikasi).
+from src.ui.cek_filter import CEK_LABEL_COLORS  # noqa: E402
+
+# Domain label filter CEK ▾ (21 label — parity DeviasiView Tk).
+CEK_FILTER_LABELS = tuple(TkDeviasi._CEK_FILTER_LABELS) + (TANPA_CEK,)
+
+
+def _cek_row_color(cek_raw: str):
+    """(fg, bg) baris dari LABEL UTAMA teks CEK mentah — parity tag
+    cek_* Tk (fg saja; zebra bg via alternatingRowColors)."""
+    first = str(cek_raw or "").split(" \u00b7 ")[0].strip()
+    col = CEK_LABEL_COLORS.get(first)
+    return (col, None) if col else (None, None)
+
+
+class DeviasiEngine:
+    """Headless compute engine — method bisnis DIKONGSI dgn Tk view.
+
+    Method di-bind dari class Tk (bukan disalin): _compute_pivot /
+    _prepare_rows dkk murni pandas; atribut ``self.*`` yang mereka baca
+    (data, tanggal_h, ambang, store, cache) di-set oleh view Qt.
+    """
+
+    # --- fungsi compute murni dari class Tk (SATU SUMBER KEBENARAN) ---
+    _compute_pivot = TkDeviasi._compute_pivot
+    _prepare_rows = TkDeviasi._prepare_rows
+    _filtered_pivot = TkDeviasi._filtered_pivot
+    _default_h_from_data = TkDeviasi._default_h_from_data
+    _col_display_name = TkDeviasi._col_display_name
+    _legacy_fp_index = TkDeviasi._legacy_fp_index
+    _pair_key_index = TkDeviasi._pair_key_index
+    _pair_matched_keys = TkDeviasi._pair_matched_keys
+    _followup_keys_for = TkDeviasi._followup_keys_for
+    # staticmethod WAJIB dibungkus ulang — tanpa ini fungsi plain
+    # ter-bind sbg method (self ikut terkirim → TypeError).
+    _fp_stable = staticmethod(TkDeviasi._fp_stable)
+    _cek_display_text = TkDeviasi._cek_display_text
+    _format_col_series = TkDeviasi._format_col_series
+    _diag_nominal_kosong = TkDeviasi._diag_nominal_kosong
+    _fmt_num = staticmethod(TkDeviasi._fmt_num)
+    _fmt_pct = staticmethod(TkDeviasi._fmt_pct)
+    _fmt_int = staticmethod(TkDeviasi._fmt_int)
+    _fmt_dev_lalu = staticmethod(TkDeviasi._fmt_dev_lalu)
+    _parse_num_id = staticmethod(TkDeviasi._parse_num_id)
+    _pair_key_parts = staticmethod(TkDeviasi._pair_key_parts)
+    _analisa_parse = TkDeviasi._analisa_parse
+    _sort_analisa = TkDeviasi._sort_analisa
+
+    # --- konstanta class Tk ---
+    COLUMNS = TkDeviasi.COLUMNS
+    HIGHLIGHT_COLS = TkDeviasi.HIGHLIGHT_COLS
+    HIGHLIGHT_BG = TkDeviasi.HIGHLIGHT_BG
+    _CEK_CHECK_LABELS = TkDeviasi._CEK_CHECK_LABELS
+    ANALISA_NAIK_TXT = TkDeviasi.ANALISA_NAIK_TXT
+    ANALISA_TURUN_TXT = TkDeviasi.ANALISA_TURUN_TXT
+    ANALISA_ARAH_TXT = TkDeviasi.ANALISA_ARAH_TXT
+    _ANALISA_PCT_RE = TkDeviasi._ANALISA_PCT_RE
+    _LALU_TOL_ABS = TkDeviasi._LALU_TOL_ABS
+    _LALU_TOL_REL = TkDeviasi._LALU_TOL_REL
+
+    def __init__(self, satuan_mode: str, store) -> None:
+        self.satuan_mode = satuan_mode
+        self.store = store
+        # Atribut yang dibaca method compute (parity __init__ Tk):
+        self.data: pd.DataFrame | None = None
+        self.in_detail: pd.DataFrame | None = None
+        self.tanggal_h = 26
+        self.acr_threshold = 80.0
+        self.com_ambang = 90.0
+        self.saldo_sistem_mode = "4217"
+        self.saldo_sistem_map: dict = {}
+        self.manual_ratio = 1.3
+        self.drastis_pct = 50.0
+        self.cek_ringkas = True
+        self.harga_map: dict = {}
+        self.konversi_map: dict | None = None
+        self._tnum = None
+        self._tnum_data = None
+        self._ri_bal_cache = None
+        self._ri_bal_pairs: frozenset = frozenset()
+        self._harga_pair_cache: dict | None = None
+        self._aktif_lookup: dict = {}
+        self._kategori_lookup: dict = {}
+        self._so_source_lookup: dict = {}
+        self._cached_pivot = None
+        self._cached_h = None
+        # Kontainer hasil render (dibaca view Qt):
+        self._row_snaps: dict[str, dict] = {}
+        self._cek_map: dict[str, str] = {}
+        self._cek_disp_map: dict[str, str] = {}
+        # Qt selalu mendukung warna per sel (Role) — jangan jalur
+        # fallback tag-baris Tk 8.
+        self._cell_tags = True
+        # Dipakai _pair_key_index dkk via self.store — sudah di atas.
+
+
+# ============================================================
+# Popup detail deviasi (Qt) — data dari build_popup_rows (murni)
+# ============================================================
+class DeviasiDetailDialog(QDialog):
+    """Popup detail pasangan per Tanggal (parity DeviasiPopup Tk).
+
+    - Kartu TEMUAN CEK: satu baris per segmen, warna palet label.
+    - Tabel per tanggal: SO/Saldo Akhir/Deviasi/COM/ACR/IN/BM/Nomor/PO.
+    - Baris H amber; ⚑ tanggal shift (mark_tgl) amber kuat.
+    """
+
+    _POPUP_COLS = ["Tanggal", "SO", "Saldo Akhir", "Deviasi", "COM",
+                   "ACR", "Avg COM", "Avg ACR", "IN", "Barang Masuk",
+                   "Nomor", "Nomor PO"]
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Detail Deviasi")
+        self.resize(1000, 620)
+        self.setModal(False)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setSpacing(8)
+        self._title = WLabel("")
+        self._title.setStyleSheet(
+            "font-weight: 700; font-size: 14px; border: none;")
+        lay.addWidget(self._title)
+        self._cek_card = Card()
+        lay.addWidget(self._cek_card)
+        self._cek_card.hide()
+        from ..widgets import DataTable as _DT
+        self._table = _DT()
+        lay.addWidget(self._table, 1)
+        foot = QHBoxLayout()
+        self._foot = QLabel("")
+        self._foot.setObjectName("hint")
+        self._foot.setWordWrap(True)
+        foot.addWidget(self._foot, 1)
+        btn_close = QPushButton("Tutup (Esc)")
+        btn_close.clicked.connect(self.close)
+        foot.addWidget(btn_close)
+        lay.addLayout(foot)
+
+    def show_detail(self, title: str, rows: pd.DataFrame, h_label: str,
+                    cek_text: str | None, mark_tgl=None) -> None:
+        self.setWindowTitle(title)
+        self._title.setText(title)
+        # --- kartu TEMUAN CEK (parity v3.20.0) ----------------------
+        self._cek_card._lay.takeAt(0) if self._cek_card._lay.count() else None
+        while self._cek_card._lay.count():
+            item = self._cek_card._lay.takeAt(0)
+            w = item.widget() if item.widget() else None
+            if w is not None:
+                w.deleteLater()
+        segs = [s.strip() for s in str(cek_text or "").split(" \u00b7 ")
+                if s.strip()] if cek_text else []
+        if segs:
+            head = QLabel("TEMUAN CEK")
+            head.setObjectName("cardTitle")
+            self._cek_card.add(head)
+            from src.ui.cek_filter import _cek_segment_color
+            for seg in segs:
+                col = _cek_segment_color(seg) or "#475569"
+                chip = QLabel(seg)
+                chip.setStyleSheet(
+                    f"color: {col}; font-weight: 600; background: "
+                    f"{HIGHLIGHT_BG if False else '#f8fafc'}; border-radius:"
+                    " 4px; padding: 2px 8px; border: none;")
+                chip.setWordWrap(True)
+                self._cek_card.add(chip)
+            self._cek_card.show()
+        else:
+            self._cek_card.hide()
+        # --- tabel per tanggal -------------------------------------
+        model: StockDataFrameModel = self._table.model_()
+        model.set_highlights([])  # reset
+        if rows is None or rows.empty:
+            model.set_dataframe(pd.DataFrame(columns=self._POPUP_COLS))
+            self._foot.setText("Tidak ada baris data pasangan ini.")
+        else:
+            df = rows.copy()
+            df["__iid"] = [f"r{i}" for i in range(len(df))]
+            # Highlight baris H + mark_tgl (parity popup Tk):
+            # baris H → amber lembut; baris tgl shift → amber kuat ⚑.
+            hl_h, hl_mark = [], []
+            for i in range(len(df)):
+                tgl = str(df["Tanggal"].iat[i])
+                is_h = bool(h_label) and tgl == h_label
+                if is_h:
+                    hl_h.append(("r%d" % i, col)
+                                for col in self._POPUP_COLS)
+            # (implementasi highlight via row_colors fn — lihat bawah)
+            def _row_bg(rec: dict) -> tuple:
+                tgl = str(rec.get("Tanggal", ""))
+                if mark_tgl is not None and tgl == str(mark_tgl):
+                    return (None, "#FDE68A")
+                if bool(h_label) and tgl == h_label:
+                    return (None, HIGHLIGHT_BG)
+                return (None, None)
+            model.set_row_colors(_row_bg)
+            # Nomor tgl shift diberi prefiks ⚑ (parity v3.18.5)
+            if mark_tgl is not None:
+                df["Tanggal"] = [
+                    f"⚑ {t}" if str(t) == str(mark_tgl) else str(t)
+                    for t in df["Tanggal"]]
+            df = df[[c for c in self._POPUP_COLS + ["__iid"]
+                     if c in df.columns]]
+            model.set_row_key_column("__iid")
+            model.set_numeric_columns(
+                ["SO", "Saldo Akhir", "Deviasi", "COM", "ACR",
+                 "Avg COM", "Avg ACR", "IN", "Barang Masuk"])
+            self._table.set_dataframe(
+                df, visible_cols=self._POPUP_COLS,
+                narrow_hide=["Nomor", "Nomor PO"])
+            foot_bits = []
+            if h_label:
+                foot_bits.append(f"Baris Tanggal H = {h_label} (latar amber)")
+            if mark_tgl is not None:
+                foot_bits.append("⚑ tanggal kejadian shift (latar amber "
+                                 "kuat)")
+            self._foot.setText(" · ".join(foot_bits))
+        self.show()
+        self.raise_()
+
+
+def show_deviasi_popup_qt(parent, data: pd.DataFrame, nama_barang: str,
+                          nama_resto: str, satuan: str | None = None,
+                          h: int | None = None,
+                          saldo_sistem_map: dict | None = None,
+                          saldo_sistem_mode: str = "4217",
+                          mark_tgl=None, cek_text=None) -> DeviasiDetailDialog:
+    """Buka popup detail (parity show_deviasi_popup Tk — data murni
+    build_popup_rows, TANPA widget Tk)."""
+    title = f"{nama_barang} — {nama_resto}"
+    if satuan:
+        title += f"  ({satuan})"
+    rows = build_popup_rows(data, nama_barang, nama_resto, satuan=satuan,
+                            h=h, saldo_sistem_map=saldo_sistem_map,
+                            saldo_sistem_mode=saldo_sistem_mode)
+    from src.ui.deviasi_popup import _fmt_tanggal
+    h_label = _fmt_tanggal(h) if h is not None else ""
+    dlg = getattr(parent, "_dev_popup", None)
+    if dlg is None:
+        dlg = DeviasiDetailDialog(parent)
+        parent._dev_popup = dlg
+    dlg.show_detail(title, rows, h_label, cek_text, mark_tgl=mark_tgl)
+    return dlg
+
+
+# ============================================================
+# CEK ▾ multi-select (parity CekFilterBar Tk)
+# ============================================================
+class CekFilterMenu(QWidget):
+
+    def __init__(self, on_change: Callable[[set[str] | None], None],
+                 parent=None) -> None:
+        super().__init__(parent, Qt.WindowType.Popup)
+        self._on_change = on_change
+        self.setWindowTitle("Filter CEK")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(8, 8, 8, 8)
+        lay.setSpacing(6)
+        lbl = QLabel("Filter CEK (match salah-satu segmen)")
+        lbl.setStyleSheet("font-weight: 600;")
+        lay.addWidget(lbl)
+        self._list = QListWidget()
+        self._list.setMaximumHeight(360)
+        for lab in CEK_FILTER_LABELS:
+            it = QListWidgetItem(lab)
+            it.setFlags(Qt.ItemFlag.ItemIsEnabled
+                        | Qt.ItemFlag.ItemIsUserCheckable)
+            it.setCheckState(Qt.CheckState.Unchecked)
+            col = CEK_LABEL_COLORS.get(lab)
+            if col:
+                it.setForeground(Qt.GlobalColor.white)
+                it.setBackground(Qt.GlobalColor.transparent)
+                # warna teks via data — list widget memakai foreground
+                from PySide6.QtGui import QColor
+                it.setForeground(QColor(col))
+            self._list.addItem(it)
+        lay.addWidget(self._list)
+        row = QHBoxLayout()
+        b_reset = QPushButton("Reset")
+        b_reset.clicked.connect(self._reset)
+        row.addWidget(b_reset)
+        b_ok = QPushButton("Selesai ✓")
+        b_ok.setObjectName("accent")
+        b_ok.clicked.connect(self._apply_and_close)
+        row.addWidget(b_ok)
+        lay.addLayout(row)
+
+    def _reset(self) -> None:
+        for i in range(self._list.count()):
+            self._list.item(i).setCheckState(Qt.CheckState.Unchecked)
+        self._on_change(None)
+
+    def _apply_and_close(self) -> None:
+        sel = set()
+        for i in range(self._list.count()):
+            it = self._list.item(i)
+            if it.checkState() == Qt.CheckState.Checked:
+                sel.add(it.text())
+        self._on_change(sel if sel else None)
+        self.close()
+
+
+class CekFilterButton(QPushButton):
+    """Tombol 'CEK ▾' + popup multi-pilih."""
+
+    def __init__(self, on_change, parent=None) -> None:
+        super().__init__("CEK ▾", parent)
+        self.setToolTip("Filter baris ber-label CEK (multi-pilih, "
+                        "match SALAH SATU segmen)")
+        self._on_change = on_change
+        self._sel: set[str] | None = None
+        self.clicked.connect(self._open)
+
+    def current_selection(self) -> set[str] | None:
+        return self._sel
+
+    def _open(self) -> None:
+        menu = CekFilterMenu(self._commit, self)
+        # pra-centang seleksi aktif
+        if self._sel:
+            for i in range(menu._list.count()):
+                it = menu._list.item(i)
+                if it.text() in self._sel:
+                    it.setCheckState(Qt.CheckState.Checked)
+        menu.adjustSize()
+        glob = self.mapToGlobal(self.rect().bottomLeft())
+        menu.move(glob)
+        menu.show()
+
+    def _commit(self, sel) -> None:
+        self._sel = sel
+        n = len(sel) if sel else 0
+        self.setText(f"CEK ▾ ({n})" if n else "CEK ▾")
+        self._on_change(sel)
+
+
+# ============================================================
+# VIEW UTAMA
+# ============================================================
+class DeviasiViewQt(QWidget):
+    """Tab 📦 Deviasi GR / 🧩 Deviasi PCS — render Qt, compute Tk-shared."""
+
+    def __init__(self, ctx, satuan_mode: str = "GR",
+                 h_editable: bool = True, parent=None) -> None:
+        super().__init__(parent)
+        self.ctx = ctx
+        self.satuan_mode = satuan_mode
+        self.h_editable = h_editable and satuan_mode == "GR"
+        self._dirty = False
+        self._busy = False
+        self._pending = False
+        self._worker = None
+        self._running = False
+        self._col_sel: dict[str, list | None] = {}
+        self._kategori_sel: str | None = None
+        self._aktif_sel: str | None = None
+        self._cek_sel: set[str] | None = None
+        self._pending_focus: tuple | None = None
+        self._fullscreen_dlg = None
+        self._hidden_cols: set[str] = set()
+        self._lalu_provider: Callable[[], pd.DataFrame | None] | None = None
+
+        # Engine compute (method Tk terikat; store = follow-up bersama)
+        self.engine = DeviasiEngine(satuan_mode, ctx.followup_store)
+        # Shared state (lintas GR/PCS/Radar — sumber kebenaran sama dgn Tk)
+        self._shared_h = ctx.shared_h
+        self._shared_acr = ctx.shared_acr
+        self._shared_com = ctx.shared_com
+        self._shared_saldo = ctx.shared_saldo_mode
+        self._shared_drastis = ctx.shared_drastis
+        self._shared_manual = ctx.shared_manual
+        self._shared_cek = ctx.shared_cek_ringkas
+        self._shared_kategori = ctx.shared_kategori
+        self._shared_cache = ctx.shared_pivot_cache
+        self.engine.tanggal_h = self._shared_h.h
+        self.engine.acr_threshold = self._shared_acr.pct
+        self.engine.com_ambang = self._shared_com.pct
+        self.engine.saldo_sistem_mode = self._shared_saldo.mode
+        self.engine.drastis_pct = self._shared_drastis.pct
+        self.engine.manual_ratio = self._shared_manual.val
+        self.engine.cek_ringkas = self._shared_cek.on
+        self._load_depth = 0
+        for singleton, cb in (
+                (self._shared_h, self._on_shared_h_changed),
+                (self._shared_acr, self._on_shared_acr_changed),
+                (self._shared_com, self._on_shared_com_changed),
+                (self._shared_saldo, self._on_shared_saldo_changed),
+                (self._shared_drastis, self._on_shared_drastis_changed),
+                (self._shared_manual, self._on_shared_manual_changed),
+                (self._shared_cek, self._on_shared_cek_mode_changed),
+                (self._shared_kategori, self._on_shared_kategori_changed)):
+            singleton.subscribe(cb)
+
+        self._build_ui()
+        self._show_empty()
+        ctx.data_ready.connect(self._on_data_ready)
+        ctx.followup_changed.connect(self._on_followup_changed)
+        ctx.lalu_file_changed.connect(self.on_lalu_file_changed)
+
+    # ============================================================
+    # UI
+    # ============================================================
+    def _build_ui(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(8, 8, 8, 8)
+        root.setSpacing(8)
+
+        # --- kartu FILTER -----------------------------------------
+        self._filter_card = Card()
+        fl = self._filter_card._lay
+        fl.setSpacing(8)
+        head = icon_header(
+            "Filter", "funnel",
+            tooltip="Filter tampilan tabel (ambang memicu hitung ulang "
+                    "pivot — dibagi dgn tab satuan-saudara)")
+        fl.addWidget(head)
+        grid = QHBoxLayout()
+        grid.setSpacing(8)
+
+        # TANGGAL H (editable di GR; chip di PCS)
+        if self.h_editable:
+            grid.addWidget(QLabel("TANGGAL H"))
+            self._h_edit = QLineEdit(str(self.engine.tanggal_h))
+            self._h_edit.setFixedWidth(56)
+            self._h_edit.setToolTip(
+                "Tanggal analisa H (1-31). Enter/Apply → recompute.")
+            self._h_edit.returnPressed.connect(self._apply_h)
+            grid.addWidget(self._h_edit)
+            self._h_apply = QPushButton("Apply H")
+            self._h_apply.clicked.connect(self._apply_h)
+            grid.addWidget(self._h_apply)
+        else:
+            grid.addWidget(QLabel("TANGGAL H"))
+            self._h_chip = QLabel(f"· {self.engine.tanggal_h} (atur di 📦 "
+                                  "Deviasi GR)")
+            self._h_chip.setObjectName("muted")
+            grid.addWidget(self._h_chip)
+        grid.addSpacing(10)
+
+        grid.addWidget(QLabel("KATEGORI"))
+        self._cb_kategori = QComboBox()
+        self._cb_kategori.setMinimumWidth(180)
+        self._cb_kategori.currentIndexChanged.connect(self._on_kategori)
+        grid.addWidget(self._cb_kategori)
+        grid.addWidget(QLabel("AKTIF/NON"))
+        self._cb_aktif = QComboBox()
+        self._cb_aktif.addItems(["Semua", "AKTIF", "NON AKTIF", "(Kosong)"])
+        self._cb_aktif.currentIndexChanged.connect(self._on_aktif)
+        grid.addWidget(self._cb_aktif)
+        self._cek_btn = CekFilterButton(self._on_cek_filter)
+        grid.addWidget(self._cek_btn)
+        grid.addSpacing(10)
+
+        grid.addWidget(QLabel("AMBANG ACR"))
+        self._spin_acr = QDoubleSpinBox()
+        self._spin_acr.setRange(1, 200)
+        self._spin_acr.setDecimals(0)
+        self._spin_acr.setValue(self.engine.acr_threshold)
+        self._spin_acr.setToolTip("Ambang ACR to BOM (% ×BOM)")
+        self._spin_acr.editingFinished.connect(self._on_acr_change)
+        grid.addWidget(self._spin_acr)
+        grid.addWidget(QLabel("AMBANG COM ±"))
+        self._spin_com = QDoubleSpinBox()
+        self._spin_com.setRange(0, 500)
+        self._spin_com.setValue(self.engine.com_ambang)
+        self._spin_com.setToolTip("Ambang COM (% dari median)")
+        self._spin_com.editingFinished.connect(self._on_com_change)
+        grid.addWidget(self._spin_com)
+        grid.addWidget(QLabel("SALDO SISTEM"))
+        self._cb_saldo = QComboBox()
+        self._cb_saldo.addItems(["42.17", "Pivot"])
+        self._cb_saldo.setCurrentIndex(
+            0 if self.engine.saldo_sistem_mode == "4217" else 1)
+        self._cb_saldo.currentIndexChanged.connect(self._on_saldo_change)
+        grid.addWidget(self._cb_saldo)
+        grid.addWidget(QLabel("AMBANG DRASTIS ±"))
+        self._spin_drastis = QDoubleSpinBox()
+        self._spin_drastis.setRange(5, 95)
+        self._spin_drastis.setValue(self.engine.drastis_pct)
+        self._spin_drastis.editingFinished.connect(self._on_drastis_change)
+        grid.addWidget(self._spin_drastis)
+        grid.addWidget(QLabel("AMBANG MANUAL"))
+        self._spin_manual = QDoubleSpinBox()
+        self._spin_manual.setRange(1.05, 5.0)
+        self._spin_manual.setSingleStep(0.05)
+        self._spin_manual.setDecimals(2)
+        self._spin_manual.setValue(self.engine.manual_ratio)
+        self._spin_manual.editingFinished.connect(self._on_manual_change)
+        grid.addWidget(self._spin_manual)
+        grid.addStretch(1)
+        self._btn_reset = QPushButton("✕ Reset Filter")
+        self._btn_reset.clicked.connect(self._reset_filter)
+        grid.addWidget(self._btn_reset)
+        fl.addLayout(grid)
+        self._legend = QLabel("")
+        self._legend.setObjectName("hint")
+        self._legend.setWordWrap(True)
+        fl.addWidget(self._legend)
+        root.addWidget(self._filter_card)
+
+        # --- toolbar + tabel ----------------------------------------
+        self._table_card = Card()
+        tl = self._table_card._lay
+        tl.setSpacing(6)
+        tb = QHBoxLayout()
+        tb.setSpacing(6)
+        self._btn_naik = QPushButton("▲ Kenaikan Qty")
+        self._btn_naik.setToolTip(
+            "Urutkan berdasar segmen analisa Peningkatan Qty (vs bulan "
+            "lalu) — persen terbesar dulu")
+        self._btn_naik.clicked.connect(lambda: self._sort_analisa("naik"))
+        tb.addWidget(self._btn_naik)
+        self._btn_turun = QPushButton("▼ Penurunan Qty")
+        self._btn_turun.setToolTip(
+            "Urutkan berdasar segmen analisa Penurunan Qty (vs bulan "
+            "lalu) — penurunan terdalam dulu")
+        self._btn_turun.clicked.connect(lambda: self._sort_analisa("turun"))
+        tb.addWidget(self._btn_turun)
+        self._btn_cek_mode = QPushButton("CEK: Ringkas")
+        self._btn_cek_mode.setToolTip(
+            "Mode tampilan kolom CEK — Ringkas (label utama + badge +n) "
+            "atau Lengkap (teks utuh)")
+        self._btn_cek_mode.clicked.connect(self._toggle_cek_mode)
+        tb.addWidget(self._btn_cek_mode)
+        tb.addStretch(1)
+        self._btn_cols = QPushButton("◱ Kolom")
+        self._btn_cols.clicked.connect(self._open_column_menu)
+        tb.addWidget(self._btn_cols)
+        self._btn_fit = QPushButton("↔ Auto-Fit")
+        self._btn_fit.clicked.connect(self._auto_fit)
+        tb.addWidget(self._btn_fit)
+        self._btn_find = QPushButton("🔍 Cari")
+        self._btn_find.clicked.connect(lambda: open_table_find(self._table))
+        tb.addWidget(self._btn_find)
+        self._btn_full = QPushButton("⛶ Layar Penuh")
+        self._btn_full.clicked.connect(self._toggle_fullscreen)
+        tb.addWidget(self._btn_full)
+        tl.addLayout(tb)
+
+        self._table = DataTable()
+        model = self._table.model_()
+        model.set_check_column("✓")
+        model.set_row_key_column("__iid")
+        model.check_toggled.connect(self._on_check_toggled)
+        self._table.double_clicked.connect(self._on_double_click)
+        self._table.setup_header_filters(
+            self._funnel_cols(), self._on_header_filter,
+            self._hf_state)
+        tl.addWidget(self._table, 1)
+        self._footer = QLabel("Belum ada data.")
+        self._footer.setObjectName("hint")
+        self._footer.setWordWrap(True)
+        tl.addWidget(self._footer)
+        root.addWidget(self._table_card, 1)
+
+        self._empty = EmptyState(
+            "Belum ada data",
+            "Jalankan pipeline di tab 🚀 Proses untuk menghitung "
+            f"deviasi {'GR' if self.satuan_mode == 'GR' else 'PCS'}.")
+        self._empty.hide()
+        root.addWidget(self._empty, 1)
+
+        self._refresh_legend()
+
+    def _funnel_cols(self) -> set[str]:
+        return {c[0] for c in self.engine.COLUMNS
+                if c[0] not in ("✓",)}
+
+    def _refresh_legend(self) -> None:
+        self._legend.setText(
+            "Tanpa Sistem · Saldo SO rekap ADA (≠0) · saldo 42.17 "
+            "TIDAK/NOL  |  ⧩ = filter kolom · dobel-klik baris = detail "
+            "· ✓ = follow up")
+
+    # ============================================================
+    # Lazy refresh (kontrak on_shown/_dirty — pola Waste)
+    # ============================================================
+    def on_shown(self) -> None:
+        if self._dirty:
+            self._dirty = False
+            self._refresh()
+
+    def ensure_refreshed(self) -> None:
+        self.on_shown()
+
+    def _mark_dirty_or_refresh(self) -> None:
+        if self.isVisible():
+            self._refresh()
+        else:
+            self._dirty = True
+
+    # ============================================================
+    # Data loading (parity load_data Tk)
+    # ============================================================
+    def load_data(self, data: pd.DataFrame,
+                  in_detail: pd.DataFrame | None = None,
+                  harga_map: dict | None = None,
+                  konversi_map: dict | None = None,
+                  saldo_sistem_map: dict | None = None,
+                  lalu_provider: Callable | None = None) -> None:
+        eng = self.engine
+        eng.data = data
+        eng.in_detail = in_detail
+        eng.harga_map = harga_map or {}
+        eng.konversi_map = konversi_map
+        eng.saldo_sistem_map = saldo_sistem_map or {}
+        eng._harga_pair_cache = None
+        eng._ri_bal_cache = None
+        eng._cached_pivot = None
+        eng._cached_h = None
+        eng._aktif_lookup = {}
+        eng._kategori_lookup = {}
+        eng._so_source_lookup = {}
+        eng._tnum = None
+        eng._tnum_data = None
+        self._pending_focus = None
+        if lalu_provider is not None:
+            self._lalu_provider = lalu_provider
+        if self._shared_cache is not None:
+            self._shared_cache.clear()
+        self._load_depth += 1
+        try:
+            preset_locked = bool(getattr(self._shared_h, "preset_locked",
+                                         False))
+            new_h = eng._default_h_from_data(data)
+            if new_h is not None and not preset_locked:
+                self._shared_h.set(new_h)
+                eng.tanggal_h = self._shared_h.h
+            elif eng.tanggal_h != self._shared_h.h:
+                eng.tanggal_h = self._shared_h.h
+        finally:
+            self._load_depth -= 1
+        # Reset filter seleksi (kategori default = Deviasi gabungan)
+        self._kategori_sel = None
+        self._aktif_sel = None
+        self._cek_sel = None
+        self._col_sel = {}
+        self._repopulate_kategori_combo()
+        self._sync_controls()
+        self._show_content()
+        self._refresh()
+
+    def on_lalu_file_changed(self) -> None:
+        """File deviasi bulan lalu berganti → clear cache + refresh."""
+        if self._shared_cache is not None:
+            self._shared_cache.clear()
+        self.engine._cached_pivot = None
+        self._mark_dirty_or_refresh()
+
+    def on_kategori_manual_changed(self) -> None:
+        """Kategori manual berubah (tab Config) → refresh combo."""
+        self._repopulate_kategori_combo()
+
+    def _on_data_ready(self) -> None:
+        # Dataset via context (jalur alternatif load_data eksplisit)
+        if self.ctx.append1_df is not None and (
+                self.engine.data is None
+                or self.engine.data is not self.ctx.append1_df):
+            self.load_data(
+                self.ctx.append1_df,
+                in_detail=self.ctx.in_detail_df,
+                harga_map=self.ctx.harga_map,
+                konversi_map=self.ctx.konversi_map,
+                saldo_sistem_map=self.ctx.saldo_sistem_map,
+                lalu_provider=lambda: self.ctx.lalu_file_df)
+        else:
+            self._mark_dirty_or_refresh()
+
+    # ============================================================
+    # Refresh — compute di worker (parity _refresh Tk: capture dulu)
+    # ============================================================
+    def _refresh(self, sync: bool = False) -> None:
+        eng = self.engine
+        if eng.data is None or eng.data.empty:
+            self._footer.setText("Belum ada data.")
+            return
+        if self._busy:
+            self._pending = True
+            return
+        self._busy = True
+        st = {
+            "col_sel": {c: s for c, s in self._col_sel.items()
+                        if s is not None},
+            "tanggal_h": eng.tanggal_h,
+            "kategori": self._kategori_sel,
+            "aktif": self._aktif_sel,
+            "cek": self._cek_sel,
+        }
+
+        def work():
+            # Capture identitas SEKALI di awal job (FIX D-01 Tk parity)
+            data = eng.data
+            h = eng.tanggal_h
+            lalu_df = (self._lalu_provider()
+                       if self._lalu_provider else None)
+            if lalu_df is not None:
+                lalu_map, lalu_label = dev_lalu_qty_map(lalu_df, h=h)
+            else:
+                lalu_map, lalu_label = {}, None
+            pivot = None
+            cache = self._shared_cache
+            if cache is not None:
+                with cache.lock:
+                    pivot = cache.get(data, h, lalu_df)
+                    if pivot is None:
+                        pivot = eng._compute_pivot(data, h, lalu_map,
+                                                   lalu_label)
+                        if pivot is not None:
+                            cache.put(data, h, pivot, lalu_df)
+            else:
+                pivot = eng._compute_pivot(data, h, lalu_map, lalu_label)
+            eng._cached_pivot = pivot
+            eng._cached_h = h
+            out = eng._prepare_rows(st)
+            out["_focus_guard"] = {"col_sel": st["col_sel"],
+                                   "kategori": st["kategori"],
+                                   "aktif": st["aktif"]}
+            return out
+
+        def done(payload):
+            self._render_rows(payload)
+
+        def on_error(err):
+            self._busy = False
+            self._pending = False
+            self._footer.setText(f"⚠ Gagal menghitung deviasi: {err}")
+
+        if sync:
+            try:
+                done(work())
+            except Exception as e:  # pragma: no cover
+                on_error(e)
+            return
+        from ..workers import FunctionWorker
+        self._worker = FunctionWorker(work, parent=self)
+        self._worker.done.connect(done)
+        self._worker.failed.connect(
+            lambda msg, tb: on_error(msg))
+        self._worker.finished.connect(self._worker.deleteLater)
+        self._running = True
+        self._worker.start()
+
+    # ============================================================
+    # Render (parity _render_rows Tk → DataFrame + model)
+    # ============================================================
+    def _render_rows(self, payload: dict) -> None:
+        self._busy = False
+        eng = self.engine
+        items = payload.get("items", [])
+        col_ids = [c[0] for c in eng.COLUMNS]
+        fp_map = payload.get("fp_map", {})
+        row_snaps = payload.get("row_snaps", {})
+        cek_map = payload.get("cek_map", {})
+        cek_disp_map = payload.get("cek_disp_map", {})
+        eng._row_snaps = row_snaps
+        eng._cek_map = cek_map
+        eng._cek_disp_map = cek_disp_map
+        self._fp_map = fp_map
+
+        model: StockDataFrameModel = self._table.model_()
+        if not items:
+            model.set_dataframe(
+                pd.DataFrame(columns=col_ids + ["__iid"]))
+            self._footer.setText(payload.get("status", "Tidak ada data."))
+            if self._pending:
+                self._pending = False
+                self._refresh()
+            return
+
+        n = len(items)
+        data = {cid: [] for cid in col_ids}
+        iids = []
+        for _parent, iid, info in items:
+            values = info["values"]
+            iids.append(iid)
+            for j, cid in enumerate(col_ids):
+                v = values[j] if j < len(values) else ""
+                if cid == "✓":
+                    data[cid].append(v == CHECK_ON)
+                else:
+                    data[cid].append(v)
+        df = pd.DataFrame(data)
+        df["__iid"] = iids
+        df["__fp"] = [fp_map.get(i, "") for i in iids]
+
+        # --- pewarnaan (parity tag/cell Tk — atribut MERGE, bukan
+        # timpa: sel negatif di kolom Deviasi = teks merah DI ATAS
+        # latar amber, keduanya hidup bersama seperti tag Tk) --------
+        hl_map: dict[tuple[str, str], tuple] = {}
+
+        def _merge_hl(iid: str, col: str, bg=None, fg=None,
+                      bold=None) -> None:
+            old = hl_map.get((iid, col)) or (None, None, False)
+            hl_map[(iid, col)] = (bg or old[0], fg or old[1],
+                                  bool(bold or old[2]))
+
+        for iid, col in payload.get("hl_cells", []):
+            _merge_hl(iid, col, bg=HIGHLIGHT_BG)
+        for iid, col in payload.get("neg_cells", []):
+            _merge_hl(iid, col, fg=NEG_FG)
+        for iid, col in payload.get("zero_cells", []):
+            _merge_hl(iid, col, fg=ZERO_FG)
+        for iid, col in payload.get("com_tinggi_cells", []):
+            _merge_hl(iid, col, fg="#be123c", bold=True)
+        for iid, col in payload.get("com_rendah_cells", []):
+            _merge_hl(iid, col, fg="#0f766e", bold=True)
+        for iid, col in payload.get("resto_khusus_cells", []):
+            _merge_hl(iid, col, bg="#fef3c7")
+        model.set_highlight_cells(hl_map)
+        # bg/fg per pasangan (dict multi) — model membaca via lookup:
+
+        def _row_colors(rec: dict):
+            iid = str(rec.get("__iid", ""))
+            raw = eng._cek_map.get(iid, "")
+            return _cek_row_color(raw)
+
+        model.set_row_colors(_row_colors)
+        model.set_row_key_column("__iid")
+        model.set_check_column("✓")
+        model.set_numeric_columns(
+            [c for c in col_ids if c not in
+             ("✓", "Resto", "Nama Barang", "Satuan", "CEK")])
+        model.set_value_formatter(self._cek_formatter())
+
+        # Header dinamis per H (parity _col_display_name)
+        hmap = {c: eng._col_display_name(c) for c in col_ids}
+        model.set_header_map(hmap)
+        # Tooltip CEK = teks mentah utuh (parity CellTooltip)
+        model.set_tooltip_map({"CEK": "Temuan CEK lengkap (mentah)"})
+
+        visible = [c for c in col_ids if c not in self._hidden_cols]
+        self._table.set_dataframe(
+            df, visible_cols=visible + ["__iid", "__fp"],
+            narrow_hide=["Nominal", "Dev. Bulan Lalu"])
+        # CEK tooltip per sel = raw text (via data override sederhana:
+        # kolom CEK berisi DISPLAY; tooltip mentah disuntik lewat
+        # model tooltip fn khusus di bawah)
+        self._install_cek_tooltip(cek_map)
+        self._footer.setText(payload.get("status", ""))
+        # pending chain (parity render_done Tk)
+        if self._pending:
+            self._pending = False
+            self._refresh()
+        elif getattr(self, "_pending_sort", None):
+            col, rev, pse = self._pending_sort
+            self._pending_sort = None
+            self._sort_by(col, reverse=rev, parse=pse)
+
+    def _cek_formatter(self):
+        """Formatter kolom CEK: df menyimpan teks MENTAH (sort parity
+        _cek_map); display = ringkas/lengkap sesuai mode (parity)."""
+        eng = self.engine
+
+        def fmt(value, colname):
+            if colname != "CEK":
+                return None if value is None else (
+                    value if isinstance(value, str) else str(value))
+            return eng._cek_display_text(value)
+        return fmt
+
+    def _install_cek_tooltip(self, cek_map: dict) -> None:
+        """Tooltip sel CEK = teks mentah utuh (parity hover CellTooltip)."""
+        model = self._table.model_()
+        idx_cek = (list(model.dataframe.columns).index("CEK")
+                   if "CEK" in model.dataframe.columns else None)
+        if idx_cek is None:
+            return
+        from PySide6.QtCore import QEvent
+        # Sederhana: event filter viewport — hover sel CEK → tooltip raw.
+        class _TipFilter(QObject):
+            def eventFilter(self, obj, event) -> bool:  # noqa: N802
+                if event.type() == QEvent.Type.ToolTip:
+                    idx = obj.indexAt(event.pos())
+                    if idx.isValid() and idx.column() == idx_cek:
+                        iid = str(model.dataframe.iat[idx.row(), -2]) \
+                            if model.dataframe.shape[1] >= 2 else ""
+                        raw = cek_map.get(iid, "")
+                        if raw:
+                            event.setToolTip(raw)
+                            return False
+                return False
+        old = getattr(self._table, "_cek_tip_filter", None)
+        viewport = self._table.viewport()
+        if old is not None:
+            viewport.removeEventFilter(old)
+        filt = _TipFilter(viewport)
+        filt._idx_cek = idx_cek
+        filt._cek_map = cek_map
+        filt._model = model
+        viewport.installEventFilter(filt)
+        self._table._cek_tip_filter = filt
+
+    # ============================================================
+    # Filter handlers
+    # ============================================================
+    def _apply_h(self) -> None:
+        try:
+            h = int(str(self._h_edit.text()).strip())
+        except ValueError:
+            self._h_edit.setText(str(self.engine.tanggal_h))
+            return
+        if not (1 <= h <= 31):
+            self._h_edit.setText(str(self.engine.tanggal_h))
+            return
+        if self._shared_h.set(h):
+            pass  # listener _on_shared_h_changed yang me-refresh
+        else:
+            self.engine.tanggal_h = self._shared_h.h
+            self._refresh()
+
+    def _repopulate_kategori_combo(self) -> None:
+        eng = self.engine
+        self._cb_kategori.blockSignals(True)
+        self._cb_kategori.clear()
+        self._cb_kategori.addItem("Semua", None)
+        try:
+            if eng._kategori_lookup:
+                from src.ui.deviasi_view import (
+                    KATEGORI_BLANK_LABEL)
+                kats = sorted({str(k) for k in
+                               eng._kategori_lookup.values()
+                               if str(k).strip()})
+                for k in kats:
+                    self._cb_kategori.addItem(k, k)
+                self._cb_kategori.addItem(KATEGORI_BLANK_LABEL,
+                                          KATEGORI_BLANK_LABEL)
+        except Exception:
+            _LOG.debug("populate kategori gagal", exc_info=True)
+        self._cb_kategori.blockSignals(False)
+        if self._kategori_sel is not None:
+            i = self._cb_kategori.findData(self._kategori_sel)
+            if i >= 0:
+                self._cb_kategori.setCurrentIndex(i)
+
+    def _on_kategori(self, *_a) -> None:
+        val = self._cb_kategori.currentData()
+        self._kategori_sel = val
+        if self._shared_kategori is not None and val:
+            self._shared_kategori.set(val)
+        self._refresh()
+
+    def _on_aktif(self, *_a) -> None:
+        txt = self._cb_aktif.currentText()
+        self._aktif_sel = None if txt == "Semua" else txt
+        self._refresh()
+
+    def _on_cek_filter(self, sel) -> None:
+        self._cek_sel = sel
+        self._refresh()
+
+    def _on_header_filter(self, col: str, values: list | None) -> None:
+        self._col_sel[col] = values
+        self._refresh()
+
+    def _hf_state(self, col: str):
+        return self._col_sel.get(col)
+
+    def _reset_filter(self) -> None:
+        self._col_sel = {}
+        self._kategori_sel = None
+        self._aktif_sel = None
+        self._cek_sel = None
+        self._cek_btn._sel = None
+        self._cek_btn.setText("CEK ▾")
+        self._sync_controls()
+        self._table.model_().apply_default_order()
+        self._refresh()
+
+    def _sync_controls(self) -> None:
+        self._cb_aktif.blockSignals(True)
+        idx = {"Semua": 0, "AKTIF": 1, "NON AKTIF": 2, "(Kosong)": 3}.get(
+            self._aktif_sel or "Semua", 0)
+        self._cb_aktif.setCurrentIndex(idx)
+        self._cb_aktif.blockSignals(False)
+        if self.h_editable:
+            self._h_edit.setText(str(self.engine.tanggal_h))
+        else:
+            self._h_chip.setText(f"· {self.engine.tanggal_h} (atur di 📦 "
+                                 "Deviasi GR)")
+        self._btn_cek_mode.setText(
+            "CEK: Ringkas" if self.engine.cek_ringkas else "CEK: Lengkap")
+
+    # ============================================================
+    # Shared-state listeners (parity Tk)
+    # ============================================================
+    def _on_shared_h_changed(self, new_h: int) -> None:
+        if self._load_depth:
+            self.engine.tanggal_h = self._shared_h.h
+            return
+        self.engine.tanggal_h = new_h
+        self._sync_controls()
+        self._mark_dirty_or_refresh()
+
+    def _on_shared_acr_changed(self, new_pct) -> None:
+        self.engine.acr_threshold = self._shared_acr.pct
+        self._spin_acr.blockSignals(True)
+        self._spin_acr.setValue(self.engine.acr_threshold)
+        self._spin_acr.blockSignals(False)
+        self._invalidate_and_refresh()
+
+    def _on_shared_com_changed(self, new_pct) -> None:
+        self.engine.com_ambang = self._shared_com.pct
+        self._spin_com.blockSignals(True)
+        self._spin_com.setValue(self.engine.com_ambang)
+        self._spin_com.blockSignals(False)
+        self._invalidate_and_refresh()
+
+    def _on_shared_saldo_changed(self, new_mode) -> None:
+        self.engine.saldo_sistem_mode = self._shared_saldo.mode
+        self._cb_saldo.blockSignals(True)
+        self._cb_saldo.setCurrentIndex(
+            0 if self.engine.saldo_sistem_mode == "4217" else 1)
+        self._cb_saldo.blockSignals(False)
+        self._invalidate_and_refresh()
+
+    def _on_shared_drastis_changed(self, new_pct) -> None:
+        self.engine.drastis_pct = self._shared_drastis.pct
+        self._spin_drastis.blockSignals(True)
+        self._spin_drastis.setValue(self.engine.drastis_pct)
+        self._spin_drastis.blockSignals(False)
+        self._invalidate_and_refresh()
+
+    def _on_shared_manual_changed(self, new_val) -> None:
+        self.engine.manual_ratio = self._shared_manual.val
+        self._spin_manual.blockSignals(True)
+        self._spin_manual.setValue(self.engine.manual_ratio)
+        self._spin_manual.blockSignals(False)
+        self._invalidate_and_refresh()
+
+    def _on_shared_cek_mode_changed(self, new_on) -> None:
+        self.engine.cek_ringkas = self._shared_cek.on
+        self._sync_controls()
+        # Mode tampilan — TANPA invalidasi cache (display-only)
+        self._mark_dirty_or_refresh()
+
+    def _on_shared_kategori_changed(self, new_val) -> None:
+        if self._kategori_sel == new_val:
+            return
+        self._kategori_sel = new_val
+        i = self._cb_kategori.findData(new_val)
+        if i >= 0:
+            self._cb_kategori.blockSignals(True)
+            self._cb_kategori.setCurrentIndex(i)
+            self._cb_kategori.blockSignals(False)
+        self._mark_dirty_or_refresh()
+
+    def _invalidate_and_refresh(self) -> None:
+        """Ambang / mode berubah → pivot cache basi → recompute."""
+        if self._shared_cache is not None:
+            self._shared_cache.clear()
+        self.engine._cached_pivot = None
+        self._mark_dirty_or_refresh()
+
+    # Spin handlers (push ke shared + persist — parity Tk)
+    def _on_acr_change(self) -> None:
+        self._shared_acr.set(float(self._spin_acr.value()))
+
+    def _on_com_change(self) -> None:
+        self._shared_com.set(float(self._spin_com.value()))
+
+    def _on_saldo_change(self, *_a) -> None:
+        self._shared_saldo.set(
+            "4217" if self._cb_saldo.currentIndex() == 0 else "pivot")
+
+    def _on_drastis_change(self) -> None:
+        self._shared_drastis.set(float(self._spin_drastis.value()))
+
+    def _on_manual_change(self) -> None:
+        self._shared_manual.set(float(self._spin_manual.value()))
+
+    def _toggle_cek_mode(self) -> None:
+        self._shared_cek.set(not self.engine.cek_ringkas)
+
+    # ============================================================
+    # Follow-up ✓ (parity _on_tree_click Tk)
+    # ============================================================
+    def _on_check_toggled(self, row: int, checked: bool, _key) -> None:
+        eng = self.engine
+        model = self._table.model_()
+        iid = str(model.dataframe.iat[row, list(
+            model.dataframe.columns).index("__iid")]
+            if "__iid" in model.dataframe.columns else row)
+        snap = eng._row_snaps.get(iid)
+        if snap is None:
+            return
+        store = eng.store
+        if store is None:
+            return
+        fp = eng._fp_stable(snap)
+        if checked:
+            checked_now = store.toggle(fp, snap)
+        else:
+            # Parity _on_tree_click Tk: uncheck menyapu SEMUA entri
+            # ber-identitas sama (stabil + lama + pasangan) SETELAH
+            # konfirmasi.
+            keys = eng._followup_keys_for(fp, snap)
+            if keys:
+                n_ent = len(keys)
+                resto = str(snap.get("resto", "") or "")
+                barang = str(snap.get("barang", "") or "")
+                extra = (f"\n({n_ent} entri lama pasangan ini ikut "
+                         "terhapus)" if n_ent > 1 else "")
+                ok = ask_yes_no(
+                    self, "Keluarkan dari daftar Follow Up?",
+                    "Keluarkan baris ini dari daftar ☑ Follow Up?\n\n"
+                    f"Resto : {resto}\n"
+                    f"Barang : {barang}{extra}\n\n"
+                    "Klik Tidak bila centang ini lepas tanpa sengaja — "
+                    "baris tetap dipantau.\n"
+                    "Daftar yang terhapus masih bisa dipulihkan lewat "
+                    "📥 Impor Excel di tab ☑ Follow Up (bila ada file "
+                    "export).")
+                if not ok:
+                    model.set_check_state(row, True)
+                    return
+                for k in keys:
+                    store.toggle(k, snap)
+                checked_now = bool(eng._followup_keys_for(fp, snap))
+            else:
+                checked_now = store.toggle(fp, snap)
+        if not checked_now and checked:
+            # toggle menolak (mis. entri sudah ada dgn kunci lain) —
+            # pulihkan sel agar jujur
+            model.set_check_state(row, False)
+
+    def _on_followup_changed(self) -> None:
+        """Sinkronisasi ✓ lintas tab TANPA re-render penuh (parity
+        _refresh_check_cells)."""
+        model = self._table.model_()
+        df = model.dataframe
+        if df.empty or "__iid" not in df.columns:
+            return
+        eng = self.engine
+        store = eng.store
+        if store is None:
+            return
+        legacy = eng._legacy_fp_index()
+        pair_idx = eng._pair_key_index()
+        col = list(df.columns).index("✓")
+        changed = False
+        for r in range(len(df)):
+            iid = str(df.iat[r, list(df.columns).index("__iid")])
+            snap = eng._row_snaps.get(iid)
+            if snap is None:
+                continue
+            fp = eng._fp_stable(snap)
+            checked = (store.has(fp) or fp in legacy
+                       or bool(eng._pair_matched_keys(snap, pair_idx)))
+            if bool(df.iat[r, col]) != checked:
+                model.set_check_state(r, checked)
+                changed = True
+        if changed:
+            model.notify_column_changed("✓")
+
+    # ============================================================
+    # Double-click popup (parity _on_double_click Tk)
+    # ============================================================
+    def _on_double_click(self, rec: dict) -> None:
+        eng = self.engine
+        data = eng.data
+        if data is None:
+            return
+        iid = str(rec.get("__iid", ""))
+        snap = eng._row_snaps.get(iid) or {}
+        barang = str(snap.get("barang") or rec.get("Nama Barang", ""))
+        resto = str(snap.get("resto") or rec.get("Resto", ""))
+        satuan = str(snap.get("satuan") or rec.get("Satuan", "") or "")
+        cek_raw = eng._cek_map.get(iid, "")
+        show_deviasi_popup_qt(
+            self.window(), data, barang, resto,
+            satuan=satuan or None, h=eng.tanggal_h,
+            saldo_sistem_map=eng.saldo_sistem_map,
+            saldo_sistem_mode=eng.saldo_sistem_mode,
+            cek_text=cek_raw or None)
+
+    # ============================================================
+    # Sort (parity _sort_by / _sort_analisa Tk)
+    # ============================================================
+    NUMERIC_LIKE = ("SO_H-2", "SO_H-1", "In_H-1", "SO_H", "In_H",
+                    "SO_H+1", "In_H+1", "Rank", "Sistem", "Deviasi",
+                    "Nominal", "Dev to BOM%", "Dev. Bulan Lalu")
+
+    def _sort_by(self, col: str, reverse: bool = True, parse=None):
+        df = self._table.model_().dataframe
+        if col not in list(df.columns) or df.empty:
+            return
+        if parse is not None:
+            key_map = {}
+            iid_col = list(df.columns).index("__iid") \
+                if "__iid" in df.columns else None
+            for r in range(len(df)):
+                raw = (str(self.engine._cek_map.get(
+                    str(df.iat[r, iid_col]), ""))
+                    if iid_col is not None else str(df.iat[r][col]))
+                key_map[r] = parse(raw)
+            order = sorted(range(len(df)),
+                           key=lambda r: key_map[r], reverse=reverse)
+            df2 = df.iloc[order].reset_index(drop=True)
+            self._table.model_().set_dataframe(df2)
+        else:
+            idx = list(df.columns).index(col)
+            order = (Qt.SortOrder.DescendingOrder if reverse
+                     else Qt.SortOrder.AscendingOrder)
+            self._table.sortByColumn(idx, order)
+
+    def _sort_analisa(self, mode: str) -> None:
+        parse = self.engine._analisa_parse(mode)
+        self._sort_by("CEK", reverse=False, parse=parse)
+
+    def _auto_fit(self) -> None:
+        self._table._fit_cache.clear()
+        self._table._auto_columns()
+
+    def _open_column_menu(self) -> None:
+        model = self._table.model_()
+        menu = QMenu(self)
+        heads = {}
+        for i, c in enumerate(model.dataframe.columns):
+            name = str(c)
+            if name.startswith("__") or name == "✓":
+                continue
+            heads[name] = model.headerData(
+                i, Qt.Orientation.Horizontal, Qt.ItemDataRole.DisplayRole)
+        act_all = menu.addAction("Tampilkan semua kolom")
+        menu.addSeparator()
+        acts = {}
+        for name, disp in heads.items():
+            act = menu.addAction(str(disp))
+            act.setCheckable(True)
+            act.setChecked(name not in self._hidden_cols)
+            acts[name] = act
+        result = menu.exec(self._btn_cols.mapToGlobal(
+            self._btn_cols.rect().bottomLeft()))
+        if result is None:
+            return
+        if result == act_all:
+            self._hidden_cols = set()
+        else:
+            for name, act in acts.items():
+                if result == act:
+                    if name in self._hidden_cols:
+                        self._hidden_cols.discard(name)
+                    else:
+                        self._hidden_cols.add(name)
+        col_ids = [c[0] for c in self.engine.COLUMNS]
+        visible = [c for c in col_ids if c not in self._hidden_cols]
+        for i, c in enumerate(model.dataframe.columns):
+            name = str(c)
+            model_visible = name in visible or name in ("✓", "__iid", "__fp")
+            self._table.setColumnHidden(i, not model_visible)
+
+    # ============================================================
+    # Fullscreen (parity ⛶ clone Tk — reparent tabel asli)
+    # ============================================================
+    def _toggle_fullscreen(self) -> None:
+        if self._fullscreen_dlg is not None:
+            self._close_fullscreen()
+            return
+        from PySide6.QtWidgets import QDialog
+        dlg = QDialog(self.window())
+        dlg.setWindowTitle(
+            f"Deviasi {self.satuan_mode} — Layar Penuh")
+        dlg.setModal(False)
+        lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(6, 6, 6, 6)
+        self._fs_prev_parent = self._table.parentWidget()
+        self._table.setParent(dlg)
+        lay.addWidget(self._table)
+        dlg.resize(1400, 860)
+        dlg.show()
+        dlg.showMaximized()
+        self._fullscreen_dlg = dlg
+
+        def _restore(*_a):
+            self._table.setParent(self._fs_prev_parent)
+            self._table_card._lay.insertWidget(
+                self._table_card._lay.indexOf(self._footer), self._table)
+            self._fullscreen_dlg = None
+        dlg.finished.connect(_restore)
+
+    def _close_fullscreen(self) -> None:
+        if self._fullscreen_dlg is not None:
+            self._fullscreen_dlg.close()
+
+    # ============================================================
+    # State helpers (parity capture/restore + focus_pair)
+    # ============================================================
+    def capture_filter_state(self) -> dict:
+        return {
+            "col_sel": {k: list(v) for k, v in self._col_sel.items()
+                        if v is not None},
+            "kategori": self._kategori_sel,
+            "aktif": self._aktif_sel,
+            "cek": sorted(self._cek_sel) if self._cek_sel else None,
+        }
+
+    def restore_filter_state(self, state: dict) -> None:
+        if not state:
+            return
+        cs = state.get("col_sel") or {}
+        self._col_sel = {k: list(v) for k, v in cs.items()}
+        self._kategori_sel = state.get("kategori")
+        self._aktif_sel = state.get("aktif")
+        cek = state.get("cek")
+        if isinstance(cek, str):
+            cek = [cek]
+        self._cek_sel = set(cek) if cek else None
+        if self._cek_sel:
+            self._cek_btn._sel = set(self._cek_sel)
+            self._cek_btn.setText(f"CEK ▾ ({len(self._cek_sel)})")
+        self._sync_controls()
+        self._repopulate_kategori_combo()
+
+    def focus_pair(self, resto: str | None = None,
+                   barang: str | None = None) -> None:
+        """Deep-link dari tab lain (context menu 'Buka di Deviasi GR')."""
+        self._pending_focus = (resto, barang)
+        # lepas filter yang bisa menyembunyikan pasangan (parity Tk)
+        self._col_sel = {}
+        self._kategori_sel = None
+        self._aktif_sel = None
+        self._cek_sel = None
+        self._sync_controls()
+        self._refresh()
+        # scroll ke baris setelah render
+        if self._pending_focus is not None:
+            QApplication.processEvents()
+
+    def _consume_pending_focus(self) -> None:
+        if self._pending_focus is None:
+            return
+        resto, barang = self._pending_focus
+        self._pending_focus = None
+        model = self._table.model_()
+        df = model.dataframe
+        if df.empty:
+            return
+        try:
+            col_barang = list(df.columns).index("Nama Barang")
+            col_resto = list(df.columns).index("Resto")
+        except ValueError:
+            return
+        for r in range(len(df)):
+            if (str(df.iat[r, col_barang]) == str(barang)
+                    and (resto is None
+                         or str(df.iat[r, col_resto]) == str(resto))):
+                idx = model.index(r, col_barang)
+                self._table.setCurrentIndex(idx)
+                self._table.scrollTo(idx)
+                self._table.setFocus()
+                return
+
+    # ============================================================
+    # Empty/content switching
+    # ============================================================
+    def _show_empty(self) -> None:
+        self._table_card.hide()
+        self._filter_card.hide()
+        self._empty.show()
+
+    def _show_content(self) -> None:
+        self._empty.hide()
+        self._filter_card.show()
+        self._table_card.show()
