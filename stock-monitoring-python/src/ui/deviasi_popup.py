@@ -218,10 +218,17 @@ def _com_col_keys(df: pd.DataFrame) -> list:
 
 
 class DeviasiPopup(tk.Toplevel):
-    """Popup ringkas: nilai kunci per Tanggal utk 1 pasangan (barang, resto)."""
+    """Popup ringkas: nilai kunci per Tanggal utk 1 pasangan (barang, resto).
+
+    v3.20.0 — cek_text: teks CEK MENTAH baris sumber (label gabung
+    ' · ' dgn segmen analisa) → kartu 'TEMUAN CEK' di atas tabel: SATU
+    baris per temuan ber-warna palet label (jauh lebih terbaca drpd
+    teks gabungan 1 baris — jawaban opsi terbaik utk kolom Cek yang
+    terlalu panjang). None/pemanggil lama → tanpa kartu (perilaku
+    lama; tab 🚨 Radar tak meneruskan — baris radar bukan baris CEK)."""
 
     def __init__(self, parent, title: str, rows: pd.DataFrame,
-                 h_label: str = "", mark_tgl=None):
+                 h_label: str = "", mark_tgl=None, cek_text=None):
         super().__init__(parent)
         self._title = title
         self.title(f"Detail Deviasi — {title}")
@@ -261,6 +268,11 @@ class DeviasiPopup(tk.Toplevel):
         # '25•' bulan lalu) di _render.
         self._mark_label = (_fmt_tanggal(mark_tgl)
                             if mark_tgl is not None else "")
+        # v3.20.0 — rincian temuan CEK per-segmen (kartu di atas tabel).
+        _ct = str(cek_text or "").strip()
+        self._cek_segments = ([s.strip() for s in _ct.split(" \u00b7")
+                               if s.strip()]
+                              if _ct and _ct != "-" else [])
         self._shift_cells: list = []   # [(iid, "Tanggal")] — Tk 9 per-cell
         # v3.9.2 (pola): minus merah PER CELL — fallback Tk 8 tag baris
         self._cell_tags = CELL_TAGS_SUPPORTED
@@ -334,9 +346,33 @@ class DeviasiPopup(tk.Toplevel):
             padx=12, pady=5)
         btn_fit.pack(side="right", anchor="ne")
 
-        # --- Body: tabel ---
+        # --- Body: kartu TEMUAN CEK (v3.20.0) + tabel -------------------
         body = tk.Frame(self, bg=C_BG)
         body.pack(fill="both", expand=True, padx=12, pady=12)
+
+        # v3.20.0 — KARTU TEMUAN CEK: satu baris per segmen teks CEK
+        # mentah, ber-warna palet label (mirror legend/kolom tabel) —
+        # pengganti membaca teks gabungan panjang di sel (mode Ringkas
+        # menampilkan 'label utama +n' → rincian utuh hidup di sini +
+        # tooltip hover). Segmen tak-berlabel-warna (detail 'Level ×N
+        # tgl X' / analisa lalu-kini) → abu senyap.
+        if self._cek_segments:
+            from .cek_filter import _cek_segment_color
+            cek_card = tk.Frame(body, bg=C_CARD,
+                                highlightbackground=C_BORDER,
+                                highlightthickness=1)
+            cek_card.pack(fill="x", pady=(0, 8))
+            cek_in = tk.Frame(cek_card, bg=C_CARD)
+            cek_in.pack(fill="x", padx=10, pady=(6, 8))
+            tk.Label(cek_in, bg=C_CARD, fg=C_HEADER, font=font(9, "bold"),
+                     text=(f"TEMUAN CEK ({len(self._cek_segments)}) — "
+                           "kolom Cek baris ini")).pack(anchor="w")
+            for _seg in self._cek_segments:
+                _col = _cek_segment_color(_seg) or C_TEXT_MUTED
+                tk.Label(cek_in, text=f"\u2022  {_seg}", bg=C_CARD,
+                         fg=_col, font=font(9), anchor="w",
+                         justify="left", wraplength=1400).pack(
+                    anchor="w", pady=(2, 0))
 
         card = tk.Frame(body, bg=C_CARD, highlightbackground=C_BORDER,
                         highlightthickness=1)
@@ -1400,7 +1436,7 @@ def show_deviasi_popup(parent, data: pd.DataFrame, nama_barang: str,
                        h: int | None = None,
                        saldo_sistem_map: dict | None = None,
                        saldo_sistem_mode: str = "4217",
-                       mark_tgl=None):
+                       mark_tgl=None, cek_text=None):
     """Buka popup ringkas utk pasangan (barang, resto).
 
     Dipanggil dari DeviasiView._on_double_click (tab Deviasi GR & PCS,
@@ -1422,6 +1458,11 @@ def show_deviasi_popup(parent, data: pd.DataFrame, nama_barang: str,
     identik kolom Sistem/Deviasi tabel utama (lihat
     build_popup_rows v3.11.59). None/default → perilaku lama
     (running-stock; test kompatibel).
+
+    v3.20.0 — cek_text: teks CEK MENTAH baris sumber (deviasi_view
+    meneruskan _cek_map) → kartu 'TEMUAN CEK' per-segmen di atas tabel
+    (rincian lengkap sel Cek — pelengkap mode Ringkas). None → tanpa
+    kartu (pemanggil lama/radar — perilaku lama utuh).
     """
     title = f"{nama_barang} — {nama_resto}"
     if satuan:
@@ -1433,5 +1474,5 @@ def show_deviasi_popup(parent, data: pd.DataFrame, nama_barang: str,
                             saldo_sistem_mode=saldo_sistem_mode)
     h_label = _fmt_tanggal(h) if h is not None else ""
     popup = DeviasiPopup(parent, title, rows, h_label=h_label,
-                         mark_tgl=mark_tgl)
+                         mark_tgl=mark_tgl, cek_text=cek_text)
     return popup

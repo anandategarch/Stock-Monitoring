@@ -127,6 +127,7 @@ from src.ui.deviasi_file import (  # v3.11.30 — parser file deviasi (relokasi
 from src.ui.deviasi_view import (
     DeviasiView,
     SharedACRThreshold,
+    SharedCekRingkas,  # v3.20.0 — mode tampilan CEK Ringkas/Lengkap
     SharedComAmbang,
     SharedDrastisAmbang,  # v3.11.56 — U6: ambang Turun/Naik Drastis bersama
     SharedKategori,  # v3.18.6 — kategori ter-link 📦/🧩/🚨 Radar
@@ -135,6 +136,7 @@ from src.ui.deviasi_view import (
     SharedSaldoSistemMode,  # v3.11.40 — mode saldo sistem 42.17/pivot
     SharedTanggalH,
     load_acr_threshold,
+    load_cek_ringkas,  # v3.20.0 — persist mode tampilan CEK
     load_com_ambang,
     load_drastis_ambang,  # v3.11.56 — U6: persist ambang Drastis
     load_h_preset,  # v3.11.56 — pra-pipeline: H preset
@@ -2430,6 +2432,13 @@ class StockMonitorApp:
         # (default 50 / 1.3 = perilaku lama PERSIS).
         self._shared_drastis = SharedDrastisAmbang(load_drastis_ambang())
         self._shared_manual = SharedManualAmbang(load_manual_ambang())
+        # v3.20.0 — MODE TAMPILAN CEK dibagi GR & PCS (user: "isi dari
+        # kolom Cek apakah tidak terlalu panjang jika dimerger semua
+        # temuan nya jadi 1 baris gitu? atau ada opsi lain? Cari opsi
+        # terbaik ya") — Ringkas (DEFAULT) = label utama + badge '+n';
+        # toggle tombol toolbar kedua tab; persist settings.json key
+        # cek_ringkas; display-only (tanpa invalidasi pivot cache).
+        self._shared_cek_ringkas = SharedCekRingkas(load_cek_ringkas())
         # v3.18.6 — seleksi KATEGORI dibagi tab 📦 Deviasi GR & 🧩 PCS &
         # 🚨 Radar Anomali (user: "di tab radar anomali juga bisa filter
         # kategori ya misal Deviasi atau packaging sama kaya di tab
@@ -7183,6 +7192,7 @@ class StockMonitorApp:
             drastis_state=self._shared_drastis,  # v3.11.56 — U6: ambang Drastis
             manual_state=self._shared_manual,    # v3.11.56 — U6: ambang Hitung Manual
             kategori_state=self._shared_kategori,  # v3.18.6 — kategori 📦/🧩/🚨 ter-link
+            cek_ringkas_state=self._shared_cek_ringkas,  # v3.20.0 — tampilan CEK
             # v3.9.53 — Dev. Bulan Lalu: file deviasi aktif (tab ⚖ Komparasi)
             # via lalu_provider (pola nominal_resto v3.9.36 — lambda selalu
             # membaca _file_df AKTIF; file berganti → _on_dev_file_loaded
@@ -7205,6 +7215,7 @@ class StockMonitorApp:
             drastis_state=self._shared_drastis,  # v3.11.56 — U6: ambang Drastis
             manual_state=self._shared_manual,    # v3.11.56 — U6: ambang Hitung Manual
             kategori_state=self._shared_kategori,  # v3.18.6 — kategori 📦/🧩/🚨 ter-link
+            cek_ringkas_state=self._shared_cek_ringkas,  # v3.20.0 — tampilan CEK
             lalu_provider=lambda: self._lalu_file_df)  # v3.11.30 — app-level
         self.deviasi_pcs_view.pack(fill="both", expand=True)
 

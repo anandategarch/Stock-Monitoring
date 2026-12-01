@@ -479,6 +479,55 @@ class SharedSaldoSistemMode:
         return True
 
 
+# v3.20.0 — state MODE TAMPILAN KOLOM CEK yang DIBAGI antar tab Deviasi
+# GR & PCS (user: "isi dari kolom Cek apakah tidak terlalu panjang jika
+# dimerger semua temuan nya jadi 1 baris gitu? atau ada opsi lain?
+# Cari opsi terbaik ya"). OPSI TERBAIK (analisa panjang): teks gabungan
+# ' · ' 4-6 segmen (label + detail shift + COM + Beda Resto + analisa
+# lalu-kini) = 150-200 karakter — jauh melampaui lebar kolom 210px
+# (~30 karakter), terpotong visual & sulit discan. Mode tampilan:
+# - "ringkas" (DEFAULT) — sel = LABEL UTAMA (penentu warna/prioritas)
+#   + badge '+n' (jumlah temuan lain), mis. 'Turun Drastis +2'. Detail
+#   LENGKAP tetap hidup di: tooltip hover (teks utuh), popup double-
+#   click (rincian per-temuan — v3.20.0), sort ▲▼ (parser baca teks
+#   mentah), filter CEK ▾ (kecocokan prefix teks mentah), copy toggle
+#   mode. Satu baris = satu informasi utama → tabel mudah discan.
+# - "lengkap" — perilaku lama PERSIS (semua segmen digabung ' · ').
+# HANYA lapisan DISPLAY: _cek_map (teks mentah utuh) tetap satu-sumber
+# kebenaran — snapshot follow-up, footer 'CEK n', warna baris, filter,
+# sort, dan pivot cache TIDAK tersentuh (ganti mode = re-render dari
+# cache, tanpa recompute).
+# Nilai dibaca/ditulis ke settings.json (key cek_ringkas — pola
+# com_ambang_pct: atomic save; file hilang/korup → default True senyap).
+class SharedCekRingkas:
+
+    def __init__(self, initial: bool = True):
+        self._on = bool(initial)
+        self._listeners: list[Callable] = []
+
+    @property
+    def on(self) -> bool:
+        return self._on
+
+    def subscribe(self, fn: Callable):
+        self._listeners.append(fn)
+
+    def unsubscribe(self, fn: Callable) -> None:
+        with contextlib.suppress(ValueError):
+            self._listeners.remove(fn)
+
+    def set(self, new_on) -> bool:
+        """Ubah mode + panggil SEMUA listener. Return True bila berubah."""
+        new_on = bool(new_on)
+        if new_on == self._on:
+            return False
+        self._on = new_on
+        for fn in list(self._listeners):
+            with contextlib.suppress(Exception):
+                fn(new_on)
+        return True
+
+
 # v3.11.56 — U6: state AMBANG DRASTIS (%) yang DIBAGI antar tab Deviasi
 # GR & PCS (dulu HARDCODED 50 — kini paritas ACR/COM: spinbox + settings).
 # Satu ambang men-drive DUA label mirror:
@@ -697,6 +746,40 @@ def save_saldo_sistem_mode(mode: str) -> None:
         old = {}
     try:
         old["saldo_sistem_mode"] = str(mode)
+        tmp = p.with_suffix(p.suffix + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(old, f, indent=2, ensure_ascii=False)
+        os.replace(tmp, p)
+    except (OSError, ValueError, TypeError):
+        return
+
+
+# v3.20.0 — persist MODE TAMPILAN KOLOM CEK 'Ringkas' (mirror
+# load/save_saldo_sistem_mode — pola com_ambang_pct).
+def load_cek_ringkas() -> bool:
+    """Mode tampilan CEK tersimpan (default True = Ringkas — label utama
+    + badge '+n' temuan lain; bila file hilang/korup → default senyap)."""
+    try:
+        with open(acr_settings_path(), "r", encoding="utf-8") as f:
+            return bool(json.load(f).get("cek_ringkas", True))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return True
+
+
+def save_cek_ringkas(on: bool) -> None:
+    """Simpan atomik key cek_ringkas (read-modify-write, key lain di
+    settings.json utuh — mirror save_com_ambang)."""
+    p = acr_settings_path()
+    old = {}
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            loaded = json.load(f)
+        if isinstance(loaded, dict):
+            old = loaded
+    except (OSError, ValueError, TypeError):
+        old = {}
+    try:
+        old["cek_ringkas"] = bool(on)
         tmp = p.with_suffix(p.suffix + ".tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(old, f, indent=2, ensure_ascii=False)
@@ -1021,7 +1104,8 @@ class DeviasiView(tk.Frame):
                  lalu_provider: Callable | None = None,
                  drastis_state: "SharedDrastisAmbang | None" = None,
                  manual_state: "SharedManualAmbang | None" = None,
-                 kategori_state: "SharedKategori | None" = None):
+                 kategori_state: "SharedKategori | None" = None,
+                 cek_ringkas_state: "SharedCekRingkas | None" = None):
         super().__init__(parent, bg=C_BG)
         self.data: pd.DataFrame | None = None
         self.in_detail: pd.DataFrame | None = None   # v3.9.23 (poin 6)
@@ -1063,6 +1147,19 @@ class DeviasiView(tk.Frame):
         self._manual_state = manual_state
         self.manual_ratio = (manual_state.val if manual_state is not None
                              else 1.3)
+        # v3.20.0 — MODE TAMPILAN CEK dibagi GR & PCS (user: "isi dari
+        # kolom Cek apakah tidak terlalu panjang jika dimerger semua
+        # temuan nya jadi 1 baris gitu? atau ada opsi lain? Cari opsi
+        # terbaik ya"): True (DEFAULT) = sel CEK 'label utama +n'
+        # (badge jumlah temuan lain); False = teks gabungan utuh ' · '
+        # (perilaku lama). HANYA display — ganti mode TANPA invalidasi
+        # pivot cache (re-render dari cache; _cek_map RAW tak berubah).
+        # Tanpa state (standalone/test) → load_cek_ringkas() (settings
+        # persist; default True).
+        self._cek_ringkas_state = cek_ringkas_state
+        self.cek_ringkas = (cek_ringkas_state.on
+                            if cek_ringkas_state is not None
+                            else load_cek_ringkas())
         # v3.11.56 — U2: permintaan fokus pasangan deep-link (context menu
         # "Buka di Deviasi GR" dari tab lain — app._go_to_deviasi →
         # focus_pair); dikonsumsi render_done SETELAH baris ter-insert.
@@ -1118,7 +1215,14 @@ class DeviasiView(tk.Frame):
         # sumber kanonik sort kolom CEK · filter clone ⛶ · auto-fit.
         # v3.11.30 — RANK DIHAPUS TOTAL dari CEK (user) — _grank_map
         # (rank kelompok era v3.11.16-29) dibubarkan bersama segmennya.
+        # v3.20.0 — tetap RAW di mode Ringkas (tooltip/sort/parser ▲▼
+        # membaca teks utuh); teks DISPLAY ringkas hidup di
+        # _cek_disp_map (dibangun _prepare_rows per render).
         self._cek_map: dict[str, str] = {}
+        # v3.20.0 — iid → teks CEK DISPLAY (ringkas 'label +n' atau utuh
+        # sesuai mode) — sumber auto-fit pengukuran lebar + nilai filter
+        # clone ⛶ (WYSIWYG).
+        self._cek_disp_map: dict[str, str] = {}
         # v3.9.2: minus merah PER CELL (Tk 9 `tag cell`) — fallback Tk 8:
         # tag per baris (perilaku lama)
         self._cell_tags = CELL_TAGS_SUPPORTED
@@ -1445,6 +1549,21 @@ class DeviasiView(tk.Frame):
             head, text="▼ Penurunan Qty",
             command=lambda: self._sort_analisa("turun"))
         btn_sort_down.pack(side="left")
+        # v3.20.0 — TOGGLE MODE TAMPILAN CEK (user: "isi dari kolom Cek
+        # apakah tidak terlalu panjang jika dimerger semua temuan nya
+        # jadi 1 baris gitu? atau ada opsi lain? Cari opsi terbaik ya"):
+        # Ringkas (DEFAULT) = label utama + badge '+n' temuan lain
+        # (mis. 'Turun Drastis +2' — scannable, warna baris tetap label
+        # utama); Lengkap = teks gabungan utuh ' · ' (perilaku lama).
+        # Detail lengkap SELALU tersedia: hover tooltip (teks utuh) +
+        # double-click (rincian per-temuan). Toggle dibagi GR & PCS +
+        # persist settings.json; sort ▲▼/filter/parser tetap baca teks
+        # MENTAH (_cek_map) di kedua mode.
+        self._cek_mode_btn = GhostButton(
+            head, text=("CEK: Ringkas" if self.cek_ringkas
+                        else "CEK: Lengkap"),
+            command=self._toggle_cek_ringkas)
+        self._cek_mode_btn.pack(side="left", padx=(14, 0))
 
         col_ids = [c[0] for c in self.COLUMNS]
         self.tree = ttk.Treeview(tbody, columns=col_ids, show="headings",
@@ -1491,7 +1610,14 @@ class DeviasiView(tk.Frame):
                 txt = self._cek_map.get(str(iid)) if self._cek_map else None
                 if not txt:
                     return None
-                return txt if len(txt) >= 20 else None
+                # v3.20.0 — mode Ringkas: tooltip = daftar temuan utuh
+                # bila sel display MENYEMBUNYIKAN segmen (raw ≠ display)
+                # ATAU teks panjang (aturan lama ≥ 20 char — sel utuh pun
+                # bisa terpotong di lebar kolom sempit).
+                _disp = self._cek_disp_map.get(str(iid))
+                if txt != _disp or len(txt) >= 20:
+                    return txt
+                return None
             if col == "Nama Barang":
                 try:
                     txt = self.tree.set(iid, col)
@@ -1625,6 +1751,12 @@ class DeviasiView(tk.Frame):
             # saat ini tanpa file bulan lalu; resto minoritas arah
             # dalam grup nama barang; ambang rasio v3.11.22).
             ("Beda dari Resto Lain · segmen CEK", "#a21caf"),
+            # v3.20.0 — MODE TAMPILAN CEK (toggle toolbar "CEK: Ringkas/
+            # Lengkap"): Ringkas = label utama + badge '+n' temuan lain;
+            # hover tooltip = teks utuh; popup detail = rincian per-
+            # temuan; sort ▲▼/filter tetap baca teks mentah.
+            (("CEK Ringkas · sel 'label utama +n' (tombol toolbar · "
+              "hover tooltip / popup detail = temuan utuh)"), "#0f766e"),
             ("negatif (merah)", "#dc2626"),
             # v3.9.18 — highlight kolom Deviasi & SO_H
             ("kolom Deviasi/SO_H", self.HIGHLIGHT_BG),
@@ -1677,6 +1809,12 @@ class DeviasiView(tk.Frame):
             self._drastis_state.subscribe(self._on_shared_drastis_changed)
         if self._manual_state is not None:
             self._manual_state.subscribe(self._on_shared_manual_changed)
+        # v3.20.0 — mode tampilan CEK Ringkas dibagi GR & PCS (pola mode
+        # saldo sistem; listener = re-render TANPA invalidasi pivot cache
+        # — perubahan display-only).
+        if self._cek_ringkas_state is not None:
+            self._cek_ringkas_state.subscribe(
+                self._on_shared_cek_ringkas_changed)
         # FIX 6d1-05 — binding Destroy juga dipasang saat view memegang
         # listener FollowUpStore (dulu hanya bila h_state/acr_state ada —
         # view ber-store tanpa state bersama tak pernah melepas listener
@@ -1686,6 +1824,7 @@ class DeviasiView(tk.Frame):
                 or self._saldo_sistem_state is not None
                 or self._drastis_state is not None
                 or self._manual_state is not None
+                or self._cek_ringkas_state is not None
                 or self.store is not None):
             # FIX C-07 (audit 2-c): unsubscribe defensif saat view destroy
             # (pola laporan/komparasi) — tanpa ini listener tetap
@@ -1748,6 +1887,10 @@ class DeviasiView(tk.Frame):
             self._drastis_state.unsubscribe(self._on_shared_drastis_changed)
         if self._manual_state is not None:
             self._manual_state.unsubscribe(self._on_shared_manual_changed)
+        # v3.20.0 — lepas listener mode tampilan CEK Ringkas.
+        if self._cek_ringkas_state is not None:
+            self._cek_ringkas_state.unsubscribe(
+                self._on_shared_cek_ringkas_changed)
         # FIX 6d1-05 — lepas listener FollowUpStore (API remove_listener
         # v3.9.42 tersedia tapi tak pernah dipasang; _on_view_destroy dulu
         # hanya me-unsubscribe h_state/acr_state): tanpa ini listener zombie
@@ -1880,6 +2023,46 @@ class DeviasiView(tk.Frame):
             self._refresh()
         else:
             self._dirty = True
+
+    # v3.20.0 — MODE TAMPILAN CEK: tombol toggle "CEK: Ringkas/Lengkap"
+    # (toolbar tabel). Jalur utama: state bersama → kedua tab ikut +
+    # persist settings.json; standalone (tanpa state): instance ini saja.
+    def _toggle_cek_ringkas(self):
+        new_val = not self.cek_ringkas
+        if self._cek_ringkas_state is not None:
+            self._cek_ringkas_state.set(new_val)
+            save_cek_ringkas(new_val)
+        else:
+            self.cek_ringkas = new_val
+            save_cek_ringkas(new_val)
+            self._sync_cek_mode_button()
+            if self.winfo_ismapped():
+                self._refresh()
+            else:
+                self._dirty = True
+
+    # v3.20.0 — listener state bersama (dipanggil SharedCekRingkas saat
+    # mode di-toggle dari tab mana pun — termasuk tab ini sendiri; pola
+    # _on_shared_saldo_sistem_changed TANPA invalidasi cache: perubahan
+    # display-only, _prepare_rows ulang dari pivot ter-cache).
+    def _on_shared_cek_ringkas_changed(self, new_on):
+        self.cek_ringkas = bool(new_on)
+        self._sync_cek_mode_button()
+        if self.winfo_ismapped():
+            self._refresh()
+        else:
+            self._dirty = True
+
+    # v3.20.0 — label tombol toggle mengikuti mode (dipanggil listener +
+    # toggle standalone; guard hasattr utk fase init pra-tombol/test).
+    def _sync_cek_mode_button(self):
+        btn = getattr(self, "_cek_mode_btn", None)
+        if btn is None:
+            return
+        with contextlib.suppress(tk.TclError):
+            btn.configure(
+                text=("CEK: Ringkas" if self.cek_ringkas
+                      else "CEK: Lengkap"))
 
     # v3.11.56 — U6: handler spinbox AMBANG DRASTIS (dipanggil tombol
     # spin / Enter; pola _on_com_ambang_change).
@@ -2491,6 +2674,24 @@ class DeviasiView(tk.Frame):
                 filtered = filtered[filter_disp_mask(fmt, sel)]
         return filtered
 
+    def _cek_display_text(self, txt) -> str:
+        """v3.20.0 — teks CEK utk SEL TABEL sesuai mode tampilan.
+
+        Mode Ringkas (self.cek_ringkas=True, DEFAULT): label utama
+        (segmen pertama — penentu warna baris/prioritas/footer) + badge
+        '+n' dengan n = jumlah segmen lain, mis. 'Turun Drastis +2'.
+        Segmen tunggal / sel kosong tampil apa adanya. Mode Lengkap:
+        teks gabungan utuh ' · ' (perilaku lama PERSIS). Teks MENTAH
+        tetap utuh di _cek_map (tooltip/sort/parser/follow-up).
+        """
+        t = str(txt or "").strip()
+        if not self.cek_ringkas or not t or t == "-":
+            return str(txt) if txt else ""
+        parts = t.split(" \u00b7 ")
+        if len(parts) <= 1:
+            return t
+        return f"{parts[0]} +{len(parts) - 1}"
+
     def _merge_value_get(self, iid, col, cur):
         """v3.9.55/56 — nilai RAW per iid (sumber: snapshot barang /
         _cek_map) — dipakai (a) auto_fit_columns pengukuran lebar
@@ -2506,12 +2707,19 @@ class DeviasiView(tk.Frame):
         peka state display).
         v3.11.27 — kolom Rank DIHAPUS (cabangnya dibongkar); CEK kini
         PER-BARIS datar dgn prefiks "Rank N · " (_cek_map = teks display
-        utuh — auto-fit mengukur teks sebenarnya)."""
+        utuh — auto-fit mengukur teks sebenarnya).
+        v3.20.0 — CEK: sumber nilai = teks DISPLAY (_cek_disp_map —
+        ringkas 'label +n' atau utuh sesuai mode; WYSIWYG utk auto-fit
+        & filter clone ⛶). Teks MENTAH utuh tetap di _cek_map (tooltip,
+        sort kolom CEK, parser analisa ▲▼ — tak peka mode)."""
         if col == "Nama Barang":
             snap = self._row_snaps.get(str(iid))
             if snap:
                 return str(snap.get("barang", cur))
         elif col == "CEK":
+            ck = self._cek_disp_map.get(str(iid))
+            if ck is not None:
+                return str(ck)
             ck = self._cek_map.get(str(iid))
             if ck is not None:
                 return str(ck)
@@ -4539,8 +4747,15 @@ class DeviasiView(tk.Frame):
         # raw _cek_disp). RAW: _cek_map (teks display utuh) + snapshot
         # (label utama utk follow-up). Era prefiks "Rank N · "
         # (v3.11.27-29) ditutup.
-        _cek_disp = [self._fmt_num(cols_np["CEK"][i]) for i in range(n)]
-        cek_map = {}    # v3.11.15 — teks CEK per iid
+        # v3.20.0 — MODE TAMPILAN CEK: _cek_disp kini bisa RINGKAS
+        # (label utama + badge '+n' — lihat _cek_display_text) sesuai
+        # self.cek_ringkas; teks MENTAH utuh tetap disimpan utuh di
+        # _cek_map (tooltip/sort/parser ▲▼/test) — display saja yang
+        # dipadatkan.
+        _cek_raw = [self._fmt_num(cols_np["CEK"][i]) for i in range(n)]
+        _cek_disp = [self._cek_display_text(t) for t in _cek_raw]
+        cek_map = {}    # v3.11.15 — teks CEK MENTAH per iid
+        cek_disp_map = {}   # v3.20.0 — teks CEK DISPLAY per iid
         for i in range(n):
             barang = str(cols_np["Nama Barang"][i])
             resto = str(cols_np["Resto"][i])
@@ -4616,7 +4831,10 @@ class DeviasiView(tk.Frame):
             row_snaps[f"row_{i}"] = snap
             # v3.11.15 — teks CEK utuh per iid (sumber sort kolom CEK,
             # auto-fit, filter clone ⛶, tombol analisa ▲▼).
-            cek_map[f"row_{i}"] = _cek_disp[i]
+            # v3.20.0 — MENTAH utuh (mode Ringkas tak memengaruhi);
+            # teks display ringkas hidup di cek_disp_map.
+            cek_map[f"row_{i}"] = _cek_raw[i]
+            cek_disp_map[f"row_{i}"] = _cek_disp[i]
 
             tags = []
             deviasi = cols_np["Deviasi"][i]
@@ -4792,6 +5010,7 @@ class DeviasiView(tk.Frame):
         return {"items": items, "kpi": (n, total_dev, cek_count),
                 "status": status, "fp_map": fp_map, "row_snaps": row_snaps,
                 "cek_map": cek_map,
+                "cek_disp_map": cek_disp_map,
                 "neg_cells": neg_cells, "zero_cells": zero_cells,
                 "hl_cells": hl_cells,
                 "com_tinggi_cells": com_tinggi_cells,
@@ -4849,7 +5068,11 @@ class DeviasiView(tk.Frame):
         self._fp_map = payload.get("fp_map", {})
         self._row_snaps = payload.get("row_snaps", {})
         # v3.11.15 — teks CEK utuh per iid (sumber sort/auto-fit/clone).
+        # v3.20.0 — _cek_map tetap MENTAH utuh (tooltip/sort/parser ▲▼);
+        # teks DISPLAY (ringkas/lengkap) hidup di _cek_disp_map (auto-fit
+        # pengukuran lebar + nilai filter clone ⛶ — WYSIWYG).
         self._cek_map = payload.get("cek_map", {})
+        self._cek_disp_map = payload.get("cek_disp_map", {})
         # v3.9.2 — cell minus per-cell (dipasang ulang juga setelah sort/clone)
         self._neg_cells = payload.get("neg_cells", [])
         self._zero_cells = payload.get("zero_cells", [])
@@ -5033,7 +5256,12 @@ class DeviasiView(tk.Frame):
                        if self._cek_map else None)
                 if not txt:
                     return None
-                return txt if len(txt) >= 20 else None
+                # v3.20.0 — mirror _tip_provider utama: tampil bila sel
+                # display menyembunyikan segmen (Ringkas) / teks panjang.
+                _disp = self._cek_disp_map.get(str(iid))
+                if txt != _disp or len(txt) >= 20:
+                    return txt
+                return None
             if col == "Nama Barang":
                 try:
                     txt = new_tree.set(iid, col)
@@ -5443,6 +5671,10 @@ class DeviasiView(tk.Frame):
             # pra-load → None = perilaku lama).
             saldo_sistem_map=getattr(self, "saldo_sistem_map", None),
             saldo_sistem_mode=self.saldo_sistem_mode,
+            # v3.20.0 — teks CEK MENTAH baris ini (_cek_map — utuh di
+            # kedua mode tampilan) → kartu 'TEMUAN CEK' per-segmen di
+            # popup (rincian lengkap pelengkap mode Ringkas 'label +n').
+            cek_text=self._cek_map.get(str(row_iid)),
         )
 
     # =========================================================================

@@ -599,13 +599,17 @@ def _merge_raw_runs(view, tree, col):
     run sendiri (nilai utuh di semua baris; tak ada head-only)."""
     snaps = getattr(view, "_row_snaps", {})
     ck = getattr(view, "_cek_map", {})
+    # v3.20.0 — ground truth DISPLAY CEK = _cek_disp_map (mode Ringkas
+    # memadatkan sel 'label +n'; _cek_map = teks MENTAH utk tooltip/sort/
+    # parser). Fallback _cek_map (view pra-v3.20.0 / mode Lengkap).
+    ckd = getattr(view, "_cek_disp_map", None) or ck
     runs = []
     for k in tree.get_children(""):
         ks = str(k)
         if col == "Nama Barang":
             text = str((snaps.get(ks) or {}).get("barang", ""))
         elif col == "CEK":
-            text = str(ck.get(ks, ""))
+            text = str(ckd.get(ks, ck.get(ks, "")))
         else:
             text = str(tree.set(k, col))
         runs.append(([k], text))
@@ -1371,6 +1375,12 @@ def main():
           acr_row is not None)
     if acr_row is not None:
         v = acr_row
+        # v3.20.0 — CEK = teks MENTAH _cek_map (sel display bisa ringkas
+        # 'label +n' sesuai mode tampilan; asersi gabungan-segmen = kontrak
+        # hitungan, bukan display).
+        v = list(v)
+        v[gr_idx["CEK"]] = app.deviasi_gr_view._cek_map.get(
+            str(k), v[gr_idx["CEK"]])
         check("(v3.9.6) Deviasi = SO_H − Sistem = 100",
               v[gr_idx["Deviasi"]] == "100",
               f"got {v[gr_idx['Deviasi']]!r}")
@@ -4655,7 +4665,11 @@ def main():
     _dv29b.load_data(_df29)
     wait_view(root, _dv29b)
     _cek29 = {_dv29b.tree.set(k, "Nama Barang"):
-              _strip_rank_prefix(_dv29b.tree.set(k, "CEK"))
+              # v3.20.0 — sumber = teks MENTAH _cek_map (sel display
+              # bisa ringkas 'label +n' — mode tampilan tak memengaruhi
+              # asersi gabungan-segmen).
+              _strip_rank_prefix(_dv29b._cek_map.get(
+                  str(k), _dv29b.tree.set(k, "CEK")))
               for k in _dv29b.tree.get_children("")}
     check("(v3.11.7+v3.13.0) CEK 'Promix 04': SO 'input promix 04 dine "
           "in' → Promix 04 TETAP LABEL UTAMA + GABUNG-SEMUA-LABEL: "
@@ -4969,8 +4983,14 @@ def main():
             if dv.tree.set(_k30b, "Nama Barang") == barang:
                 # v3.11.27 — CEK display ber-prefiks 'Rank N · ' →
                 # dikupas (kolom Rank dihapus — peringkat di CEK).
+                # v3.20.0 — sumber CEK = teks MENTAH _cek_map (mode
+                # tampilan Ringkas memadatkan sel display 'label +n' —
+                # asersi gabungan-segmen menguji KONTRAK HITUNGAN,
+                # bukan mode tampilan).
                 return _k30b, {
-                    c: (_strip_rank_prefix(dv.tree.set(_k30b, c))
+                    c: (_strip_rank_prefix(
+                        dv._cek_map.get(str(_k30b),
+                                         dv.tree.set(_k30b, c)))
                         if c == "CEK" else dv.tree.set(_k30b, c))
                     for c in ("Satuan", "SO_H", "In_H", "Sistem",
                               "Deviasi", "CEK")}
@@ -5942,8 +5962,13 @@ def main():
     # v3.9.51: filter mengelompokkan per JENIS anomali, bukan per
     # kombinasi teks penuh) → pembanding rendered pun LABEL UTAMA.
     _vals31 = _dv31p._col_values("CEK")
-    _rendered31 = {_strip_rank_prefix(_dv31p.tree.set(k, "CEK")).split(" \u00b7 ")[0]
-                   for k in _dv31p.tree.get_children("")} - {""}
+    # v3.20.0 — label utama diambil dari teks MENTAH _cek_map (sel
+    # display ringkas 'label +n' → split(' · ')[0] tak lagi murni label
+    # utama di sel display).
+    _rendered31 = {_strip_rank_prefix(
+        _dv31p._cek_map.get(str(k), _dv31p.tree.set(k, "CEK"))
+    ).split(" \u00b7 ")[0]
+        for k in _dv31p.tree.get_children("")} - {""}
     check("(v3.11.7) Konsistensi filter CEK: nilai popup (label utama) == "
           "label utama baris yang dirender (tanpa phantom — grouping "
           "per jenis anomali tetap v3.9.51)",
@@ -6491,7 +6516,11 @@ def main():
         for _k33 in dv.tree.get_children(""):
             if dv.tree.set(_k33, "Nama Barang") == barang:
                 # v3.11.27 — kupas prefiks 'Rank N · ' display CEK.
-                return _strip_rank_prefix(dv.tree.set(_k33, "CEK"))
+                # v3.20.0 — sumber = teks MENTAH _cek_map (sel display
+                # bisa ringkas 'label +n' — kontrak gabungan-segmen
+                # diuji dari teks mentah).
+                return _strip_rank_prefix(
+                    dv._cek_map.get(str(_k33), dv.tree.set(_k33, "CEK")))
         return "<missing>"
 
     _top33a, _dv33a = _make_dv33(pd.DataFrame(_ROWS33), _det33)
@@ -7179,8 +7208,11 @@ def main():
                 # v3.9.51 — Stok Seharusnya keluar tampilan → Dev. Bulan
                 # Lalu (fixture ini tanpa tanggal negatif → '-')
                 # v3.11.27 — CEK display ber-prefiks 'Rank N · '.
-                return {c: (_strip_rank_prefix(dv.tree.set(_k38, c))
-                           if c == "CEK" else dv.tree.set(_k38, c))
+                # v3.20.0 — sumber CEK = teks MENTAH _cek_map (sel
+                # display bisa ringkas 'label +n').
+                return {c: (_strip_rank_prefix(
+                    dv._cek_map.get(str(_k38), dv.tree.set(_k38, c)))
+                    if c == "CEK" else dv.tree.set(_k38, c))
                         for c in ("CEK", "Dev. Bulan Lalu")}
         return None
 
@@ -12407,12 +12439,15 @@ def main():
     _dv61._sort_by("Deviasi", reverse=True, tree=_dv61.tree)
     root.update()
     check("(v3.11.30) Sort kolom lain → nilai CEK PER-BARIS ikut "
-          "barisnya (tabel datar tanpa layout pass; tanpa rank)",
+          "barisnya (tabel datar tanpa layout pass; tanpa rank; "
+          "v3.20.0 — sel display dibandingkan dgn _cek_disp_map — mode "
+          "Ringkas memadatkan sel, teks mentah tetap di _cek_map)",
           len(list(_dv61.tree.get_children(""))) == 5
           and all(str(_dv61.tree.set(_k61, "CEK"))
-                  == str(_dv61._cek_map.get(str(_k61), ""))
+                  == str(_dv61._cek_disp_map.get(str(_k61),
+                       _dv61._cek_map.get(str(_k61), "")))
                   for _k61 in _dv61.tree.get_children("")),
-          "CEK pasca-sort tak sinkron dgn _cek_map")
+          "CEK pasca-sort tak sinkron dgn _cek_disp_map")
 
     # --- (e) strip header kolom In (kiriman — bukan Stock) --------------
     check("(v3.9.51) Heading dinamis In: H=14 → In_13 / In_14 / In_15",
@@ -21591,8 +21626,10 @@ def main():
             _sn94 = _dv94d._row_snaps.get(str(_k94), {})
             if (str(_sn94.get("barang", "")) == barang
                     and str(_dv94d.tree.set(_k94, "Resto")) == resto):
+                # v3.20.0 — teks MENTAH _cek_map (sel display ringkas).
                 return _strip_rank_prefix(
-                    _dv94d.tree.set(_k94, "CEK"))
+                    _dv94d._cek_map.get(str(_k94),
+                                        _dv94d.tree.set(_k94, "CEK")))
         return "<missing>"
 
     check("(v3.11.9/3.11.22) §94-D1 segmen 'Beda dari Resto Lain': RA "
@@ -21628,8 +21665,10 @@ def main():
             _sn94 = _dv94d2._row_snaps.get(str(_k94), {})
             if (str(_sn94.get("barang", "")) == barang
                     and str(_dv94d2.tree.set(_k94, "Resto")) == resto):
+                # v3.20.0 — teks MENTAH _cek_map (sel display ringkas).
                 return _strip_rank_prefix(
-                    _dv94d2.tree.set(_k94, "CEK"))
+                    _dv94d2._cek_map.get(str(_k94),
+                                         _dv94d2.tree.set(_k94, "CEK")))
         return "<missing>"
 
     check("(v3.11.30) §94-D3 TANPA file deviasi bulan lalu → segmen TETAP "
@@ -21699,8 +21738,10 @@ def main():
             _sn94 = _dv94d4._row_snaps.get(str(_k94), {})
             if (str(_sn94.get("barang", "")) == barang
                     and str(_dv94d4.tree.set(_k94, "Resto")) == resto):
+                # v3.20.0 — teks MENTAH _cek_map (sel display ringkas).
                 return _strip_rank_prefix(
-                    _dv94d4.tree.set(_k94, "CEK"))
+                    _dv94d4._cek_map.get(str(_k94),
+                                         _dv94d4.tree.set(_k94, "CEK")))
         return "<missing>"
 
     def _cek94d4_raw(resto, barang):
@@ -22892,9 +22933,11 @@ def main():
     _vg98 = _dv98._merge_value_get(_kids98[0], "CEK",
                                    str(_t98.set(_kids98[0], "CEK")))
     check("(v3.11.27) §98-A4 _merge_value_get CEK: mengembalikan teks "
-          "PER-BARIS utuh dari _cek_map (auto-fit mengukur teks "
-          "sebenarnya; filter clone \u26f6 & sort membaca nilai baris)",
-          _vg98 == _dv98._cek_map.get(str(_kids98[0]), ""),
+          "PER-BARIS dari _cek_disp_map (v3.20.0 — WYSIWYG utk auto-fit "
+          "& filter clone ⛶; mode Lengkap = teks utuh dgn _cek_map "
+          "identik — perilaku lama)",
+          _vg98 == _dv98._cek_disp_map.get(
+              str(_kids98[0]), _dv98._cek_map.get(str(_kids98[0]), "")),
           f"vg={_vg98!r}")
 
     # ---- (B) scroll — nilai menempel baris (tabel datar) ------------------
@@ -23110,9 +23153,13 @@ def main():
             if str((_dv99._row_snaps.get(str(k)) or {})
                    .get("barang", "")) == "ZAYA"]
     check("(v3.11.30) §99-A2 CEK kini MURNI label/analisa baris (ZAYA "
-          "tanpa prefiks; sel CEK = teks _cek_map identik)",
+          "tanpa prefiks; sel CEK = teks display _cek_disp_map identik "
+          "— v3.20.0 mode Ringkas memadatkan sel, teks mentah di "
+          "_cek_map)",
           all(str(_t99.set(k, "CEK"))
-              == str(_dv99._cek_map.get(str(k), "")) for k in _z99)
+              == str(_dv99._cek_disp_map.get(
+                  str(k), _dv99._cek_map.get(str(k), "")))
+              for k in _z99)
           and all(not str(_t99.set(k, "CEK")).startswith("Rank ")
                   for k in _z99),
           f"zaya={[_t99.set(k, 'CEK')[:32] for k in _z99]}")
@@ -24880,7 +24927,10 @@ def main():
     wait_view(root, _dv109)
     _cek109 = ""
     for _k109 in _dv109.tree.get_children(""):
-        _cek109 = _dv109.tree.set(_k109, "CEK")
+        # v3.20.0 — teks MENTAH _cek_map (sel display ringkas 'label +n'
+        # — segmen detail Level ×N hidup di teks mentah/tooltip).
+        _cek109 = _dv109._cek_map.get(str(_k109),
+                                      _dv109.tree.set(_k109, "CEK"))
         break
     check("(v3.18.1) §109-B1: tab Deviasi PCS — CEK berlabel utama "
           "'Shift Deviasi' + segmen detail engine 'Level ×6,0 tgl 23 "
@@ -25555,11 +25605,13 @@ def main():
     _dv115._on_cek_filter(_bar115.selection())
     wait_view(root, _dv115)
     _kids115 = _dv115.tree.get_children("")
-    _cek_txt115 = (_dv115.tree.set(_kids115[0], "CEK")
+    _cek_txt115 = (_dv115._cek_map.get(str(_kids115[0]),
+                                       _dv115.tree.set(_kids115[0], "CEK"))
                    if _kids115 else "")
     check("(v3.19.1) §115-B2: pilih 'Shift Deviasi' → hanya baris "
           "ber-label itu (teks CEK utuh tetap ber-segmen angka — filter "
-          "tak mengubah tampilan sel)",
+          "tak mengubah tampilan sel; v3.20.0 — dibaca dari teks MENTAH "
+          "_cek_map, sel display bisa ringkas 'label +n')",
           len(_kids115) == 1
           and _cek_txt115.startswith("Shift Deviasi")
           and "Level \u00d76,0 tgl 23" in _cek_txt115,
