@@ -70,13 +70,6 @@ jobs:
           sudo apt-get install -y --no-install-recommends xvfb xauth \
             libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1
 
-      - name: Verifikasi PySide6 offscreen (UI produksi Qt)
-        run: |
-          QT_QPA_PLATFORM=offscreen .venv/bin/python -c \
-            "from PySide6.QtWidgets import QApplication; \
-             a = QApplication([]); print('PySide6 offscreen OK', \
-             a.platformName())"
-
       - name: Dependensi runtime + alat dev (ruff & Pillow dipin)
         run: |
           export PATH="$HOME/.local/bin:$PATH"
@@ -87,6 +80,13 @@ jobs:
           # diaktifkan penuh supaya cek visual tak dilewati).
           uv pip install --python .venv/bin/python -r requirements.txt
           uv pip install --python .venv/bin/python ruff==0.17.1 pillow psutil
+
+      - name: Verifikasi PySide6 offscreen (UI produksi Qt)
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python -c \
+            "from PySide6.QtWidgets import QApplication; \
+             a = QApplication([]); print('PySide6 offscreen OK', \
+             a.platformName())"
 
       - name: Verifikasi tkinter + Tk 9 (paritas per-cell tag suite)
         run: |
