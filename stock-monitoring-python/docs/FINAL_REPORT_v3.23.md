@@ -143,3 +143,43 @@ Perbaikan hasil audit: kolom internal `__iid` kini disembunyikan.
   smoke §8-§9).
 - Lanjutan opsional: memo per-df LRU (§109-C1), filter async (900k),
   cache eviction untuk mesin 4 GB.
+
+---
+
+## M. ADDENDUM — DEEP AUDIT v3.23.2 (audit mendalam pasca-laporan)
+
+User: *"Deep audit dan fix dan push to github repo stock monitoring"*.
+
+**Hasil audit lingkup penuh (semua bukti lokal + CI):**
+
+| Area | Hasil | Bukti |
+|---|---|---|
+| Suite Tk penuh (§109-C1 termasuk) | **1775/1775 PASS, EXIT=0** | `/tmp/suite_tk.log` — §109-C1 PASS, race memo TAK muncul lagi |
+| TRACE-TEMP residue anomali_shift | BERSIH (0) | rg `_trace_call` src/ tools/ = 0 |
+| parity engine | 23/23 PASS | test_engine_parity (27,9s) |
+| test_ui_qt | 47/47 PASS | offscreen 2,9s |
+| smoke mode | 23/23 + EXIT propagation teruji 2 sisi | 22/23→EXIT=1 · 23/23→EXIT=0 |
+| ruff | 140 ≤ baseline 201 (0 isu serius — semua gaya) | `--statistics`: BLE001/RUF100/ISC004/PLC0414 dst |
+| secrets/token di source & tracked files | BERSIH (0) | rg `ghp_…` = 0 |
+| hardcoded path | hanya komentar docstring historis | rg `/home/z` |
+| tkinter di business | hanya lazy-guard ImportError followup + docstring (kontrak v3.23.1) | sed 330-365 followup.py |
+| atomic write | os.replace di semua modul persisten | followup.py:360,929 · app.py:363,575 |
+| spec PyInstaller | excludes=["tkinter"] terdokumentasi + guard CI entry run_app.py | stock-monitoring.spec:143 |
+
+**Dua temuan diperbaiki (v3.23.2):**
+
+1. **P0 `run_app.py` exit-code propagation** — `main()` polos membuang
+   hasil smoke → gerbang `build_exe._smoke_binary` (`ok = rc == 0`)
+   false-negative: EXE gagal smoke tetap "lulus". Fix
+   `raise SystemExit(main())` — teruji dua sisi.
+2. **Smoke `no_crash_log_after_close` uji DELTA** `_crash_sig(size,mtime_ns)`
+   — crash.log basi dari run lama tidak lagi memicu false-positive
+   "BARU tertulis saat close" (tetap di-flag startup, semestinya).
+
+**Fix mengikuti (v3.23.2-a):** kontrak §76l headline README ROOT wajib
+ikut APP_VERSION — bump versi tanpa update headline membuat CI merah
+4df5c39 (1774/1775, hanya §76l). Diperbaiki root+app README; pelajaran
+tercatat: dua kontrak sinkron versi = CHANGELOG §1 + README ROOT §76l.
+
+Re-dispatch build EXE di c052439 membuktikan HEAD final terbangun +
+smoke binary lulus.
