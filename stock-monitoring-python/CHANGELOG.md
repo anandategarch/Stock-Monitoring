@@ -3,6 +3,24 @@
 Versi kanonik: `APP_VERSION` di `src/version.py` (v3.22.0 — dipindah dari `src/ui/app.py`; sumber tunggal netral yang dibaca UI Qt, banner pipeline, dan version-stamping EXE).
 Riwayat lengkap per-commit: `git log --oneline`.
 
+## v3.22.1 — PRIORITAS P1: IDENTIFIKASI KATEGORI MANUAL parity PENUH di UI Qt (modul murni BERSAMA Tk) + BENCHMARK Qt 100k–900k + decoupling launcher
+
+User: *"FOLLOW-UP MASTER TASK — FINALISASI MIGRASI STOCK MONITORING KE PySide6 … KEMBALIKAN FITUR IDENTIFIKASI KATEGORI MANUAL … Jangan membuat implementasi baru yang berbeda hasil dari UI lama. Gunakan satu sumber kebenaran"*.
+
+**(1) `src/ui/kategori_manual.py` BARU — logika murni DIEKSTRAK PERSIS dari metode class App Tk** (era v3.11.7→v3.11.58; pandas/stdlib saja — TANPA widget/import-tkinter, hidup headless): persistence KategoriManual (read-modify-write ATOMIK .bak+tmp+os.replace) + kategori_seen.json (baseline penanda BARU per-run, seen PRA-perluasan di-cache per frame — v3.11.58) + match whitelist/exclude 42.17 versi-toleran (prefix+family) + `rows_4217` (barang bersaldo; buang non-stok supplies/cost/asset di awal; kategori efektif manual > app-run; sort ✗ belum-weekly → blank → BARU → nama) + `apply_live`/`revert_live` (INSTANT-APPLY / INSTANT-REVERT ke append1_df in-place — mirror pipeline LANGKAH 5d, kunci kanonik norm_nama_barang_key, snapshot pra-manual per sesi) + `kategori_values` (rekap kanonik di depan — v3.11.45). `src/ui/app.py` Tk kini WRAPPER TIPIS (semua metode `_kat*`/`_kategori_*` mendelegasi; konstanta = alias modul) — hasil data IDENTIK karena satu sumber; seluruh cek kategori suite Tk (§92/§94 dst) tetap hijau.
+
+**(2) `src/ui_qt/views/config_view.py` — fitur KATEGORI MANUAL kembali di UI Qt** (audit: sebelumnya belum diimplementasikan): kartu dua-pane — KIRI daftar barang bersaldo 42.17 (Kategori 42.17 · Kategori (app) · kolom "Di Deviasi Weekly" ✓/✗ · Saldo · Status BARU; pewarnaan BARU/✗ merah + blank amber) + pencarian live + dropdown filter kategori 42.17 (DEFAULT Whitelist 42.17 — scope pipeline; '(Tanpa Kategori 42.17)'; seleksi dipertahankan) + tombol ✕ reset; KANAN mapping manual tersimpan + ✏️ Edit (prefill) + 🗑 Hapus (konfirmasi ask_yes_no); 🎯 Identifikasi multi-select via dialog combobox EDITABLE (nilai data+manual, rekap kanonik depan); toolbar card ↻ Reload Config (parity `_load_config_to_form`); INSTANT-APPLY setelah identify/edit (refresh deviasi GR/PCS · pivot · nominal · rekap selisih IN) + INSTANT-REVERT hapus (snapshot sesi; pesan jujur bila lintas-sesi); status bar card (n barang · n belum-weekly · n tanpa kategori · n BARU · n non-stok dibuang · n mapping).
+
+**(3) `on_kategori_manual_changed` di 3 view Qt tersisa** (deviasi sudah ada): pivot (repopulate dropdown + dirty-refresh) · nominal (repopulate + antre `_pending` saat busy) · rekap selisih IN (invalidasi cache `_kategori_map`/`_cached_base*` — v3.11.58: dulu TERLEWAT di Tk, kini paritas) — mapping dari Config Qt LANGSUNG mengalir ke semua tab tanpa re-run pipeline.
+
+**(4) `benchmarks/benchmark_views_qt.py` BARU — benchmark UI PRODUKSI Qt** (BUKAN benchmark Tk lama; offscreen + glvnd-vendor bootstrap): 100k/300k/600k/900k (`--target-rows`) — startup · first render (async) · **COMPUTE vs RENDER DIPISAH** (wrapper timing `_compute_pivot`/`_prepare_rows` vs `_render_rows`) · rerender cache-HIT · filter render · sort dua-arah · scroll 30 langkah (max gap step) · event-loop gap selama render async (UI tak membeku) · pivot freeze-pane render · peak RSS (psutil sampler 50ms) · JSON hasil ke benchmarks/results/ (gitignored, laporan di commit).
+
+**(5) UI/UX P2**: ikon vektor BARU `target`/`edit`/`trash` (QPainter — emoji bukan pengganti ikon utama bila vektor tersedia) dipasang di tombol 🎯/✏️/🗑 card kategori.
+
+Hasil benchmark Qt 100k (replika runner, offscreen): startup 0.27s · first render 2.58s (compute 2.13 / render 0.21 — 88% waktu di worker thread, UI thread hanya 0.21s) · rerender cache-hit 0.24s · filter 0.46s · sort 2×0.09s · scroll 30 langkah max-gap 0.01s · pivot 0.25s · peak RSS 322MB. Skala 300k/600k/900k: lihat pesan commit.
+
+Verifikasi: ruff ≤ baseline · py_compile semua · test_ui_qt **47 PASS 0 FAIL** (baru §O 8 cek kategori: struktur baris · baseline seen · filter default · identify→persist+instant-apply (8 baris append1 bermutasi) · tabel mapping+warna · hapus ber-konfirmasi · nilai dialog) · test_mock ALL PASS · suite Tk penuh re-run (lihat commit).
+
 ## v3.22.0 — FINALISASI MIGRASI PySide6: SELURUH ENTRY PRODUKSI DIALIHKAN KE UI Qt + `test_ui_qt.py` DI CI
 
 User: *"FOLLOW-UP MASTER TASK — FINALISASI MIGRASI STOCK MONITORING KE PySide6 … validasi dan double cek dan kerjakan dan push bertahap"*.

@@ -1,9 +1,21 @@
 """views/config_view.py — tab ⚙️ Config (PySide6).
 
-Lokasi data (RootPath) + Auto File Deviasi Bulan Lalu + Info config.
-Identifikasi kategori manual (tree besar + dialog) menyusul wave
-berikutnya; kartu dasar dipertahankan supaya alur RootPath + dev
-bulanan tetap hidup.
+v3.22.1 — PARITY PENUH fitur Config Tk (deep-audit finalisasi):
+- Lokasi Data (RootPath) + ↻ Reload Config + 💾 Simpan Config.
+- Auto File Deviasi Bulan Lalu (folder + jumlah 1–12 + Muat Sekarang).
+- **Identifikasi Kategori Manual** (dulu hilang di Qt — fitur v3.11.7
+  s.d. v3.11.58 Tk): daftar barang bersaldo 42.17 (folder '6. 42.17')
+  + Kategori 42.17 + Kategori (app) + kolom "Di Deviasi Weekly" + Saldo
+  + Status BARU + pencarian + filter dropdown (default Whitelist 42.17)
+  + 🎯 Identifikasi (multi-select) + ✏️ Edit + 🗑 Hapus + instant-apply
+  / instant-revert (mapping LANGSUNG diterapkan ke deviasi GR/PCS ·
+  pivot · nominal · rekap selisih IN — tanpa re-run pipeline) +
+  persistence config.json key 'KategoriManual' + baseline
+  kategori_seen.json (penanda BARU per-run).
+- Info Config (read-only, tanpa key KategoriManual).
+
+Logika murni = src/ui/kategori_manual.py (SATU sumber kebenaran —
+dipakai bersama UI Tk; hasil data identik, tanpa implementasi kedua).
 """
 from __future__ import annotations
 
@@ -12,6 +24,8 @@ import logging
 
 import pandas as pd
 from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -21,11 +35,78 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.ui import kategori_manual as _katman
+
+from ..icons import make_qicon
 from ..shared import config_path
-from ..widgets import Card, DataTable, icon_header, info_box, warn_box
+from ..widgets import (
+    Card,
+    DataTable,
+    ask_yes_no,
+    error_box,
+    icon_header,
+    info_box,
+    warn_box,
+)
 from ..workers import FunctionWorker, parse_deviasi_file_job
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt.config")
+
+# Kolom daftar kiri — parity Tk kat_4217_tree (barang/kat4217/katapp/
+# weekly/saldo/status).
+_KAT_COLS = ["Nama Barang", "Kategori 42.17", "Kategori (app)",
+             "Di Deviasi Weekly", "Saldo", "Status"]
+
+
+class _KategoriDialog(QDialog):
+    """Dialog pilih kategori (parity Tk _kategori_dialog) — combobox
+    EDITABLE (nilai dari data + mapping manual; user boleh mengetik
+    kategori baru mis. 'BEBAN GAS - RESTO')."""
+
+    def __init__(self, parent, title: str, items: list,
+                 values: list, current: str = "") -> None:
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.setModal(True)
+        self.setMinimumWidth(420)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(6)
+        lay.addWidget(QLabel("Barang:"))
+        preview = (items[0] if len(items) == 1
+                   else f"{len(items)} barang dipilih")
+        lbl = QLabel(preview)
+        lbl.setObjectName("hint")
+        lbl.setWordWrap(True)
+        lay.addWidget(lbl)
+        lay.addWidget(QLabel("Kategori:"))
+        self.combo = QComboBox()
+        self.combo.setEditable(True)
+        self.combo.addItems(values)
+        self.combo.setCurrentText(current)
+        lay.addWidget(self.combo)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        b_ok = QPushButton("Simpan")
+        b_ok.setObjectName("accent")
+        b_ok.clicked.connect(self._ok)
+        row.addWidget(b_ok)
+        b_cancel = QPushButton("Batal")
+        b_cancel.clicked.connect(self.reject)
+        row.addWidget(b_cancel)
+        lay.addLayout(row)
+        self._value: str | None = None
+
+    def _ok(self) -> None:
+        v = self.combo.currentText().strip()
+        if not v:
+            warn_box(self, "Validasi", "Kategori tidak boleh kosong.")
+            return
+        self._value = v
+        self.accept()
+
+    def value(self) -> str | None:
+        return self._value
 
 
 class ConfigViewQt(QWidget):
@@ -34,6 +115,13 @@ class ConfigViewQt(QWidget):
         super().__init__(parent)
         self.ctx = ctx
         self._worker = None
+        # Kategori manual — state sesi (parity atribut App Tk)
+        self._kat_rows: list = []
+        self._kat_n_buang = 0
+        self._kat_seen_frame = None          # identitas frame 42.17 run
+        self._kat_seen_at_run = None         # seen PRA-perluasan (v3.11.58)
+        self._kat_pra_manual: dict = {}      # snapshot pra-manual (revert)
+        self._kat_map_rows: list = []        # baris mapping (kanan)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 8)
@@ -51,6 +139,11 @@ class ConfigViewQt(QWidget):
         b_browse = QPushButton("📂 Browse…")
         b_browse.clicked.connect(self._browse)
         row.addWidget(b_browse)
+        b_reload = QPushButton("↻ Reload Config")
+        b_reload.setToolTip("Baca ulang config.json ke form (buangkan "
+                            "perubahan yang belum disimpan)")
+        b_reload.clicked.connect(self._load_current)
+        row.addWidget(b_reload)
         b_save = QPushButton("💾 Simpan Config")
         b_save.setObjectName("accent")
         b_save.clicked.connect(self._save)
@@ -81,6 +174,9 @@ class ConfigViewQt(QWidget):
         l2.addWidget(self._lbl_dev)
         root.addWidget(c2)
 
+        # --- Identifikasi Kategori Manual (v3.22.1 — parity Tk) ----
+        root.addWidget(self._build_kategori_card(), 1)
+
         # --- Info ----------------------------------------------------
         c3 = Card()
         l3 = c3._lay
@@ -91,9 +187,436 @@ class ConfigViewQt(QWidget):
         root.addWidget(c3, 1)
 
         self._load_current()
+        # Data pipeline baru → refresh card kategori (parity Tk
+        # _on_pipeline_done → _refresh_kategori_manual_card).
+        ctx.data_ready.connect(self._refresh_kategori_manual_card)
+
+    # ============================================================
+    # Card: Identifikasi Kategori Manual
+    # ============================================================
+    def _build_kategori_card(self) -> QWidget:
+        c = Card()
+        lay = c._lay
+        lay.addWidget(icon_header("Identifikasi Kategori Manual", "target"))
+        desc = QLabel(
+            "Daftar barang bersaldo dari file 42.17 — kolom ✓/✗ = nama "
+            "ada/belum di folder deviasi weekly (✗ merah di urutan paling "
+            "atas, disusul tanpa kategori → BARU → nama). Default filter = "
+            "Whitelist 42.17 (scope pipeline — sama seperti filter "
+            "kategori 42.17). Baris amber belum punya kategori app: klik "
+            "🎯 Identifikasi… untuk mengisi (prioritas tertinggi, "
+            "diterapkan mulai run pipeline berikutnya); mapping bisa "
+            "diedit / dihapus kapan saja.")
+        desc.setObjectName("hint")
+        desc.setWordWrap(True)
+        lay.addWidget(desc)
+
+        grid = QHBoxLayout()
+        grid.setSpacing(10)
+
+        # KIRI — barang bersaldo 42.17
+        left = QVBoxLayout()
+        left.addWidget(QLabel("Barang bersaldo 42.17 (folder "
+                              "'6. 42.17')"))
+        srow = QHBoxLayout()
+        self._kat_search = QLineEdit()
+        self._kat_search.setPlaceholderText("Cari nama barang / "
+                                            "kategori…")
+        self._kat_search.textChanged.connect(self._kategori_filter_apply)
+        self._kat_search.returnPressed.connect(self._kategori_filter_apply)
+        srow.addWidget(self._kat_search, 1)
+        self._kat_4217_filter = QComboBox()
+        self._kat_4217_filter.setMinimumWidth(150)
+        self._kat_4217_filter.currentIndexChanged.connect(
+            self._kategori_filter_apply)
+        srow.addWidget(self._kat_4217_filter)
+        b_clear = QPushButton()
+        b_clear.setIcon(make_qicon("close", 14))
+        b_clear.setToolTip("Kosongkan pencarian + kembalikan filter "
+                           "kategori 42.17 ke default (Whitelist 42.17)")
+        b_clear.clicked.connect(self._kategori_search_clear)
+        srow.addWidget(b_clear)
+        left.addLayout(srow)
+        self._kat_tbl = DataTable()
+        self._kat_tbl.setEditTriggers(
+            self._kat_tbl.EditTrigger.NoEditTriggers)
+        self._kat_tbl.model_().set_dataframe(pd.DataFrame(
+            columns=_KAT_COLS))
+        self._kat_tbl.model_().set_row_colors(self._kat_row_colors)
+        left.addWidget(self._kat_tbl, 1)
+        lbtn = QHBoxLayout()
+        self._btn_ident = QPushButton("🎯 Identifikasi…")
+        self._btn_ident.setObjectName("accent")
+        self._btn_ident.setIcon(make_qicon("target", 14))
+        self._btn_ident.clicked.connect(self._kategori_identify)
+        lbtn.addWidget(self._btn_ident)
+        lbtn.addStretch(1)
+        left.addLayout(lbtn)
+        grid.addLayout(left, 3)
+
+        # KANAN — mapping manual tersimpan
+        right = QVBoxLayout()
+        right.addWidget(QLabel("Mapping manual tersimpan (config.json)"))
+        self._kat_map_tbl = DataTable()
+        self._kat_map_tbl.setEditTriggers(
+            self._kat_map_tbl.EditTrigger.NoEditTriggers)
+        self._kat_map_tbl.model_().set_dataframe(pd.DataFrame(
+            columns=["Nama Barang", "Kategori manual"]))
+        right.addWidget(self._kat_map_tbl, 1)
+        rbtn = QHBoxLayout()
+        self._btn_edit = QPushButton("✏️ Edit…")
+        self._btn_edit.setIcon(make_qicon("edit", 14))
+        self._btn_edit.clicked.connect(self._kategori_edit)
+        rbtn.addWidget(self._btn_edit)
+        self._btn_del = QPushButton("🗑 Hapus")
+        self._btn_del.setIcon(make_qicon("trash", 14))
+        self._btn_del.clicked.connect(self._kategori_delete)
+        rbtn.addWidget(self._btn_del)
+        rbtn.addStretch(1)
+        right.addLayout(rbtn)
+        grid.addLayout(right, 2)
+
+        wrap = QWidget()
+        h = QHBoxLayout(wrap)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addLayout(grid)
+        lay.addWidget(wrap, 1)
+
+        self._kat_status = QLabel("—")
+        self._kat_status.setObjectName("hint")
+        self._kat_status.setWordWrap(True)
+        lay.addWidget(self._kat_status)
+        return c
 
     # ------------------------------------------------------------
+    # Data / rows
+    # ------------------------------------------------------------
+    def _kategori_has_data(self) -> bool:
+        df = self.ctx.kategori_4217_df
+        return (df is not None and not getattr(df, "empty", True)
+                and "Nama Barang" in getattr(df, "columns", []))
+
+    def _refresh_kategori_manual_card(self) -> None:
+        """Isi ulang daftar 42.17 + mapping + status (parity Tk
+        _refresh_kategori_manual_card — termasuk baseline seen per-run
+        v3.11.58: seen PRA-perluasan di-cache per frame; perluasan file
+        hanya saat data 42.17 berganti)."""
+        try:
+            seen = _katman.seen_load(config_path())
+            frame = self.ctx.kategori_4217_df
+            run_baru = (frame is not None
+                        and frame is not self._kat_seen_frame)
+            if run_baru:
+                self._kat_seen_frame = frame
+                self._kat_seen_at_run = seen
+            seen_ref = self._kat_seen_at_run
+            rows, n_buang = _katman.rows_4217(
+                frame, self.ctx.append1_df,
+                _katman.manual_map(config_path()), seen_ref,
+                self.ctx.rekap_barangs)
+            self._kat_rows = rows
+            self._kat_n_buang = n_buang
+            if run_baru and rows:
+                cur = {_katman.kat_norm(r["barang"]) for r in rows}
+                if seen is None:
+                    _katman.seen_save(config_path(), cur)
+                elif not cur <= seen:
+                    _katman.seen_save(config_path(), seen | cur)
+            self._kat_4217_refresh_filter_values(rows)
+            self._kat_populate_4217_tree()
+            km = _katman.manual_map(config_path())
+            self._kat_map_rows = [(k, km[k]) for k in sorted(km)]
+            map_df = pd.DataFrame(
+                self._kat_map_rows, columns=["Nama Barang",
+                                             "Kategori manual"])
+            self._kat_map_tbl.model_().set_dataframe(
+                map_df if not map_df.empty
+                else pd.DataFrame(columns=["Nama Barang",
+                                           "Kategori manual"]))
+            n_blank = sum(1 for r in rows if r["blank"])
+            n_baru = sum(1 for r in rows if r["baru"])
+            n_nowk = sum(1 for r in rows if not r["inweekly"])
+            buang = (f" · {n_buang} non-stok dibuang" if n_buang
+                     else "")
+            self._kat_status.setText(
+                f"{len(rows)} barang bersaldo 42.17 · {n_nowk} belum "
+                f"di deviasi weekly · {n_blank} tanpa kategori (perlu "
+                f"identifikasi) · {n_baru} BARU{buang} · {len(km)} "
+                "mapping manual tersimpan — mapping/edit/hapus LANGSUNG "
+                "diterapkan ke tab aktif (deviasi GR/PCS · pivot · "
+                "nominal · rekap selisih IN) dan permanen di run "
+                "pipeline berikutnya.")
+        except Exception:
+            _LOG.exception("refresh kategori manual card gagal")
+            self._kat_status.setText("⚠ Gagal menyegarkan daftar "
+                                     "kategori (lihat log).")
+
+    def _kat_row_colors(self, rec: dict):
+        """Pewarnaan baris (parity tag Tk): BARU/✗-weekly merah,
+        blank amber."""
+        try:
+            iid = str(rec.get("__iid", ""))
+            idx = int(iid.replace("kat_", "")) if iid.startswith(
+                "kat_") else -1
+            r = self._kat_rows[idx] if 0 <= idx < len(
+                self._kat_rows) else None
+            if r is None:
+                return (None, None, False)
+            if r["baru"] or not r["inweekly"]:
+                return ("#b91c1c", None, False)
+            if r["blank"]:
+                return ("#b45309", None, False)
+        except Exception:
+            pass
+        return (None, None, False)
+
+    def _kat_4217_refresh_filter_values(self, rows: list) -> None:
+        """Segarkan combobox filter kategori 42.17 (parity Tk): default
+        'Whitelist 42.17' + 'Semua' + kategori unik + '(Tanpa Kategori
+        42.17)' bila ada baris kosong; seleksi valid dipertahankan."""
+        vals = [_katman.KAT_4217_FILTER_WL, _katman.KAT_4217_FILTER_ALL]
+        vals.extend(sorted({r["kat4217"] for r in rows if r["kat4217"]}))
+        if any(not r["kat4217"] for r in rows):
+            vals.append(_katman.KAT_4217_FILTER_BLANK)
+        cb = self._kat_4217_filter
+        cb.blockSignals(True)
+        cur = cb.currentText()
+        if [cb.itemText(i) for i in range(cb.count())] != vals:
+            cb.clear()
+            cb.addItems(vals)
+        if cur not in vals:
+            cb.setCurrentText(_katman.KAT_4217_FILTER_WL)
+        else:
+            cb.setCurrentText(cur)
+        cb.blockSignals(False)
+
+    def _kategori_filter_apply(self, *_a) -> None:
+        """Pencarian + dropdown — repopulasi tanpa recompute rows /
+        tanpa menyentuh file seen (parity Tk)."""
+        if self._kat_rows or self._kategori_has_data():
+            self._kat_populate_4217_tree()
+
+    def _kategori_search_clear(self) -> None:
+        self._kat_search.clear()
+        self._kat_4217_filter.setCurrentText(
+            _katman.KAT_4217_FILTER_WL)
+        self._kategori_filter_apply()
+
+    def _kat_populate_4217_tree(self) -> None:
+        """Isi tabel daftar 42.17 dari self._kat_rows dgn FILTER aktif
+        (pencarian substring case-insensitive atas nama + kategori 42.17
+        + kategori app — AND dropdown kategori 42.17)."""
+        rows = self._kat_rows
+        q = self._kat_search.text().strip().lower()
+        _f42 = (self._kat_4217_filter.currentText().strip()
+                or _katman.KAT_4217_FILTER_ALL)
+        wl = _katman.whitelist(config_path())
+        shown: list[dict] = []
+        for i, r in enumerate(rows):
+            if q and q not in " ".join(
+                    (r["barang"], r["kat4217"],
+                     r["katapp"])).lower():
+                continue
+            if _f42 == _katman.KAT_4217_FILTER_BLANK:
+                if r["kat4217"]:
+                    continue
+            elif _f42 == _katman.KAT_4217_FILTER_WL:
+                if (not r["kat4217"]
+                        or not _katman.whitelist_match(r["kat4217"],
+                                                       wl)):
+                    continue
+            elif _f42 != _katman.KAT_4217_FILTER_ALL \
+                    and r["kat4217"] != _f42:
+                continue
+            r2 = dict(r)
+            r2["__i"] = i
+            shown.append(r2)
+        if rows and not shown:
+            shown = [{"barang": f"(tidak ada barang cocok filter "
+                                f"'{q or _f42}')", "__i": -1}]
+        if not rows and not self._kategori_has_data():
+            shown = [{"barang": "(belum ada data 42.17 — jalankan "
+                                "MULAI PROSES)", "__i": -1}]
+        df = pd.DataFrame([{
+            "Nama Barang": r.get("barang", ""),
+            "Kategori 42.17": r.get("kat4217", "") or "-",
+            "Kategori (app)": r.get("katapp", "") or "-",
+            "Di Deviasi Weekly": ("✓" if r.get("inweekly")
+                                  else "✗"),
+            "Saldo": _katman.fmt_saldo(r.get("saldo", 0)),
+            "Status": "BARU" if r.get("baru") else "",
+            "__iid": f"kat_{r.get('__i', -1)}",
+        } for r in shown])
+        self._kat_tbl.model_().set_row_key_column("__iid")
+        self._kat_tbl.model_().set_dataframe(
+            df if not df.empty else pd.DataFrame(columns=_KAT_COLS))
+
+    def _kat_selected_rows(self) -> list[dict]:
+        """Baris data terpilih di daftar kiri (via __iid)."""
+        sm = self._kat_tbl.selectionModel()
+        if sm is None:
+            return []
+        out = []
+        df = self._kat_tbl.model_().dataframe
+        if df is None or df.empty or "__iid" not in df.columns:
+            return []
+        col = list(df.columns).index("__iid")
+        for idx in sm.selectedRows(0):
+            iid = str(df.iat[idx.row(), col])
+            if iid.startswith("kat_"):
+                i = int(iid[4:])
+                if 0 <= i < len(self._kat_rows):
+                    out.append(self._kat_rows[i])
+        return out
+
+    # ------------------------------------------------------------
+    # Aksi: Identifikasi / Edit / Hapus
+    # ------------------------------------------------------------
+    def _kategori_identify(self) -> None:
+        """🎯 Identifikasi — barang terpilih diberi kategori (multi-
+        select: semua terpilih dapat kategori sama; boleh menimpa yang
+        sudah ber-kategori — prioritas tertinggi LANGKAH 5d)."""
+        items = [r["barang"] for r in self._kat_selected_rows()]
+        if not items:
+            warn_box(self, "Identifikasi Kategori",
+                     "Pilih dulu barang (bisa lebih dari satu) di "
+                     "daftar 'Barang bersaldo 42.17'.")
+            return
+        kat = self._kategori_dialog("Identifikasi Kategori", items)
+        if not kat:
+            return
+        if self._kategori_manual_save({b: kat for b in items}):
+            n = self._apply_kategori_manual_live()
+            self.ctx.log(f"[KATEGORI MANUAL] {len(items)} barang → "
+                         f"'{kat}' (config.json · {n:,} baris langsung "
+                         "diterapkan ke tampilan aktif)")
+            self.ctx.set_status(
+                f"✓ {len(items)} barang → kategori '{kat}' "
+                f"({n:,} baris langsung diterapkan)", "done")
+
+    def _kategori_edit(self) -> None:
+        """✏️ Edit — ubah kategori mapping tersimpan (dialog ter-prefill
+        nilai lama; batal = mapping sebelumnya tak tersentuh)."""
+        sel = self._kat_selected_map_rows()
+        if not sel:
+            warn_box(self, "Edit Kategori Manual",
+                     "Pilih mapping yang mau diedit di daftar 'Mapping "
+                     "manual tersimpan'.")
+            return
+        updates = {}
+        for name, old in sel:
+            kat = self._kategori_dialog("Edit Kategori Manual", [name],
+                                        current=old)
+            if not kat:
+                return
+            updates[name] = kat
+        if updates and self._kategori_manual_save(updates):
+            n = self._apply_kategori_manual_live()
+            self.ctx.log(f"[KATEGORI MANUAL] {len(updates)} mapping "
+                         f"diubah (config.json · {n:,} baris langsung "
+                         "diterapkan)")
+
+    def _kategori_delete(self) -> None:
+        """🗑 Hapus — buang mapping manual (barang kembali ke kategori
+        otomatis; INSTANT-REVERT v3.11.58: nilai pra-manual dipulihkan
+        dari snapshot sesi bila ada)."""
+        sel = self._kat_selected_map_rows()
+        if not sel:
+            warn_box(self, "Hapus Kategori Manual",
+                     "Pilih mapping yang mau dihapus di daftar 'Mapping "
+                     "manual tersimpan'.")
+            return
+        names = [n for n, _k in sel]
+        msg = (f"Hapus identifikasi manual utk:\n\n{names[0]}?"
+               if len(names) == 1
+               else f"Hapus {len(names)} identifikasi manual?")
+        if not ask_yes_no(self, "Hapus Kategori Manual", msg):
+            return
+        if self._kategori_manual_save({}, removes=names):
+            n = _katman.revert_live(self.ctx.append1_df, names,
+                                    self._kat_pra_manual)
+            self._refresh_kategori_manual_card()
+            extra = ("" if n else
+                     " — nilai otomatis tidak tersimpan di sesi ini, "
+                     "sepenuhnya segar setelah run pipeline berikutnya")
+            self.ctx.log(f"[KATEGORI MANUAL] {len(names)} mapping "
+                         f"dihapus (config.json · {n:,} baris "
+                         f"dipulihkan ke kategori otomatis "
+                         f"pra-manual{extra})")
+
+    def _kat_selected_map_rows(self) -> list:
+        """(nama, kategori) mapping terpilih di daftar kanan."""
+        sm = self._kat_map_tbl.selectionModel()
+        if sm is None:
+            return []
+        out = []
+        df = self._kat_map_tbl.model_().dataframe
+        if df is None or df.empty:
+            return []
+        for idx in sm.selectedRows(0):
+            try:
+                out.append((str(df.iat[idx.row(), 0]),
+                            str(df.iat[idx.row(), 1])))
+            except Exception:
+                pass
+        return out
+
+    def _kategori_dialog(self, title: str, items: list,
+                         current: str = "") -> str | None:
+        """Dialog pilih kategori — nilai dari data run + mapping manual
+        (rekap kanonik di depan; editable)."""
+        values = _katman.kategori_values(self.ctx.append1_df,
+                                         _katman.manual_map(config_path()))
+        dlg = _KategoriDialog(self, title, items, values, current)
+        ok = dlg.exec()
+        return dlg.value() if ok else None
+
+    # ------------------------------------------------------------
+    # Persistence + instant apply/revert
+    # ------------------------------------------------------------
+    def _kategori_manual_save(self, updates: dict, removes=()) -> bool:
+        """Tulis mapping manual ke config.json (delegasi modul murni;
+        error → dialog). Refresh card saat sukses (parity Tk)."""
+        ok, err = _katman.manual_save(config_path(), updates, removes)
+        if not ok:
+            error_box(self, "Gagal Simpan", err)
+            return False
+        self._refresh_kategori_manual_card()
+        return True
+
+    def _apply_kategori_manual_live(self) -> int:
+        """Terapkan KategoriManual ke ctx.append1_df in-place + refresh
+        view ber-kategori (INSTANT-APPLY v3.11.44 — parity Tk)."""
+        n = _katman.apply_live(self.ctx.append1_df,
+                               _katman.manual_map(config_path()),
+                               self._kat_pra_manual)
+        for view in self._kategori_views():
+            fn = getattr(view, "on_kategori_manual_changed", None)
+            if callable(fn):
+                try:
+                    fn()
+                except Exception:
+                    _LOG.debug("on_kategori_manual_changed gagal",
+                               exc_info=True)
+        return n
+
+    def _kategori_views(self) -> list:
+        """View ber-kategori (deviasi GR/PCS · pivot · nominal · rekap
+        selisih IN) — dari MainWindow._views bila tersedia."""
+        win = self.window()
+        views = getattr(win, "_views", None)
+        if isinstance(views, dict):
+            return [views[k] for k in ("dev_gr", "dev_pcs", "pivot",
+                                       "nominal", "in_selisih")
+                    if k in views]
+        return []
+
+    # ------------------------------------------------------------
+    # Lokasi Data (RootPath) + Reload
+    # ------------------------------------------------------------
     def _load_current(self) -> None:
+        """Isi form dari config.json (juga tombol ↻ Reload Config —
+        parity Tk _load_config_to_form)."""
         try:
             with open(config_path(), encoding="utf-8") as f:
                 cfg = json.load(f)
@@ -105,6 +628,7 @@ class ConfigViewQt(QWidget):
                      [:200]}
                     for k, v in cfg.items() if k != "KategoriManual"]
             self._info.model_().set_dataframe(pd.DataFrame(rows))
+            self._refresh_kategori_manual_card()
         except Exception as e:
             warn_box(self, "Config", f"Gagal membaca config.json: {e}")
 
@@ -128,9 +652,13 @@ class ConfigViewQt(QWidget):
             info_box(self, "Config", "config.json disimpan. Jalankan "
                      "ulang pipeline untuk data baru.")
             self.ctx.config_saved.emit()
+            self._refresh_kategori_manual_card()
         except Exception as e:
             warn_box(self, "Config", f"Gagal menyimpan: {e}")
 
+    # ------------------------------------------------------------
+    # Dev Bulanan
+    # ------------------------------------------------------------
     def _load_dev(self) -> None:
         """AUDIT FIX: auto_bulanan_paths menerima TUPLE
         (folder, (tahun, bulan), jumlah) — dulu dict → KeyError: 0 →

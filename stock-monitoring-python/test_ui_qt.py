@@ -30,6 +30,9 @@ Verifikasi wajib (kontrak finalisasi):
       tanpa crash.log).
   §N  Sanity entry produksi: run_app.py/MULAI.bat mengarah ke src.ui_qt
       (bukan src.ui) — gerbang quality-gate finalisasi.
+  §O  Identifikasi Kategori Manual (v3.22.1 — parity Tk): daftar 42.17
+      + Di Deviasi Weekly + baseline seen + 🎯 identify instant-apply
+      + 🗑 hapus ber-konfirmasi (8 cek).
 
 Pemakaian:
     python test_ui_qt.py           # exit 0 = semua PASS
@@ -50,6 +53,14 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(PROJECT_ROOT))
+
+# v3.22.0-a — glvnd vendor (libEGL dsb.) utk sistem minimal TANPA
+# mesa/glvnd (GitHub runner) — SEBELUM import PySide6 pertama.
+try:
+    from src.ui_qt._qtbootstrap import ensure_qt_system_libs
+    ensure_qt_system_libs()
+except Exception:
+    pass
 
 import pandas as pd
 
@@ -652,6 +663,67 @@ def main() -> int:
               f"before={threads_before} after={threads_after}")
         check("L3: tidak ada crash.log baru selama sesi UI",
               crash_log.exists() == crash_existed)
+
+        # ============================================================
+        # §O Identifikasi Kategori Manual (parity Tk — v3.22.1)
+        # ============================================================
+        print("\n[§O] Identifikasi Kategori Manual")
+        from src.ui import kategori_manual as _km
+        cv = win._views["config"]
+        ok_rows = wait_until(lambda: len(cv._kat_rows) > 0,
+                             timeout=15.0)
+        check("O1: daftar barang bersaldo 42.17 terisi pasca pipeline",
+              ok_rows, f"rows={len(cv._kat_rows)}")
+        if ok_rows:
+            r0 = cv._kat_rows[0]
+            check("O2: struktur baris lengkap (kat4217/katapp/saldo/"
+                  "weekly/baru)",
+                  all(k in r0 for k in ("barang", "kat4217", "katapp",
+                                        "saldo", "baru", "blank",
+                                        "inweekly")),
+                  str(list(r0.keys())))
+            seen_file = tmpdir / "kategori_seen.json"
+            check("O3: baseline kategori_seen.json ditulis (penanda "
+                  "BARU per-run)", seen_file.exists(),
+                  seen_file.name)
+            check("O4: kolom 'Di Deviasi Weekly' + filter Whitelist "
+                  "42.17 default hadir",
+                  cv._kat_4217_filter.currentText()
+                  == _km.KAT_4217_FILTER_WL
+                  and "Di Deviasi Weekly" in list(
+                      cv._kat_tbl.model_().dataframe.columns))
+        # Identify (multi) — jalur save + instant-apply
+        barang0 = cv._kat_rows[0]["barang"]
+        ok_save = cv._kategori_manual_save({barang0: "BEBAN GAS - RESTO"})
+        n_live = cv._apply_kategori_manual_live()
+        saved = _km.manual_map(mock_cfg)
+        mutated = win.ctx.append1_df[
+            win.ctx.append1_df["Nama Barang"].astype(str).str.strip()
+            == barang0]["KATEGORI"].unique().tolist()
+        check("O5: 🎯 identify → persist KategoriManual + INSTANT-APPLY "
+              "ke append1",
+              ok_save and saved.get(barang0) == "BEBAN GAS - RESTO"
+              and n_live > 0 and "BEBAN GAS - RESTO" in mutated,
+              f"n_live={n_live} mutated={mutated[:2]}")
+        # tabel mapping kanan terisi + baris ber-warna amber/merah hidup
+        check("O6: tabel mapping manual terisi + pewarnaan baris aktif",
+              cv._kat_map_tbl.model_().rowCount() == 1
+              and cv._kat_tbl.model_()._row_colors_fn is not None)
+        # Hapus mapping — konfirmasi (ask_yes_no dipatch → Ya) + revert
+        cv._kat_map_tbl.selectRow(0)
+        _ASK_ANSWER["yes"] = True
+        _DIALOG_CALLS.clear()
+        cv._kategori_delete()
+        spin(60)
+        saved2 = _km.manual_map(mock_cfg)
+        check("O7: 🗑 hapus (konfirmasi) → mapping lenyap + konfirmasi "
+              "DITANYAKAN",
+              not saved2 and any(
+                  c[0] == "ask_yes_no" for c in _DIALOG_CALLS))
+        # Edit (prefill) — jalur dialog real di-bypass; cek values list
+        vals = _km.kategori_values(win.ctx.append1_df, {})
+        check("O8: nilai kategori dialog (rekap kanonik di depan)",
+              len(vals) > 0, f"{len(vals)} nilai")
 
         # ============================================================
         # §M Window dapat ditutup tanpa error

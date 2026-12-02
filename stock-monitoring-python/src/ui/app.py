@@ -108,15 +108,16 @@ from src.config import app_base_dir as _app_base_dir
 # run_pipeline hanya dilakukan bila masih None.
 run_pipeline = None          # diikat _ensure_pipeline_symbols() (worker)
 PipelineStopped = None       # idem — dipakai except worker + isinstance
-from src.pipeline.fn_4217 import DEFAULT_KATEGORI_WHITELIST
+# v3.22.1 — logika Kategori Manual DIEKSTRAK ke modul murni bebas-Tk
+# (kategori_manual.py) — dipakai BERSAMA UI Tk (wrapper tipis di bawah)
+# dan UI PySide6 (config_view Qt): SATU sumber kebenaran, tanpa
+# implementasi kedua yang bisa bergeser. Perilaku & hasil IDENTIK.
 from src.pipeline.helpers import (
-    KATEGORI_REKAP_VALUES,  # v3.11.45 — dialog kategori: rekap dulu
-    norm_nama_barang_key,  # v3.11.35 — _kat_norm kanonik (rapat-spasi)
-    norm_nama_barang_key_series,  # v3.11.44 — instant-apply kategori manual
     read_cache_invalidate,
     read_cache_reset_counters,
     read_cache_stats,
 )
+from src.ui import kategori_manual as _katman
 from src.ui.anomali_radar_view import AnomaliRadarView  # v3.18 — 🚨
 from src.ui.deviasi_file import (  # v3.11.30 — parser file deviasi (relokasi
     _BULAN_NAME,  # dari komparasi_deviasi_view — tab 📋
@@ -236,6 +237,7 @@ def _ensure_pipeline_symbols():
 # · version-stamping stock-monitoring.spec — lihat riwayat versi di
 # sana). RE-EXPORT menjaga pemanggil lama tetap hidup.
 from src.version import APP_TITLE, APP_VERSION
+
 # v3.16.0 — DEEP AUDIT V3 (user: "Deep audit lagi dan fix push to stock monitoring repo ku"): 6 agen audit paralel menyisir seluruh modul (pivot/popup · selisih+engine VBA · export · pipeline · deviasi+nominal · sub-tab) → 35 perbaikan TERVERIFIKASI repro, ter-tag U/M/P/X/E: U-1/2/3 filter ⧩ anak tab Saldo Minus & Analisa Kronis MATI SENYAP (TypeError arity on_apply + clear() vs clear_all()); U-12/13 CEK "Potensi PO"/"RI Balancing" kunci kanonik; U-14 popup Deviasi bulan-lalu tak lagi MENGARANG Deviasi=SO penuh (presence baris 2.SALDO AKHIR); M-1/2/3 tab 📤 lookup kanonik menyeluruh (popup Rincian IN · catatan B1/B2 · KATEGORI/Satuan); M-4 review baseline tgl-1 engine tak BOCOR ke non-kandidat (PERLU REVIEW palsu + KPI bengkak); M-5..8 sort analisa kronologis + chip mask + swap _refresh + pesan file-terkunci; P-1 pd.NA "<NA>" popup; P-2 ⧩ pivot label-vs-mentah 4 titik; P-3 penawaran SALDO-AWAL-only dihapus; P-4 catatan base COM finalisasi SETELAH filter resto; P-5 sentinel NaN-resto; P-6 parse tgl tervalidasi utk popup; P-7 KeyError guard; P-8 _busy pra-filter_state; P-9 sort campuran + id kolom int; P-10 COM NaN → sel export KOSONG; P-11 cache po_nomor_map/3243; X-1/2 writer NaN/inf-safe (OOXML invalid → Excel repair); X-3 None→""; X-4 judul sheet sanitize; E-1 KUNCI-HIGH string "100383.0" ≡ float 100383.0 ≡ "100383" (pasangan numerik tak lagi TERBELAH 2 grup pivot — saldo/SO salah di KEDUA pecahan); E-2/3 header rekap per-resto TOLERAN ("JENIS " dulu KeyError PEMBUNUH pipeline; " 5"/"1.0" lenyap senyap; duplikat KATEGORI); E-4 satuan keep=last (bulan berjalan otoritatif — mirror 5c); E-5 fn_9901 .xlsb MULTI-SHEET via _list_sheet_names (sheet 2..N dulu tak pernah terbaca); E-6/7 log peek-gagal + fallback engine; E-8 konversi factorize (parity identik); E-9 PO tanpa nama tak terfabrikasi kategori; E-10 dead code dihapus; U-4/5/6/7/8/9/15 (export atomik kronis · near-zero display · tie-break minggu · no-op line · sort nilai ⧩ · pesan terkunci · "(0,0)"). Struktur kolom output TIDAK berubah. Verifikasi: suite UI 1676 PASS 0 FAIL + mock ALL PASS + ruff 0.17.1 = 199 ≤ 201 + probe E2E per-fix. Rincian: CHANGELOG.md v3.16.0.
 # v3.15.0 — CI HIJAU + OBSERVABILITAS PERSISTEN + PACKAGING PRO (batch 3 permintaan user: "Perbaiki 6 isu ruff (±15 menit) → CI hijau lagi"; "Penulisan versi ke EXE (version stamping) + ikon + pembersihan README (5 titik basi)"; "Berkas log + excepthook global (RotatingFileHandler + crash.log dengan cap waktu/timestamp)"): (1) RUFF 6 isu baru era v3.14.x di-fix (I001 pivot_view ×2 + details_popup, UP037 fn_audit, RUF012 in_selisih ClassVar, FURB192 nominal_common max()) → 201 tepat = baseline gerbang CI (2 run GHA terakhir GAGAL 207>201 — rilis EXE terblokir); (2) src/ui/diagnostics.py BARU — logs/app.log RotatingFileHandler 2MB×3 UTF-8 di app_base_dir() (handler di ROOT logger + logging.captureWarnings → record _LOG modul mana pun + warning Python ikut tercatat; dulu 4 modul pakai logging TANPA satu pun handler — record lenyap total), MIRROR StreamToQueue (konsol UI tab 🚀 → file bersamaan — jejak run pipeline utuh di disk, konsol terpangkas 3000→2000 tak lagi membuang bukti; baris-utuh via buffer newline; anti-rekursi guard thread-local), excepthook global sys+threading (jejak file DITAMBAHKAN sebelum perilaku default dirantai), report_callback_exception di-override di instance root (tkinter merutekan callback SEMUA widget ke root — exception handler tombol dulu hanya print ke konsol; SystemExit tak pernah sampai/KeyboardInterrupt diteruskan default TANPA crash.log), crash.log kini APPEND per-kejadian dgn header timestamp+versi+pid (dulu ditimpa — crash beruntun saling menimpa jejak; launcher run_app.py/src.ui.__main__ TETAP stdlib-murni dgn writer append sendiri — jalur itu hidup justru saat modul proyek gagal import); (3) stock-monitoring.spec — version= resource dibaca OTOMATIS dari APP_VERSION src/ui/app.py (regex → build/version_info.txt VSVersionInfo; properti file .exe dulu 0.0.0.0 — user tak bisa cek versi build, akar kasus "tetap sama aja" v3.11.45) + icon= assets/icon.ico multi-resolusi 16..256 (dulu ikon generic PyInstaller — memperparah false-positive antivirus) — keduanya Windows-only gating (jalur dev Linux smoke tetap polos); (4) README root + python 5 titik basi dibersihkan (versi terkini, "10 tab analisa"→9, bullet fitur ⚖ Laporan Versus yang dihapus v3.12.1, klaim ruff baseline ≤18→≤201, 2 file terhapus dari tabel Isi Repository root + stat jumlah baris kode) + .gitignore: logs/ diabaikan, assets/*.png di-whitelist (root *.png); (5) CI py_compile: referensi bench_views.py (file dihapus v3.11.54) dibersihkan dari compileall. Verifikasi: ruff 0.17.1 = 201 EXACT + py_compile semua + suite UI penuh + mock PASS. Rincian: CHANGELOG.md v3.15.0.
 # v3.14.1 — PERBAIKAN BUG MENYELURUH (AUDIT EKSTERNAL 45 FILE): K-1 jangkar so_lalu_map hari TERAKHIR (baseline tgl-1 — dulu TERAWAL → deviasi phantom); K-2/T-4 kunci Bulan Lalu BER-SATUAN + fallback drift satuan (TOTAL nominal lalu 2× utk barang GR+PCS; kolom Dev. Bulan Lalu salah satuan); T-1 kunci merge audit dinormalisasi (drift ejaan antar file); T-2 popup satuan kosong; T-3 fallback saldo akhir pasca t-1; T-5 override 42.17 tanpa kolom H; T-6 jendela verifikasi PO hari TERAKHIR; T-7 rentang tanggal pivot/popup KRONOLOGIS (26•..31• tak lagi terbuang; default -25); S-1 fn_4205 NA-resto; S-2 konversi prioritas #Sat. Terkecil; S-3 mangling '5_1'; S-4 dedup 9901 lintas sumber; S-6/S-11 harga 4109 per periode + exact "Total"; S-7 label minggu deterministik; S-8 minus per-satuan; S-9 Eksklusif pra-filter; S-13 basis COM NaN parity engine; S-15 guard audit_kpi; S-17 PO tanpa nomor per-grup; S-18 flag refresh waktu MULAI; S-19 export atomik; S-20 remark B4 tanpa BM; L-3/L-4/L-5/L-6/L-7 + display -0,00%; test diselaraskan ke semantik engine V2 (9 asersi by-design v3.14.0) + kunci 3-tuple + T9b NA-resto; 4 temuan false positive DITOLAK (S-5, S-14, S-16, L-2). Rincian: CHANGELOG.md v3.14.1.
@@ -3885,13 +3887,13 @@ class StockMonitorApp:
     # =====================================================================
     # v3.11.7 — IDENTIFIKASI KATEGORI MANUAL (tab ⚙️ Config)
     # =====================================================================
-    _KAT_BLANK_TOKENS = ("", "-", "\u2014")
+    _KAT_BLANK_TOKENS = _katman.KAT_BLANK_TOKENS
 
     # v3.11.9 — filter dropdown kategori 42.17 (Identifikasi Kategori
     # Manual): entry pertama = tanpa filter; entry khusus = baris ber-
     # kategori 42.17 kosong (sumber 42.17 — beda dari filter KATEGORI
     # data run di tab 📦/🧩).
-    _KAT_4217_FILTER_ALL = "Semua"
+    _KAT_4217_FILTER_ALL = _katman.KAT_4217_FILTER_ALL
     # v3.11.28 — pseudo-filer DEFAULT "Whitelist 42.17" (user: "tab
     # identifikasi manual secara default filter kategori nya sama
     # dengan filter kategori 42.17 jadi waktu buka aku tidak perlu
@@ -3900,8 +3902,8 @@ class StockMonitorApp:
     # versi-toleran _kat_4217_whitelist_match). Barang ber-kategori
     # 42.17 KOSONG disembunyikan di mode ini (pipeline juga membuang
     # mereka — whitelist = scope filter).
-    _KAT_4217_FILTER_WL = "Whitelist 42.17"
-    _KAT_4217_FILTER_BLANK = "(Tanpa Kategori 42.17)"
+    _KAT_4217_FILTER_WL = _katman.KAT_4217_FILTER_WL
+    _KAT_4217_FILTER_BLANK = _katman.KAT_4217_FILTER_BLANK
 
     # v3.11.29 — KATEGORI 42.17 NON-STOK yang DIBUANG dari daftar
     # Identifikasi Kategori Manual (user: "kolom kategori 42.17 nya
@@ -3914,12 +3916,7 @@ class StockMonitorApp:
     # pasangan kolom Sistem di tab Deviasi — membuangnya dari
     # pipeline = merusak perhitungan SO). Match versi-toleran
     # (prefix + family — drift 'V.2'/'V.3 BARU' tetap kena).
-    _KAT_4217_EXCLUDE = (
-        "SUPPLIES [OTHERS]",
-        "00.COST",
-        "21.COST.ASSET",
-        "20.ASSET.ASSET- TIDAK BOLEH",
-    )
+    _KAT_4217_EXCLUDE = _katman.KAT_4217_EXCLUDE
 
     # v3.11.9 — default folder auto file deviasi bulan lalu (config.json
     # tanpa key DeviasiBulananFolder → default in-memory; mirror pola
@@ -3935,283 +3932,87 @@ class StockMonitorApp:
                 and "Nama Barang" in getattr(df, "columns", []))
 
     def _kategori_manual_map(self) -> dict:
-        """Baca key 'KategoriManual' dari config.json (toleran — file
+        """Baca key 'KategoriManual' dari config.json — delegasi modul
+        murni kategori_manual.manual_map (v3.22.1; toleran — file
         hilang/rusak/struktur salah → kosong; UI tak boleh crash gara-
         gara config rusak — pola defensif _load_config_to_form)."""
-        try:
-            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except (OSError, json.JSONDecodeError, ValueError):
-            return {}
-        km = data.get("KategoriManual", {}) if isinstance(data, dict) else {}
-        if not isinstance(km, dict):
-            return {}
-        return {str(k): str(v) for k, v in km.items()
-                if isinstance(k, str) and isinstance(v, str)}
+        return _katman.manual_map(CONFIG_PATH)
 
     # v3.11.8 — file 'kategori_seen.json' (SEJAJAR config.json): nama
     # barang (ter-normalisasi strip+upper) yang PERNAH tampil di daftar
     # 42.17 — pembanding penanda 'BARU' (user: "setelah mapping kategori
     # manual apakah ada update terkait kategori barang baru?" — barang
     # yang pertama kali muncul di 42.17 otomatis ditandai tiap run).
-    _KAT_SEEN_FILE = "kategori_seen.json"
+    _KAT_SEEN_FILE = _katman._KAT_SEEN_FILE
 
     def _kategori_seen_path(self):
-        return Path(CONFIG_PATH).parent / self._KAT_SEEN_FILE
+        return _katman.seen_path(CONFIG_PATH)
 
     def _kategori_seen_load(self):
-        """→ None bila file BELUM ADA (run pertama — tak ada penanda BARU,
-        file baseline ditulis oleh refresh) · set nama ter-normalisasi
-        bila terbaca · set() bila rusak (semua dianggap BARU sekali —
-        file ditulis ulang benar = self-healing)."""
-        try:
-            with open(self._kategori_seen_path(), "r",
-                      encoding="utf-8") as f:
-                data = json.load(f)
-        except FileNotFoundError:
-            return None
-        except (OSError, json.JSONDecodeError, ValueError):
-            return set()
-        names = data.get("seen", []) if isinstance(data, dict) else None
-        if not isinstance(names, list):
-            return set()
-        return {str(n) for n in names if str(n).strip()}
+        """Delegasi kategori_manual.seen_load (v3.22.1): → None bila file
+        BELUM ADA (run pertama) · set nama ter-normalisasi bila terbaca ·
+        set() bila rusak (self-healing)."""
+        return _katman.seen_load(CONFIG_PATH)
 
     def _kategori_seen_save(self, seen: set) -> bool:
-        """Tulis seen-set ATOMIK (tmp + os.replace — pola
-        _kategori_manual_save tanpa .bak: file ini re-derivable penuh
-        dari satu run). Kegagalan → WARNING log saja (penanda BARU bukan
-        fitur kritis)."""
-        p = self._kategori_seen_path()
-        tmp = p.with_suffix(".json.tmp")
-        try:
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"seen": sorted(seen)}, f, indent=0,
-                          ensure_ascii=False)
-            os.replace(tmp, p)
-            return True
-        except OSError as e:
-            print(f"[WARNING] Gagal menulis {p.name}: {e}")
-            with contextlib.suppress(OSError):
-                tmp.unlink(missing_ok=True)
-            return False
+        """Delegasi kategori_manual.seen_save (v3.22.1) — tulis ATOMIK;
+        kegagalan → WARNING saja (penanda BARU bukan fitur kritis)."""
+        ok = _katman.seen_save(CONFIG_PATH, seen)
+        if not ok:
+            print(f"[WARNING] Gagal menulis {self._KAT_SEEN_FILE}")
+        return ok
 
     @staticmethod
     def _kat_norm(s) -> str:
-        """Kunci nama barang kanonik (UPPER + rapat-spasi — paritas
-        append1.py / fn_4217 / fn_audit sejak v3.11.35). Sebelumnya cuma
-        strip+upper (tak rapat-spasi → mismatch multi-space drift)."""
-        return norm_nama_barang_key(s)
+        """Kunci nama barang kanonik — delegasi kategori_manual.kat_norm
+        (v3.22.1; UPPER + rapat-spasi — paritas append1.py / fn_4217 /
+        fn_audit sejak v3.11.35)."""
+        return _katman.kat_norm(s)
 
-    # v3.11.28 — regex versi-toleran IDENTIK fn_4217._VERSI_UJUNG
-    # (token versi ujung 'V.2'/'V.3 BARU' diabaikan saat match family).
-    _KAT_VERSI_UJUNG = re.compile(r"V\.?\d+(BARU)?$")
+    # regex versi-toleran IDENTIK fn_4217._VERSI_UJUNG — alias modul.
+    _KAT_VERSI_UJUNG = _katman.KAT_VERSI_UJUNG
 
     @classmethod
     def _kat_4217_whitelist_match(cls, kat4217: str) -> bool:
-        """v3.11.28 — kategori 42.17 lolos whitelist pipeline? Mirror
-        fn_4217._kat_match (versi-toleran): (a) prefix persis ATAU
-        (b) prefix FAMILY (token versi ujung dibuang kedua sisi) —
-        whitelist config tidak "kedaluwarsa" saat Accurate menaikkan
-        versi kategori ('V.2' vs 'V.3 BARU' vs tanpa versi). Whitelist
-        dibaca dari config.json key "KategoriBarang4217" (fallback
-        default pipeline); kegagalan baca → match longgar = prefix
-        keluarga default (defensive, kartu tetap berfungsi)."""
-        wl = cls._kat_4217_whitelist()
-        if not kat4217 or not wl:
-            return False
-        k = re.sub(r"\s+", "", str(kat4217).upper())
-        for w in wl:
-            wn = re.sub(r"\s+", "", str(w).upper())
-            if k.startswith(wn):
-                return True
-            kf = cls._KAT_VERSI_UJUNG.sub("", k)
-            wf = cls._KAT_VERSI_UJUNG.sub("", wn)
-            if kf.startswith(wf):
-                return True
-        return False
+        """v3.11.28 — kategori 42.17 lolos whitelist pipeline? Delegasi
+        kategori_manual.whitelist_match (v3.22.1; versi-toleran prefix
+        persis ATAU family — whitelist config tidak "kedaluwarsa" saat
+        Accurate menaikkan versi kategori)."""
+        return _katman.whitelist_match(kat4217, cls._kat_4217_whitelist())
 
     @classmethod
     def _kat_4217_exclude_match(cls, kat4217: str) -> bool:
-        """v3.11.29 — kategori 42.17 masuk daftar BUANG (non-stok:
-        supplies / beban / aset)? Match versi-toleran IDENTIK
-        _kat_4217_whitelist_match: (a) prefix persis ATAU (b) prefix
-        FAMILY (token versi ujung 'V.2'/'V.3 BARU' dibuang kedua
-        sisi) — kategori '20.ASSET.ASSET- TIDAK BOLEH V.2' tetap
-        kena entri '20.ASSET.ASSET- TIDAK BOLEH'."""
-        k = re.sub(r"\s+", "", str(kat4217).upper())
-        if not k:
-            return False
-        for x in cls._KAT_4217_EXCLUDE:
-            xn = re.sub(r"\s+", "", str(x).upper())
-            if k.startswith(xn):
-                return True
-            kf = cls._KAT_VERSI_UJUNG.sub("", k)
-            xf = cls._KAT_VERSI_UJUNG.sub("", xn)
-            if kf.startswith(xf):
-                return True
-        return False
+        """v3.11.29 — kategori 42.17 masuk daftar BUANG (non-stok)?
+        Delegasi kategori_manual.exclude_match (v3.22.1; versi-toleran
+        prefix persis ATAU family)."""
+        return _katman.exclude_match(kat4217)
 
     @classmethod
     def _kat_4217_whitelist(cls) -> list:
-        """v3.11.28 — daftar whitelist 42.17 dari config.json (key
-        "KategoriBarang4217"; type salah / key absen → default
-        pipeline DEFAULT_KATEGORI_WHITELIST — mirror validasi Config).
-        Cache per-file (mtime) supaya dropdown tidak membaca ulang
-        file tiap baris."""
-        try:
-            p = Path(CONFIG_PATH)
-            mtime = p.stat().st_mtime if p.exists() else -1.0
-            if (getattr(cls, "_KAT_WL_CACHE", None) is not None
-                    and cls._KAT_WL_CACHE[0] == mtime):
-                return cls._KAT_WL_CACHE[1]
-            wl = None
-            if p.exists():
-                try:
-                    data = json.loads(p.read_text(encoding="utf-8"))
-                    raw = data.get("KategoriBarang4217")
-                    if isinstance(raw, list) and raw:
-                        wl = [str(x) for x in raw]
-                except (OSError, ValueError):
-                    wl = None       # JSON rusak / baca gagal → default
-            if wl is None:
-                wl = list(DEFAULT_KATEGORI_WHITELIST)
-            cls._KAT_WL_CACHE = (mtime, wl)
-            return wl
-        except (OSError, ValueError):
-            return []
+        """v3.11.28 — daftar whitelist 42.17 dari config.json. Delegasi
+        kategori_manual.whitelist (v3.22.1; key "KategoriBarang4217",
+        type salah / key absen → default pipeline — mirror validasi
+        Config; cache per-mtime di modul)."""
+        return _katman.whitelist(CONFIG_PATH)
 
     def _kategori_4217_rows(self, seen) -> list:
-        """v3.11.8 — baris daftar barang bersaldo 42.17 (folder
-        '6. 42.17'; user: "sumber nya dari 42.17 ... hanya ambil yang ada
-        saldo nya aja ya").
-
-        Per barang (agregat lintas resto): saldo = Σ Value (hanya
-        barang ber-≥1 resto Value ≠ 0), kategori 42.17 = nilai
-        'Kategori Barang' file (first non-blank), kategori app EFEKTIF =
-        mapping manual (prioritas tertinggi — LANGKAH 5d) atau kategori
-        data run (rekap mentah 5c / master DBS 5), baru = nama belum
-        pernah tampil (seen), inweekly = nama ADA di folder deviasi
-        weekly (rekap_barangs — v3.11.28). Return list dict utk tree +
-        status.
-
-        v3.11.28 — SORT PRIORITAS (user: "sort berdasarkan nama barang
-        yang tidak ada kategori nya. Inti nya mau cek mana nama barang
-        baru di 42.17 yang belum ada di folder file deviasi weekly"):
-        (1) BELUM ada di deviasi weekly (inweekly=False) paling atas
-        → (2) tanpa kategori app (blank) → (3) BARU → (4) nama
-        alfabetis.
-
-        v3.11.29 — barang ber-kategori 42.17 NON-STOK (supplies /
-        beban / aset — _KAT_4217_EXCLUDE) DIBUANG DI AWAL: tidak
-        pernah jadi baris (mode filter apa pun) + tidak masuk dropdown
-        + tidak menulis baseline seen; jumlah buangan disimpan ke
-        self._kat_n_buang (segmen status bar — transparan kenapa
-        daftar lebih pendek)."""
-        df = getattr(self, "kategori_4217_df", None)
-        if df is None or getattr(df, "empty", True) \
-                or not {"Nama Barang", "Value"} <= set(
-                    getattr(df, "columns", [])):
-            return []
-        d = df.copy()
-        d["Nama Barang"] = d["Nama Barang"].astype(str).str.strip()
-        d["Value"] = pd.to_numeric(d["Value"], errors="coerce").fillna(0.0)
-
-        # kategori 42.17 per barang (first non-blank — kolom 'KATEGORI'
-        # hasil keep_kategori pipeline)
-        kat4217_map: dict = {}
-        if "KATEGORI" in d.columns:
-            _k = d["KATEGORI"].astype(str).str.strip()
-            _ok = (_k.ne("") & ~_k.str.lower().isin(("nan", "none"))
-                   & ~_k.isin(self._KAT_BLANK_TOKENS))
-            _kk = d.assign(_kv=_k)[_ok]
-            if not _kk.empty:
-                _kk = _kk.drop_duplicates(subset=["Nama Barang"],
-                                          keep="first")
-                kat4217_map = dict(zip(_kk["Nama Barang"], _kk["_kv"]))
-
-        # kategori app dari data run (first non-blank per nama — key
-        # ter-normalisasi)
-        app_map: dict = {}
-        dfa = getattr(self, "append1_df", None)
-        if dfa is not None and not getattr(dfa, "empty", True) \
-                and {"Nama Barang", "KATEGORI"} <= set(
-                    getattr(dfa, "columns", [])):
-            # v3.11.58 — FIX (audit mapping manual): key dulu CUMA
-            # strip+upper (spasi ganda DIPERTAHANKAN) padahal lookup
-            # memakai _kat_norm (upper + rapat-spasi, konvensi kanonik
-            # v3.11.35) → nama ber-spasi ganda di append1 ("GULA  MERAH")
-            # miss senyap → kolom "Kategori (app)" kosong palsu → barang
-            # salah ditandai "tanpa kategori (perlu identifikasi)" → user
-            # terpancing buat mapping manual redundan. Kini key pakai
-            # norm_nama_barang_key_series — paritas penuh dgn lookup +
-            # LANGKAH 5d pipeline.
-            _a = pd.DataFrame({
-                "n": norm_nama_barang_key_series(dfa["Nama Barang"]),
-                "k": dfa["KATEGORI"].astype(str).str.strip(),
-            })
-            _ok = (_a["k"].ne("") & ~_a["k"].str.lower().isin(("nan",
-                                                               "none"))
-                   & ~_a["k"].isin(self._KAT_BLANK_TOKENS))
-            _aa = _a[_ok].drop_duplicates(subset=["n"], keep="first")
-            app_map = dict(zip(_aa["n"], _aa["k"]))
-
-        # mapping manual — prioritas TERTINGGI (LANGKAH 5d; umpan balik
-        # langsung: nilai tampil seketika, masuk data mulai run berikutnya)
-        km_norm = {self._kat_norm(k): v for k, v in
-                   self._kategori_manual_map().items()}
-
-        _grp = d.groupby("Nama Barang")["Value"]
-        _saldo = _grp.sum()
-        _has = _grp.agg(lambda s: bool((s != 0).any()))
-        _rekap = getattr(self, "rekap_barangs", None) or set()
-        rows = []
-        n_buang = 0
-        for nama in sorted(_saldo.index):
-            if not bool(_has.loc[nama]):
-                continue   # hanya yang ada saldo (user)
-            # v3.11.29 — kategori 42.17 non-stok DIBUANG DI AWAL
-            # (user: "buang aja langsung di awal") — tidak tampil di
-            # filter mode mana pun; pipeline tetap baca saldo utuh.
-            _k42 = kat4217_map.get(nama, "")
-            if _k42 and self._kat_4217_exclude_match(_k42):
-                n_buang += 1
-                continue
-            efektif = km_norm.get(self._kat_norm(nama)) \
-                or app_map.get(self._kat_norm(nama)) or ""
-            rows.append({
-                "barang": str(nama),
-                "kat4217": _k42,
-                "katapp": efektif,
-                "saldo": float(_saldo.loc[nama]),
-                "baru": bool(seen is not None
-                             and self._kat_norm(nama) not in seen),
-                "blank": not efektif,
-                "inweekly": self._kat_norm(nama) in _rekap,
-            })
-        # v3.11.28 — sort prioritas: ✗ belum di deviasi weekly → tanpa
-        # kategori app → BARU → nama alfabetis (baris paling atas =
-        # persis target user: barang baru 42.17 yang belum direkap).
-        rows.sort(key=lambda r: (r["inweekly"], not r["blank"],
-                                 not r["baru"], r["barang"]))
-        # v3.11.29 — hitungan buangan utk segmen status bar (cache
-        # atribut — dibaca _refresh_kategori_manual_card).
+        """v3.11.8 — baris daftar barang bersaldo 42.17. Delegasi
+        kategori_manual.rows_4217 (v3.22.1 — badan murni dipindah utuh;
+        sort prioritas ✗ belum-weekly → blank → BARU → nama; kategori
+        non-stok dibuang di awal; jumlah buangan di-cache ke
+        self._kat_n_buang utk segmen status bar)."""
+        rows, n_buang = _katman.rows_4217(
+            getattr(self, "kategori_4217_df", None),
+            getattr(self, "append1_df", None),
+            self._kategori_manual_map(), seen,
+            getattr(self, "rekap_barangs", None))
         self._kat_n_buang = n_buang
         return rows
-
     @staticmethod
     def _kat_fmt_saldo(v: float) -> str:
-        """Saldo 42.17 gaya Indonesia (ribuan '.'; desimal ','; 0 → '-')."""
-        try:
-            v = float(v)
-        except (TypeError, ValueError):
-            return str(v)
-        if v == 0:
-            return "-"
-        if v == int(v):
-            return fmt_int_id(int(v))
-        return (f"{v:,.1f}".replace(",", "\u00a0").replace(".", ",")
-                .replace("\u00a0", "."))
+        """Saldo 42.17 gaya Indonesia — delegasi kategori_manual.fmt_saldo
+        (v3.22.1; ribuan '.'; desimal ','; 0 → '-')."""
+        return _katman.fmt_saldo(v)
 
     def _kat_populate_4217_tree(self, rows: list | None = None):
         """Isi tree daftar 42.17 dari rows (default cache self._kat_rows)
@@ -4315,31 +4116,12 @@ class StockMonitorApp:
         self._kategori_filter_apply()
 
     def _kategori_values(self) -> list:
-        """Daftar nilai kategori utk combobox dialog: nilai unik non-blank
-        dari data run ini + nilai mapping manual (sorted) — user boleh
-        mengetik nilai baru (combobox editable: 'BEBAN GAS - RESTO'
-        dll).
-
-        v3.11.45 — NILAI REKAP KANONIK DI DEPAN: 'COM DEVIASI - RESTO' &
-        'Biaya Packaging - RESTO' selalu tampil pertama (bila hadir di
-        data) — arah mapping manual ke nilai rekap penuh supaya barang
-        langsung cocok seleksi default gabungan 'Deviasi (COM +
-        Packaging)' semua tab (akar bug user: mapping ke bentuk pendek
-        'COM DEVIASI' tersembunyi oleh filter default — v3.11.45 kini
-        stem ikut dicocokkan, tapi nilai rekap penuh tetap lebih rapi)."""
-        vals = set()
-        df = getattr(self, "append1_df", None)
-        if df is not None and not getattr(df, "empty", True) \
-                and "KATEGORI" in df.columns:
-            s = df["KATEGORI"].astype(str).str.strip()
-            s = s[~s.isin(self._KAT_BLANK_TOKENS)]
-            s = s[~s.str.lower().isin(("nan", "none"))]
-            vals.update(v for v in s.unique() if v)
-        vals.update(str(v).strip() for v in
-                    self._kategori_manual_map().values() if str(v).strip())
-        # v3.11.45 — kanonik rekap dulu (urutan tuple), sisanya sorted.
-        _head = [v for v in KATEGORI_REKAP_VALUES if v in vals]
-        return _head + sorted(vals - set(KATEGORI_REKAP_VALUES))
+        """Daftar nilai kategori utk combobox dialog — delegasi
+        kategori_manual.kategori_values (v3.22.1; nilai unik data run +
+        mapping manual; nilai rekap kanonik DI DEPAN v3.11.45 supaya
+        mapping langsung cocok seleksi default gabungan 'Deviasi')."""
+        return _katman.kategori_values(
+            getattr(self, "append1_df", None), self._kategori_manual_map())
 
     def _refresh_kategori_manual_card(self):
         """Isi ulang daftar barang bersaldo 42.17 + mapping manual +
@@ -4420,58 +4202,13 @@ class StockMonitorApp:
             "berikutnya.")
 
     def _kategori_manual_save(self, updates: dict, removes=()) -> bool:
-        """Tulis mapping manual ke config.json (read-modify-write ATOMIK —
-        mirror _save_config: .bak cadangan + tmp + os.replace; key lain
-        tak tersentuh). updates = {nama: kategori}; removes = nama yang
-        dihapus (barang kembali ke kategori otomatis). Return True bila
-        sukses."""
-        try:
-            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except FileNotFoundError:
-            data = {}
-        except json.JSONDecodeError as e:
-            messagebox.showerror(
-                "Config Rusak",
-                f"config.json tidak bisa dibaca (JSON invalid):\n{e}",
-                parent=self.root)
-            return False
-        if not isinstance(data, dict):
-            messagebox.showerror(
-                "Config Rusak",
-                "config.json rusak (akar harus objek JSON {…}).",
-                parent=self.root)
-            return False
-        km = data.get("KategoriManual", {})
-        if not isinstance(km, dict):
-            km = {}
-        for k, v in updates.items():
-            km[str(k)] = str(v).strip()
-        for k in removes:
-            km.pop(str(k), None)
-        km = {k: v for k, v in km.items() if str(v).strip()}
-        if km:
-            data["KategoriManual"] = km
-        else:
-            data.pop("KategoriManual", None)
-        backup_path = CONFIG_PATH.with_suffix(".json.bak")
-        if CONFIG_PATH.exists():
-            try:
-                shutil.copy2(CONFIG_PATH, backup_path)
-            except OSError as e:
-                print(f"[WARNING] Gagal membuat backup config "
-                      f"({backup_path.name}): {e}")
-        tmp_path = CONFIG_PATH.with_suffix(".json.tmp")
-        try:
-            with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2, ensure_ascii=False)
-            os.replace(tmp_path, CONFIG_PATH)
-        except Exception as e:  # noqa: BLE001 — gagal tulis → dialog (pola _save_config)
-            with contextlib.suppress(Exception):
-                tmp_path.unlink(missing_ok=True)
-            messagebox.showerror(
-                "Gagal Simpan", f"Tidak bisa menulis config.json:\n{e}",
-                parent=self.root)
+        """Tulis mapping manual ke config.json — delegasi
+        kategori_manual.manual_save (v3.22.1; read-modify-write ATOMIK
+        .bak + tmp + os.replace — key lain tak tersentuh); dialog error
+        Tk tetap di sini (lapisan UI). Return True bila sukses."""
+        ok, err = _katman.manual_save(CONFIG_PATH, updates, removes)
+        if not ok:
+            messagebox.showerror("Gagal Simpan", err, parent=self.root)
             return False
         self._refresh_kategori_manual_card()
         return True
@@ -4495,43 +4232,18 @@ class StockMonitorApp:
     # tetap sampai run berikutnya — pesan log tetap jujur).
     def _apply_kategori_manual_live(self) -> int:
         """Terapkan KategoriManual (config) ke self.append1_df in-place
-        + refresh view ber-kategori. Return jumlah baris ter-update."""
+        + refresh view ber-kategori. Komputasi delegasi
+        kategori_manual.apply_live (v3.22.1 — mirror apply_kategori_manual
+        append1 LANGKAH 5d, prioritas tertinggi, kunci kanonik; snapshot
+        pra-manual first-seen per sesi di self._kat_pra_manual utk
+        revert). Return jumlah baris ter-update."""
         df = getattr(self, "append1_df", None)
-        if (df is None or getattr(df, "empty", True)
-                or "KATEGORI" not in getattr(df, "columns", [])
-                or "Nama Barang" not in getattr(df, "columns", [])):
-            return 0
-        km = {}
-        for k, v in (self._kategori_manual_map() or {}).items():
-            kk = norm_nama_barang_key(k)
-            vv = str(v).strip()
-            if (kk and vv and vv.lower() not in ("nan", "none")
-                    and vv not in ("-", "\u2014")):
-                km[kk] = vv
-        if not km:
-            return 0
-        keys = norm_nama_barang_key_series(df["Nama Barang"])
-        val = keys.map(km)
-        has = val.notna()
-        n = int(has.sum())
-        if n:
-            # v3.11.58 — snapshot nilai PRA-manual per nama (first-seen
-            # per sesi): hanya nama yang BELUM pernah di-snapshot —
-            # nilai pra-edit (manual lama) tidak menimpa nilai otomatis
-            # yang tersimpan saat identifikasi pertama.
-            _pra = getattr(self, "_kat_pra_manual", None)
-            if _pra is None:
-                _pra = self._kat_pra_manual = {}
-            _pre_kat = df.loc[has, "KATEGORI"]
-            for _nk, _pv in zip(keys[has].tolist(),
-                                _pre_kat.tolist()):
-                _pv_s = str(_pv).strip() if _pv is not None else ""
-                if _pv_s and _pv_s.lower() not in ("nan", "none"):
-                    _pra.setdefault(_nk, _pv_s)
-            df.loc[has, "KATEGORI"] = val[has]   # in-place — shared views
+        _pra = getattr(self, "_kat_pra_manual", None)
+        if _pra is None:
+            _pra = self._kat_pra_manual = {}
+        n = _katman.apply_live(df, self._kategori_manual_map(), _pra)
         # refresh view ber-kategori (deviasi GR/PCS + pivot + nominal
-        # + rekap selisih IN — v3.11.58: tab terakhir dulu TERLEWAT,
-        # kolom KATEGORI + filter ⧩ default-nya basi sampai re-run)
+        # + rekap selisih IN — v3.11.58: tab terakhir dulu TERLEWAT)
         for view in (getattr(self, "deviasi_gr_view", None),
                      getattr(self, "deviasi_pcs_view", None),
                      getattr(self, "pivot_view", None),
@@ -4554,28 +4266,14 @@ class StockMonitorApp:
     # → return 0, nilai tetap sampai run berikutnya (perilaku lama,
     # pesan log _kategori_delete tetap jujur soal itu).
     def _kategori_revert_manual_live(self, names) -> int:
-        """Pulihkan KATEGORI pra-manual utk `names` (iterable nama barang
-        mentah) di self.append1_df in-place + refresh view. Return
-        jumlah baris ter-update."""
+        """Pulihkan KATEGORI pra-manual utk `names` di self.append1_df
+        in-place + refresh view. Komputasi delegasi
+        kategori_manual.revert_live (v3.22.1 — snapshot sesi
+        self._kat_pra_manual; tak ada → 0 baris, nilai tetap sampai run
+        berikutnya — perilaku lama). Return jumlah baris ter-update."""
         df = getattr(self, "append1_df", None)
         _pra = getattr(self, "_kat_pra_manual", None) or {}
-        if (df is None or getattr(df, "empty", True) or not _pra
-                or "KATEGORI" not in getattr(df, "columns", [])
-                or "Nama Barang" not in getattr(df, "columns", [])):
-            return 0
-        hapus = {}
-        for nm in names:
-            nk = norm_nama_barang_key(nm)
-            if nk in _pra:
-                hapus[nk] = _pra.pop(nk)
-        if not hapus:
-            return 0
-        keys = norm_nama_barang_key_series(df["Nama Barang"])
-        val = keys.map(hapus)
-        has = val.notna()
-        n = int(has.sum())
-        if n:
-            df.loc[has, "KATEGORI"] = val[has]   # in-place — shared views
+        n = _katman.revert_live(df, names, _pra)
         for view in (getattr(self, "deviasi_gr_view", None),
                      getattr(self, "deviasi_pcs_view", None),
                      getattr(self, "pivot_view", None),

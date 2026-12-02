@@ -285,6 +285,18 @@ class PivotViewQt(QWidget):
         if self.ctx.append1_df is not None:
             self.load_data(self.ctx.append1_df)
 
+    def on_kategori_manual_changed(self) -> None:
+        """Kategori manual berubah (tab ⚙️ Config instant-apply) —
+        parity Tk pivot_view: segarkan dropdown kategori (nilai baru
+        bisa masuk) + re-render (kolom KATEGORI ter-filter ⧩ basi)."""
+        if self.engine.data is None or self.engine.data.empty:
+            return
+        self._populate_filters()
+        if self.isVisible():
+            self._refresh()
+        else:
+            self._dirty = True
+
     def _populate_filters(self) -> None:
         df = self.engine.data
         for cb, col in ((self._cb_resto, "NAMA RESTO"),

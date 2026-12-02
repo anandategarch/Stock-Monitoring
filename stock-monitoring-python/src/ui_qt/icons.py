@@ -394,6 +394,77 @@ def _chip(p: QPainter, r: QRectF, c: QColor) -> None:
                              r.width() - 2 * m, h), 3, 3)
 
 
+def _target(p: QPainter, r: QRectF, c: QColor) -> None:
+    """🎯 Identifikasi — crosshair target (lingkaran ganda + titik)."""
+    p.setPen(_pen(c, r, 0.09))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    outer = QRectF(r).adjusted(r.width() * 0.08, r.height() * 0.08,
+                               -r.width() * 0.08, -r.height() * 0.08)
+    p.drawEllipse(outer)
+    mid = QRectF(r).adjusted(r.width() * 0.24, r.height() * 0.24,
+                             -r.width() * 0.24, -r.height() * 0.24)
+    p.drawEllipse(mid)
+    p.setBrush(c)
+    dot = QRectF(r).adjusted(r.width() * 0.42, r.height() * 0.42,
+                             -r.width() * 0.42, -r.height() * 0.42)
+    p.drawEllipse(dot)
+
+
+def _edit(p: QPainter, r: QRectF, c: QColor) -> None:
+    """✏️ Edit — pensil diagonal."""
+    p.setPen(_pen(c, r, 0.10))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawLine(QPoint(int(r.left() + r.width() * 0.16),
+                      int(r.bottom() - r.height() * 0.16)),
+               QPoint(int(r.left() + r.width() * 0.62),
+                      int(r.bottom() - r.height() * 0.62)))
+    # badan pensil (dua garis paralel diagonal)
+    p.drawLine(QPoint(int(r.left() + r.width() * 0.30),
+                      int(r.bottom() - r.height() * 0.04)),
+               QPoint(int(r.right() - r.width() * 0.12),
+                      int(r.top() + r.height() * 0.24)))
+    p.drawLine(QPoint(int(r.left() + r.width() * 0.04),
+                      int(r.bottom() - r.height() * 0.30)),
+               QPoint(int(r.right() - r.width() * 0.24),
+                      int(r.top() + r.height() * 0.12)))
+    p.drawLine(QPoint(int(r.left() + r.width() * 0.16),
+                      int(r.bottom() - r.height() * 0.16)),
+               QPoint(int(r.left() + r.width() * 0.04),
+                      int(r.bottom() - r.height() * 0.30)))
+
+
+def _trash(p: QPainter, r: QRectF, c: QColor) -> None:
+    """🗑 Hapus — tong sampah."""
+    p.setPen(_pen(c, r, 0.09))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    # tutup
+    p.drawLine(QPoint(int(r.left() + r.width() * 0.24), int(r.top() + r.height() * 0.20)),
+               QPoint(int(r.right() - r.width() * 0.24), int(r.top() + r.height() * 0.20)))
+    p.drawLine(QPoint(int(r.left() + r.width() * 0.38), int(r.top() + r.height() * 0.20)),
+               QPoint(int(r.left() + r.width() * 0.38), int(r.top() + r.height() * 0.08)))
+    p.drawLine(QPoint(int(r.left() + r.width() * 0.38), int(r.top() + r.height() * 0.08)),
+               QPoint(int(r.right() - r.width() * 0.38), int(r.top() + r.height() * 0.08)))
+    p.drawLine(QPoint(int(r.right() - r.width() * 0.38), int(r.top() + r.height() * 0.08)),
+               QPoint(int(r.right() - r.width() * 0.38), int(r.top() + r.height() * 0.20)))
+    # badan
+    p.drawLine(QPoint(int(r.left() + r.width() * 0.28), int(r.top() + r.height() * 0.20)),
+               QPoint(int(r.left() + r.width() * 0.34), int(r.bottom() - r.height() * 0.10)))
+    p.drawLine(QPoint(int(r.right() - r.width() * 0.28), int(r.top() + r.height() * 0.20)),
+               QPoint(int(r.right() - r.width() * 0.34), int(r.bottom() - r.height() * 0.10)))
+    p.drawLine(QPoint(int(r.left() + r.width() * 0.28), int(r.top() + r.height() * 0.20)),
+               QPoint(int(r.right() - r.width() * 0.28), int(r.top() + r.height() * 0.20)))
+    p.drawLine(QPoint(int(r.left() + r.width() * 0.34), int(r.bottom() - r.height() * 0.10)),
+               QPoint(int(r.right() - r.width() * 0.34), int(r.bottom() - r.height() * 0.10)))
+    # garis isi
+    p.setPen(_pen(c, r, 0.07))
+    p.drawLine(QPoint(int(r.center().x()), int(r.top() + r.height() * 0.34)),
+               QPoint(int(r.center().x()), int(r.bottom() - r.height() * 0.24)))
+    p.drawLine(QPoint(int(r.left() + r.width() * 0.44), int(r.top() + r.height() * 0.34)),
+               QPoint(int(r.left() + r.width() * 0.42), int(r.bottom() - r.height() * 0.24)))
+    p.drawLine(QPoint(int(r.right() - r.width() * 0.44), int(r.top() + r.height() * 0.34)),
+               QPoint(int(r.right() - r.width() * 0.42), int(r.bottom() - r.height() * 0.24)))
+
+
 # Registri ikon — nama → fungsi gambar
 _ICONS = {
     "gear": _gear, "play": _play, "stop": _stop, "table": _table,
@@ -404,6 +475,7 @@ _ICONS = {
     "fit": _fit, "funnel": _funnel, "search": _search, "warning": _warning,
     "info": _info, "close": _close, "sort_desc": _sort_desc,
     "sort_asc": _sort_asc, "copy": _copy, "broom": _broom, "chip": _chip,
+    "target": _target, "edit": _edit, "trash": _trash,
 }
 
 

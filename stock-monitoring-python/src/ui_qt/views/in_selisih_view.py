@@ -311,6 +311,24 @@ class InSelisihViewQt(QWidget):
                            self.ctx.in_detail_df,
                            self.ctx.audit_result)
 
+    def on_kategori_manual_changed(self) -> None:
+        """Kategori manual berubah (tab ⚙️ Config instant-apply) —
+        parity Tk in_selisih_view (v3.11.58: dulu TERLEWAT — kolom
+        KATEGORI + filter ⧩ default 'Deviasi' basi sampai re-run):
+        invalidasi cache kategori/base lalu render ulang."""
+        if ((self.engine.data is None or self.engine.data.empty)
+                and (self.engine.audit_result is None)):
+            return
+        self.engine._kategori_map = {}
+        self.engine._cached_base = None
+        self.engine._cached_base_data = None
+        self.engine._cached_base_detail = None
+        self.engine._cached_base_audit = None
+        if self.isVisible():
+            self._refresh()
+        else:
+            self._dirty = True
+
     def _on_mode(self, *_a) -> None:
         self._mode = self._cb_mode.currentData()
         self._refresh()

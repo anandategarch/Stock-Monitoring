@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.22.0"  # v3.22.0 — FINALISASI MIGRASI PySide6: seluruh ENTRY PRODUKSI dialihkan ke UI Qt (MULAI.bat / run_app.py / PyInstaller spec) + test_ui_qt.py di CI (offscreen) — lihat CHANGELOG v3.22.0.
+APP_VERSION = "3.22.1"  # v3.22.1 — KATEGORI MANUAL parity penuh di UI Qt (modul murni kategori_manual.py dipakai BERSAMA Tk+Qt — satu sumber kebenaran) + benchmark_views_qt.py (100k-900k, compute vs render dipisah) + decoupling versi/launcher — lihat CHANGELOG v3.22.1.

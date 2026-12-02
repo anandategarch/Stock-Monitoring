@@ -284,6 +284,21 @@ class NominalViewQt(QWidget):
                            self.ctx.saldo_sistem_map,
                            self.ctx.rincian_po_df)
 
+    def on_kategori_manual_changed(self) -> None:
+        """Kategori manual berubah (tab ⚙️ Config instant-apply) —
+        parity Tk nominal_resto_view: segarkan nilai kategori + render
+        ulang (pasien saat busy: antre _pending)."""
+        if self.data is None or self.data.empty:
+            return
+        self._populate_kategori()
+        if self._busy:
+            self._pending = True
+            return
+        if self.isVisible():
+            self._refresh()
+        else:
+            self._dirty = True
+
     def _on_lalu_file_changed(self) -> None:
         """File deviasi bulan lalu berganti → recompute (kolom lalu)."""
         if self.isVisible():
