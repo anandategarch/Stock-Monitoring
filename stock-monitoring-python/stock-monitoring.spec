@@ -126,7 +126,21 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    # v3.23.1 — EXCLUDE tkinter: BUKTI LENGKAP (kontrak "jangan exclude
+    # sebelum membuktikan tidak dibutuhkan"):
+    # 1. Jalur produksi UI Qt tidak lagi mengimpor class widget Tk
+    #    (decoupling v3.23.0 — engine murni src/business; terbukti
+    #    test_engine_parity §3: import lengkap 11 modul ui_qt TANPA
+    #    tkinter di sys.modules).
+    # 2. Satu-satunya import tkinter yang tersisa adalah LAZY di
+    #    business/followup._notify_recovery (dialog pemulihan file korup
+    #    utk UI Tk lama) — dijalankan BISA-TANPA-Tk: guard ImportError
+    #    + flag last_recovery + log (jalur Qt tetap memberi pesan via
+    #    status view; terbukti smoke binary 23/23 PASS).
+    # 3. Build verify sebelum exclude: tkinter + Tcl/Tk 9 ikut terbundel
+    #    (±20 MB padat: _tcl_data/_tk_data/libtcl9/tk9) padahal tak
+    #    terpakai produksi.
+    excludes=["tkinter"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
