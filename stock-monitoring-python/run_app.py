@@ -86,4 +86,8 @@ if __name__ == "__main__":
     except Exception:
         _report_import_failure(traceback.format_exc())
         raise SystemExit(1)
-    main()
+    # v3.23.2 — DEEP AUDIT FIX: return value main() WAJIB jadi exit code.
+    # Dulu `main()` polos — hasil smoke (0/1) dibuang → gerbang smoke
+    # binary (build_exe._smoke_binary: ok = rc == 0) false-negative:
+    # EXE rusak tetap "lulus". raise SystemExit(main()) memperbaiki gate.
+    raise SystemExit(main())

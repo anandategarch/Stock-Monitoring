@@ -3,6 +3,16 @@
 Versi kanonik: `APP_VERSION` di `src/version.py` (v3.22.0 — dipindah dari `src/ui/app.py`; sumber tunggal netral yang dibaca UI Qt, banner pipeline, dan version-stamping EXE).
 Riwayat lengkap per-commit: `git log --oneline`.
 
+## v3.23.2 — DEEP AUDIT: integritas gerbang smoke (exit-code propagation + uji delta crash.log)
+
+User: *"Deep audit dan fix dan push to github repo stock monitoring"*.
+
+**(1) FIX P0 `run_app.py` — exit-code propagation**: dulu `main()` polos di blok `__main__` — return value smoke mode (0 bila 23/23, 1 bila ada FAIL) **dibuang** → proses SELALU exit 0. Akibat: gerbang LAPIS 3 `build_exe._smoke_binary` (`ok = rc == 0`) bisa false-negative — EXE hasil packaging yang gagal smoke TETAP "lulus". Kini `raise SystemExit(main())` (paritas dengan `src/ui_qt/__main__.py` yang sudah benar). Diuji: smoke 22/23 → EXIT=1; smoke 23/23 → EXIT=0.
+
+**(2) FIX smoke `no_crash_log_after_close` — uji DELTA `(size, mtime_ns)`** via helper `_crash_sig()`: crash.log BASI dari run sebelumnya tetap di-flag di `no_crash_log_startup` (peringatan lingkungan yang sah), tapi TIDAK lagi memicu false-positive "crash.log BARU tertulis saat close!" — hanya file yang benar-benar baru/bertumbuh selama run yang gagal. Diuji dua-sisi: dengan crash.log basi (startup FAIL · after_close PASS) dan tanpa (23/23 PASS).
+
+Audit lingkup lain (semua BERSIH): token/secrets di source (0) · residu TRACE-TEMP (0) · hardcoded path (hanya komentar docstring) · tkinter di business (hanya lazy-guard ImportError followup + docstring — kontrak v3.23.1) · py_compile semua · ruff 140 ≤ baseline 201 · parity engine 23/23 · test_ui_qt 47/47 · guard entry produksi + anti-import ui_qt→Tk (0 violation).
+
 ## v3.23.0 — DECOUPLING ENGINE P1: lapisan src/business (22 modul murni) + SMOKE TEST MODE EXE + gerbang parity engine
 
 User: *"MASTER TASK — FINAL QUALITY GATE & PRODUCTION READINESS STOCK MONITORING PySide6 … PRIORITAS P1 — DECOUPLING BUSINESS ENGINE DARI TKINTER … PRIORITAS P0 — VALIDASI BUILD DAN EXE WINDOWS … Buat packaged application smoke test"*.

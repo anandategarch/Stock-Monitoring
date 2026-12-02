@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.0"  # v3.23.0 — DECOUPLING ENGINE P1: lapisan src/business (22 modul murni — engine dipakai BERSAMA Tk+Qt, 0 tkinter di jalur produksi) + SMOKE TEST MODE binary EXE (SM_SMOKE_TEST) + build_exe 3 lapis (build+verify+smoke) + test_engine_parity 23 cek — lihat CHANGELOG v3.23.0.
+APP_VERSION = "3.23.2"  # v3.23.2 — DEEP AUDIT: exit-code propagation run_app.py (gerbang smoke binary tak bisa false-negative lagi) + uji DELTA crash.log smoke — lihat CHANGELOG v3.23.2.

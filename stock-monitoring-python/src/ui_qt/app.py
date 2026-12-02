@@ -450,6 +450,19 @@ def _qt_excepthook(exc_type, exc_value, exc_tb) -> None:
 # ============================================================
 # v3.23.0 — SMOKE TEST MODE (packaged binary quality gate P0)
 # ============================================================
+def _crash_sig(p) -> tuple:
+    """Signature crash.log ``(size, mtime_ns)`` — ``(0, 0)`` bila tak ada.
+
+    v3.23.2: dipakai smoke untuk uji DELTA — crash.log basi dari run
+    sebelumnya tidak lagi memicu false-positive "BARU tertulis".
+    """
+    try:
+        st = p.stat()
+        return (st.st_size, st.st_mtime_ns)
+    except OSError:
+        return (0, 0)
+
+
 def _smoke_test_mode(app: QApplication, win: MainWindow) -> int:
     """Startup-validate-shutdown otomatis (env ``SM_SMOKE_TEST=1``).
 
@@ -584,8 +597,12 @@ def _smoke_test_mode(app: QApplication, win: MainWindow) -> int:
     check("runtime_dir_writable", wr_ok, wr_detail)
 
     # -- 10. crash.log pra-close (startup sehat) -------------------------
+    # v3.23.2 — uji DELTA (size+mtime_ns): crash.log BASI dari run sebelumnya
+    # tetap di-flag di no_crash_log_startup, tapi TIDAK memicu false-positive
+    # di no_crash_log_after_close (hanya file BARU/bertumbuh selama run ini).
     crash_path = base / "crash.log"
     crash_before = crash_path.exists()
+    crash_sig_before = _crash_sig(crash_path)
     check("no_crash_log_startup", not crash_before,
           "ada crash.log dari run sebelumnya" if crash_before else "")
 
@@ -599,9 +616,10 @@ def _smoke_test_mode(app: QApplication, win: MainWindow) -> int:
         _LOG.error("smoke: close gagal: %s", exc, exc_info=True)
     check("clean_close", close_ok)
 
-    crash_after = crash_path.exists()
-    check("no_crash_log_after_close", not crash_after,
-          "" if not crash_after else "crash.log BARU tertulis saat close!")
+    crash_sig_after = _crash_sig(crash_path)
+    crash_new = (crash_sig_after != crash_sig_before)
+    check("no_crash_log_after_close", not crash_new,
+          "" if not crash_new else "crash.log BARU tertulis saat close!")
 
     # -- laporan ----------------------------------------------------------
     n_pass = sum(1 for _n, ok, _d in checks if ok)
