@@ -181,8 +181,15 @@ jobs:
             echo "::error::run_app.py masih meng-import src.ui (harus src.ui_qt)"
             fail=1
           fi
-          if grep -n "tkinter" stock-monitoring.spec; then
-            echo "::error::spec masih menyebut tkinter"
+          # v3.23.1 — excludes=["tkinter"] ADALAH penggunaan SAH (bukti:
+          # parity §3 + smoke binary — lihat komentar spec); yang di-guard:
+          # spec tidak boleh ANALYSIS entry/hiddenimports modul Tk Tk view.
+          if ! grep -qE '\["run_app\.py"\]' stock-monitoring.spec; then
+            echo "::error::spec Analysis entry bukan run_app.py (Qt)"
+            fail=1
+          fi
+          if grep -nE '"src\.ui\.[a-z_]+"' stock-monitoring.spec; then
+            echo "::error::spec hiddenimports mengarah ke modul UI Tk"
             fail=1
           fi
           # v3.23.0 — UI Qt TIDAK boleh impor CLASS WIDGET Tk (engine
