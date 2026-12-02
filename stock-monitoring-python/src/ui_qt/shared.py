@@ -8,6 +8,7 @@ mendefinisikan ulang di sini).
 from __future__ import annotations
 
 import logging
+import math
 from pathlib import Path
 
 from src.config import app_base_dir as _app_base_dir
@@ -68,7 +69,7 @@ def fmt_id(value, decimals: int = 0) -> str:
         f = float(value)
     except (TypeError, ValueError):
         return str(value)
-    if f != f:  # NaN
+    if math.isnan(f):  # NaN
         return ""
     s = f"{f:,.{decimals}f}"
     return s.replace(",", "X").replace(".", ",").replace("X", ".")

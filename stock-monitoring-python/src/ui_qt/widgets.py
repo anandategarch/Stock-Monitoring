@@ -15,6 +15,7 @@ Inti:
 from __future__ import annotations
 
 import contextlib
+import math
 import time
 from collections import OrderedDict
 from collections.abc import Callable
@@ -226,7 +227,7 @@ def _header_font() -> QFont:
 class _HeaderFilterMenu(QWidget):
     """Popup filter nilai kolom (parity ⧩ Tk: daftar + jumlah + cari)."""
 
-    def __init__(self, view: "DataTable", col: int, parent=None) -> None:
+    def __init__(self, view: DataTable, col: int, parent=None) -> None:
         super().__init__(parent, Qt.WindowType.Popup)
         self._view = view
         self._col = col
@@ -281,7 +282,8 @@ class _HeaderFilterMenu(QWidget):
         state_vals = {("" if v is None else str(v)) for v in state}
         counts: dict[str, int] = {}
         for val, n in vc.items():
-            disp = "" if val is None or (isinstance(val, float) and val != val) \
+            disp = "" if val is None or (isinstance(val, float)
+                                         and math.isnan(val)) \
                 else str(val)
             counts[disp] = counts.get(disp, 0) + int(n)
         for v in state_vals:
@@ -328,13 +330,13 @@ class _HeaderFilterMenu(QWidget):
                              else Qt.CheckState.Unchecked)
         self._apply()
 
-    def mousePressEvent(self, event) -> None:  # noqa: N802
+    def mousePressEvent(self, event) -> None:
         # Klik di luar list jangan tutup popup (perilaku Popup default
         # menutup saat klik area kosong — ditekan supaya kontrol hidup).
         if self.rect().contains(event.position().toPoint()):
             super().mousePressEvent(event)
 
-    def hideEvent(self, event) -> None:  # noqa: N802
+    def hideEvent(self, event) -> None:
         self._apply()
         super().hideEvent(event)
 
@@ -359,7 +361,7 @@ class _HeaderFilterMenu(QWidget):
 class FilterHeader(QHeaderView):
     """Header dengan zona funnel ⧩ per kolom terdaftar."""
 
-    def __init__(self, table: "DataTable") -> None:
+    def __init__(self, table: DataTable) -> None:
         super().__init__(Qt.Orientation.Horizontal, table)
         self._table = table
         self.setSectionsMovable(False)
@@ -374,7 +376,7 @@ class FilterHeader(QHeaderView):
             if self._table.model() else ""
         return name in self._funnel_cols()
 
-    def paintSection(self, painter, rect, logical):  # noqa: N802
+    def paintSection(self, painter, rect, logical):
         if not self._is_funnel(logical):
             super().paintSection(painter, rect, logical)
             return
@@ -420,7 +422,7 @@ class FilterHeader(QHeaderView):
             return logical
         return -1
 
-    def mousePressEvent(self, event) -> None:  # noqa: N802
+    def mousePressEvent(self, event) -> None:
         logical = self._hit_funnel(event.position().toPoint())
         if logical >= 0 and event.button() == Qt.MouseButton.LeftButton:
             self._table._open_hf_menu(logical)
@@ -429,7 +431,7 @@ class FilterHeader(QHeaderView):
             return
         super().mousePressEvent(event)
 
-    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+    def mouseMoveEvent(self, event) -> None:
         if self._hit_funnel(event.position().toPoint()) >= 0:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
         else:
@@ -492,7 +494,7 @@ class DataTable(QTableView):
         self._force_no_wrap = False
         self._in_fit = False
         # LRU fit-cache (kunci identitas objek df — pola Waste)
-        self._fit_cache: "OrderedDict[tuple, dict]" = OrderedDict()
+        self._fit_cache: OrderedDict[tuple, dict] = OrderedDict()
         self._fit_ts = 0.0
         self._press_check = False
         self._press_check_row = -1
@@ -634,7 +636,7 @@ class DataTable(QTableView):
         if rec is not None:
             self.row_clicked.emit(rec)
 
-    def keyPressEvent(self, event) -> None:  # noqa: N802
+    def keyPressEvent(self, event) -> None:
         if event.matches(QKeySequence.StandardKey.Copy):
             self._copy_selection_to_clipboard()
             return
@@ -647,7 +649,7 @@ class DataTable(QTableView):
                 return
         super().keyPressEvent(event)
 
-    def mousePressEvent(self, event) -> None:  # noqa: N802
+    def mousePressEvent(self, event) -> None:
         # Telan klik hantu pasca menu funnel tertutup
         if time.monotonic() < self._hf_hide_until:
             event.accept()
@@ -658,7 +660,7 @@ class DataTable(QTableView):
         self._press_check_row = idx.row() if idx.isValid() else -1
         super().mousePressEvent(event)
 
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+    def mouseReleaseEvent(self, event) -> None:
         super().mouseReleaseEvent(event)
         # Seluruh-sel ✓ = area toggle (parity Waste — delegate hanya
         # toggle saat klik glyph indikator)
@@ -724,14 +726,14 @@ class DataTable(QTableView):
     # ------------------------------------------------------------
     # Auto-fit kolom + refit baris (pola Waste _auto_columns/_refit_rows)
     # ------------------------------------------------------------
-    def resizeEvent(self, event) -> None:  # noqa: N802
+    def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         w = self.viewport().width()
         if abs(w - self._last_fit_w) > 24:
             self._pending_fit = True
             self._auto_columns()
 
-    def showEvent(self, event) -> None:  # noqa: N802
+    def showEvent(self, event) -> None:
         super().showEvent(event)
         if self._pending_fit:
             self._auto_columns()
@@ -765,8 +767,7 @@ class DataTable(QTableView):
                     if len(text) > 60:
                         text = text[:60]
                     tw = hfm(text) + 26
-                    if tw > w:
-                        w = tw
+                    w = max(w, tw)
             cap_c = self._width_caps.get(str(df.columns[c]), cap)
             floors[c] = min(max(min_w, hw), cap_c)
             widths[c] = min(w, cap_c)
@@ -1043,7 +1044,7 @@ def install_iid_tooltip(table: DataTable, fn: Callable[[str], str]) -> None:
     from PySide6.QtCore import QEvent, QObject
 
     class _IidTipFilter(QObject):
-        def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        def eventFilter(self, obj, event) -> bool:
             if event.type() == QEvent.Type.ToolTip:
                 idx = obj.indexAt(event.pos())
                 if idx.isValid():

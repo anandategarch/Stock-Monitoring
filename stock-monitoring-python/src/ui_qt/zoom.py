@@ -65,17 +65,17 @@ class ZoomManager(QObject):
         self._pct = new
         self._apply()
 
-    def eventFilter(self, obj, event) -> bool:  # noqa: N802 (Qt API)
+    def eventFilter(self, obj, event) -> bool:
         try:
-            if event.type() == QEvent.Type.Wheel:
-                if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-                    delta = event.angleDelta().y()
-                    if delta == 0:
-                        pd_ = event.pixelDelta()
-                        delta = pd_.y() if pd_ is not None else 0
-                    if delta:
-                        self.zoom(1 if delta > 0 else -1)
-                        return True
+            if event.type() == QEvent.Type.Wheel and \
+                    event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                delta = event.angleDelta().y()
+                if delta == 0:
+                    pd_ = event.pixelDelta()
+                    delta = pd_.y() if pd_ is not None else 0
+                if delta:
+                    self.zoom(1 if delta > 0 else -1)
+                    return True
         except Exception:
             # Event aneh (bukan wheel penuh) — jangan ganggu, jangan
             # crash app (eventFilter exception = rekursi error Qt).

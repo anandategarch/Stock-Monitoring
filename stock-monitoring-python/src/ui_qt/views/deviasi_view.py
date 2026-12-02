@@ -25,7 +25,8 @@ Fitur yang dipertahankan (parity audit):
 from __future__ import annotations
 
 import logging
-from typing import Callable
+from collections.abc import Callable
+from typing import ClassVar
 
 import pandas as pd
 from PySide6.QtCore import QObject, Qt
@@ -67,7 +68,7 @@ _LOG = logging.getLogger("stock_monitoring.ui_qt.deviasi")
 CHECK_ON, CHECK_OFF = "☑", "☐"
 
 # Warna label CEK — single-source cek_filter (jangan duplikasi).
-from src.ui.cek_filter import CEK_LABEL_COLORS  # noqa: E402
+from src.ui.cek_filter import CEK_LABEL_COLORS
 
 # Domain label filter CEK ▾ (21 label — parity DeviasiView Tk).
 CEK_FILTER_LABELS = tuple(TkDeviasi._CEK_FILTER_LABELS) + (TANPA_CEK,)
@@ -173,7 +174,7 @@ class DeviasiDetailDialog(QDialog):
     - Baris H amber; ⚑ tanggal shift (mark_tgl) amber kuat.
     """
 
-    _POPUP_COLS = ["Tanggal", "SO", "Saldo Akhir", "Deviasi", "COM",
+    _POPUP_COLS: ClassVar[list[str]] = ["Tanggal", "SO", "Saldo Akhir", "Deviasi", "COM",
                    "ACR", "Avg COM", "Avg ACR", "IN", "Barang Masuk",
                    "Nomor", "Nomor PO"]
 
@@ -960,7 +961,7 @@ class DeviasiViewQt(QWidget):
         from PySide6.QtCore import QEvent
         # Sederhana: event filter viewport — hover sel CEK → tooltip raw.
         class _TipFilter(QObject):
-            def eventFilter(self, obj, event) -> bool:  # noqa: N802
+            def eventFilter(self, obj, event) -> bool:
                 if event.type() == QEvent.Type.ToolTip:
                     idx = obj.indexAt(event.pos())
                     if idx.isValid() and idx.column() == idx_cek:
@@ -1007,7 +1008,8 @@ class DeviasiViewQt(QWidget):
         pasca cache-HIT saudara (GR↔PCS berbagi SharedPivotCache)
         lookup TETAP kosong → combo PCS dulu hanya 'Semua')."""
         from src.pipeline.helpers import (
-            KATEGORI_BLANK_LABEL, KATEGORI_DEFAULT_LABEL,
+            KATEGORI_BLANK_LABEL,
+            KATEGORI_DEFAULT_LABEL,
             kategori_has_default_values,
         )
         eng = self.engine
@@ -1042,7 +1044,7 @@ class DeviasiViewQt(QWidget):
                     "deviasi":
                 i_dev = i
                 break
-        sel = i_def if i_def >= 0 else (i_dev if i_dev >= 0 else 0)
+        sel = i_def if i_def >= 0 else (max(i_dev, 0))
         if self._kategori_sel is not None:
             i = self._cb_kategori.findData(self._kategori_sel)
             if i >= 0:

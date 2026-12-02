@@ -326,7 +326,7 @@ class PivotViewQt(QWidget):
                     == "deviasi":
                 i_dev = i
                 break
-        sel = i_def if i_def >= 0 else (i_dev if i_dev >= 0 else 0)
+        sel = i_def if i_def >= 0 else (max(i_dev, 0))
         self._cb_kategori.setCurrentIndex(sel)
         self._cb_kategori.blockSignals(False)
 

@@ -33,7 +33,7 @@ def _dialog_best_effort(tb_text: str) -> None:
     """Dialog error best-effort (Qt bila bisa; console bila tidak)."""
     try:
         from PySide6.QtWidgets import QApplication, QMessageBox
-        app = QApplication.instance() or QApplication(sys.argv[:1])
+        _app = QApplication.instance() or QApplication(sys.argv[:1])
         QMessageBox.critical(
             None, "Stock Monitoring (Qt) — Gagal",
             "Aplikasi gagal dijalankan. Detail ditulis ke crash.log:\n\n"

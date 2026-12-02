@@ -23,6 +23,7 @@ v3.21.1 AUDIT FIX (deep audit migrasi):
 from __future__ import annotations
 
 import logging
+from typing import ClassVar
 
 import pandas as pd
 from PySide6.QtWidgets import (
@@ -53,7 +54,7 @@ from .common import payload_to_df
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt.inselisih")
 
-from src.ui.in_selisih_view import (  # noqa: E402
+from src.ui.in_selisih_view import (
     _STATUS_TAG,
     _STATUS_TAG_CFG,
     COLUMNS,
@@ -480,7 +481,7 @@ class InSelisihViewQt(QWidget):
         self._render_scores(payload.get("resto_scores") or [])
 
     # ------------------------------------------------------------
-    _SCORE_COLS = ["Resto", "Baris Selisih", "Tanggal", "Σ|Selisih|",
+    _SCORE_COLS: ClassVar[list[str]] = ["Resto", "Baris Selisih", "Tanggal", "Σ|Selisih|",
                    "Skor"]
 
     def _render_scores(self, scores: list) -> None:
@@ -511,7 +512,7 @@ class InSelisihViewQt(QWidget):
         self._refresh()
 
     # ------------------------------------------------------------
-    _ANALISA_COLS = ["Resto", "Tanggal", "Nama Barang", "Selisih IN",
+    _ANALISA_COLS: ClassVar[list[str]] = ["Resto", "Tanggal", "Nama Barang", "Selisih IN",
                      "KATEGORI"]
 
     def _render_analisa(self, payload: dict) -> None:

@@ -18,7 +18,8 @@ import io
 import sys
 import threading
 import traceback
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from PySide6.QtCore import QThread, Signal
 
@@ -31,7 +32,7 @@ class _LogTap(io.TextIOBase):
         self._emit = emit
         self._buf = ""
 
-    def write(self, s) -> int:  # noqa: N802
+    def write(self, s) -> int:
         try:
             self._buf += str(s)
             while "\n" in self._buf:
@@ -42,7 +43,7 @@ class _LogTap(io.TextIOBase):
             pass
         return len(s) if isinstance(s, str) else 0
 
-    def flush(self) -> None:  # noqa: N802
+    def flush(self) -> None:
         if self._buf.strip():
             try:
                 self._emit(self._buf)

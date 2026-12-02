@@ -1,0 +1,17 @@
+# =============================================================================
+# Konfigurasi ruff — gerbang CI (release-windows.yml) memakai ruff 0.17.x
+# (dipin) dengan RULE-SET DEFAULT. File ini HANYA menambahkan pengecualian
+# terdokumentasi via per-file-ignores — TIDAK mengubah select/ignore global,
+# jadi baseline legacy (maks 201 isu) tetap terhitung persis seperti dulu.
+# =============================================================================
+
+[lint.per-file-ignores]
+# UI Qt (migrasi PySide6 v3.21) memakai gaya defensif GUI yang disengaja:
+#  - BLE001 (blind-except): handler render cell / event / slot worker SENGAJA
+#    menangkap Exception lebar — data sheet pengguna tak terduga TIDAK boleh
+#    menjatuhkan window; traceback dicatat / status diberi pesan jujur.
+#  - S110 (try-except-pass): guard senyap di jalur best-effort (cleanup,
+#    geometry restore, cache) — setara contextlib.suppress(Exception).
+# Pengecualian ini SCOPED hanya ke src/ui_qt/** — pipeline & engine tetap
+# ketat (business logic tidak boleh menelan error senyap).
+"src/ui_qt/**" = ["BLE001", "S110"]

@@ -221,7 +221,7 @@ class MainWindow(QMainWindow):
         self._tabs.setTabText(idx, f"☑ Follow Up ({n})")
 
     def _update_radar_badge(self, n: int) -> None:
-        idx = [i for i, (_l, k) in enumerate(_TABS) if k == "radar"][0]
+        idx = next(i for i, (_l, k) in enumerate(_TABS) if k == "radar")
         # badge disembunyikan saat 0 (parity Tk _set_tab_label)
         self._tabs.setTabText(
             idx, "🚨 Radar Anomali" if not n
@@ -380,7 +380,7 @@ class MainWindow(QMainWindow):
     def _zoom_reset(self) -> None:
         self._zoom.reset()
 
-    def closeEvent(self, event) -> None:  # noqa: N802
+    def closeEvent(self, event) -> None:
         # Sapu worker hidup (kontrak no-thread-leak — pola Waste)
         busy = []
         for key, view in self._views.items():

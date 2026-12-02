@@ -7,6 +7,7 @@ Engine = detect_shift_anomalies (murni, v4.1.0 — basis saldo sistem
 from __future__ import annotations
 
 import logging
+import math
 
 import pandas as pd
 from PySide6.QtWidgets import (
@@ -92,7 +93,7 @@ def _rasio_heat(v) -> str | None:
     parse dulu (dulu float('×2,5') ValueError → heat tak pernah hidup).
     """
     r = parse_num_id(str(v).lstrip("\u00d7"))
-    if r is None or r != r:
+    if r is None or math.isnan(r):
         return None
     if r >= 8:
         return "#EF9A9A"
@@ -287,13 +288,10 @@ class AnomaliRadarViewQt(QWidget):
                     self._cb_kategori.addItem(v, v)
         self._cb_kategori.addItem(KATEGORI_BLANK_LABEL,
                                   KATEGORI_BLANK_LABEL)
-        i_def = self._cb_kategori.findData(KATEGORI_DEFAULT_LABEL)
-        i_dev = -1
-        for i in range(self._cb_kategori.count()):
-            if str(self._cb_kategori.itemText(i)).strip().lower() == \
-                    "deviasi":
-                i_dev = i
-                break
+        # seleksi combo: posisi aktif dgn fallback "Semua" (item pertama,
+        # parity Tk — dulu `sel` bisa TAK TER-BINDING saat _kategori_sel
+        # None (load awal / _reset_filter) → UnboundLocalError crash).
+        sel = 0
         if self._kategori_sel is not None:
             i = self._cb_kategori.findData(self._kategori_sel)
             if i >= 0:

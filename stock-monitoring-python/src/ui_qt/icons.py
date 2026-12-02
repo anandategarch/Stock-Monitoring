@@ -449,7 +449,7 @@ class Icon(QWidget):
         self._color = color
         self.update()
 
-    def paintEvent(self, _event) -> None:  # noqa: N802 (Qt API)
+    def paintEvent(self, _event) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         fn = _ICONS.get(self._name)

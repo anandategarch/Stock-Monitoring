@@ -19,7 +19,9 @@ Adaptasi PandasTableModel Waste v2.21.1 + kebutuhan Stock Monitoring:
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable, Iterable
+import math
+from collections.abc import Callable, Iterable
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -30,6 +32,11 @@ from .shared import fmt_id, parse_num_id
 from .theme import HIGHLIGHT_BG, NEG_FG
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt")
+
+# Indeks tidak-valid tunggal utk default arg Qt (B008 — QModelIndex()
+# dipanggil sekali di level modul; QModelIndex tipe nilai tanpa mutator,
+# aman dipakai bersama). Kontrak Qt: parent tak-valid = root request.
+_INVALID_INDEX = QModelIndex()
 
 CHECK_COL = "✓"
 
@@ -195,10 +202,9 @@ class StockDataFrameModel(QAbstractTableModel):
                 text = str(self._fmt_fn(value, col_name))
             except Exception:
                 text = "" if value is None else str(value)
-        elif value is None or (isinstance(value, float) and value != value) \
-                or value is pd.NA or value is pd.NaT:
-            text = ""
-        elif isinstance(value, (bool, np.bool_)):
+        elif value is None or (isinstance(value, float)
+                               and math.isnan(value)) \
+                or value is pd.NA or value is pd.NaT or isinstance(value, (bool, np.bool_)):
             text = ""
         elif isinstance(value, (int, np.integer)):
             text = fmt_id(int(value), 0)
@@ -322,13 +328,13 @@ class StockDataFrameModel(QAbstractTableModel):
     # Kontrak Qt
     # ============================================================
 
-    def rowCount(self, parent=QModelIndex()) -> int:  # noqa: N802
+    def rowCount(self, parent=_INVALID_INDEX) -> int:
         return 0 if parent.isValid() else len(self._df)
 
-    def columnCount(self, parent=QModelIndex()) -> int:  # noqa: N802
+    def columnCount(self, parent=_INVALID_INDEX) -> int:
         return 0 if parent.isValid() else len(self._df.columns)
 
-    def headerData(self, section, orientation, role=Qt.DisplayRole):  # noqa: N802
+    def headerData(self, section, orientation, role=Qt.DisplayRole):
         if orientation == Qt.Orientation.Horizontal and \
                 0 <= section < len(self._df.columns):
             name = str(self._df.columns[section])
@@ -346,7 +352,7 @@ class StockDataFrameModel(QAbstractTableModel):
         return (self._check_col is not None
                 and col == self._check_col_index())
 
-    def data(self, index: QModelIndex, role=Qt.DisplayRole):  # noqa: N802
+    def data(self, index: QModelIndex, role=Qt.DisplayRole):
         if not index.isValid() or \
                 not (0 <= index.row() < len(self._df)) or \
                 not (0 <= index.column() < len(self._df.columns)):
@@ -455,13 +461,13 @@ class StockDataFrameModel(QAbstractTableModel):
         return isinstance(value, (int, float, np.integer, np.floating)) \
             and not isinstance(value, bool)
 
-    def flags(self, index: QModelIndex):  # noqa: N802
+    def flags(self, index: QModelIndex):
         base = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
         if index.isValid() and self._is_check_cell(index.column()):
             base |= Qt.ItemFlag.ItemIsUserCheckable
         return base
 
-    def setData(self, index: QModelIndex, value,  # noqa: N802
+    def setData(self, index: QModelIndex, value,
                 role=Qt.EditRole) -> bool:
         if not index.isValid() or \
                 role != Qt.ItemDataRole.CheckStateRole or \
@@ -492,7 +498,7 @@ class StockDataFrameModel(QAbstractTableModel):
     # ============================================================
     # Sorting — numeric-aware, NaN/blank akhir, stable (pola Waste)
     # ============================================================
-    def sort(self, column: int, order=Qt.AscendingOrder) -> None:  # noqa: N802
+    def sort(self, column: int, order=Qt.AscendingOrder) -> None:
         if column < 0 or column >= len(self._df.columns) or self._df.empty:
             return
         name = str(self._df.columns[column])

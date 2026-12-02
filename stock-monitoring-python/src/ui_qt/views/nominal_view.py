@@ -19,6 +19,7 @@ v3.21.1 AUDIT FIX (deep audit migrasi):
 from __future__ import annotations
 
 import logging
+from typing import ClassVar
 
 import pandas as pd
 from PySide6.QtWidgets import (
@@ -103,7 +104,7 @@ class _SaldoMinusEngine:
 class NominalViewQt(QWidget):
     """Tab 💰 dengan QTabWidget 3 sub-tab (parity _sub_nb Tk)."""
 
-    _MINUS_COLS = ["Resto", "Nama Barang", "Satuan", "Qty Mulai Minus",
+    _MINUS_COLS: ClassVar[list[str]] = ["Resto", "Nama Barang", "Satuan", "Qty Mulai Minus",
                    "Mulai Minus", "Durasi", "Min Qty", "Max Qty", "Tipe",
                    "Nomor PO", "Status PO", "Keterangan"]
 
@@ -304,7 +305,8 @@ class NominalViewQt(QWidget):
         v3.9.49 — audit FIX: entry gabungan di data tanpa kategori
         rekap memfilter 0 baris)."""
         from src.pipeline.helpers import (
-            KATEGORI_BLANK_LABEL, KATEGORI_DEFAULT_LABEL,
+            KATEGORI_BLANK_LABEL,
+            KATEGORI_DEFAULT_LABEL,
             kategori_has_default_values,
         )
         df = self.data
@@ -331,7 +333,7 @@ class NominalViewQt(QWidget):
                     "deviasi":
                 i_dev = i
                 break
-        sel = i_def if i_def >= 0 else (i_dev if i_dev >= 0 else 0)
+        sel = i_def if i_def >= 0 else (max(i_dev, 0))
         self._cb_kategori.setCurrentIndex(sel)
         self._cb_kategori.blockSignals(False)
 
