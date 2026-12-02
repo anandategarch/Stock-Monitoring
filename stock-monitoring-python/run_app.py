@@ -73,6 +73,14 @@ def _report_import_failure(tb_text: str) -> None:
 
 
 if __name__ == "__main__":
+    # v3.22.0-a — pastikan glvnd (libEGL dsb.) tersedia SEBELUM import
+    # PySide6 (runner CI minimal tidak memilikinya — lihat
+    # src/ui_qt/_qtbootstrap.py; desktop yang sudah punya tak tersentuh).
+    try:
+        from src.ui_qt._qtbootstrap import ensure_qt_system_libs
+        ensure_qt_system_libs()
+    except Exception:  # noqa: BLE001, S110 — bootstrap best-effort (detail modul)
+        pass
     try:
         from src.ui_qt.app import main
     except Exception:  # noqa: BLE001 — launcher: tangkap semua import-failure

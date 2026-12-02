@@ -49,6 +49,13 @@ def _dialog_best_effort(tb_text: str) -> None:
 
 
 def main() -> int:
+    # v3.22.0-a — glvnd vendor bila sistem tak punya (lihat
+    # _qtbootstrap.py) — SEBELUM import PySide6.
+    try:
+        from src.ui_qt._qtbootstrap import ensure_qt_system_libs
+        ensure_qt_system_libs()
+    except Exception:  # noqa: BLE001, S110 — bootstrap best-effort (detail modul)
+        pass
     try:
         from src.ui_qt.app import main as app_main
     except Exception:
