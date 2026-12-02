@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.ui.export_sheets import build_selisih_export_df
+from src.business.export_sheets import build_selisih_export_df
 
 from ..theme import NEG_FG
 from ..widgets import (
@@ -54,13 +54,13 @@ from .common import payload_to_df
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt.inselisih")
 
-from src.ui.in_selisih_view import (
+from src.business.in_selisih_engine import (
     _STATUS_TAG,
     _STATUS_TAG_CFG,
     COLUMNS,
 )
-from src.ui.in_selisih_view import (
-    InSelisihView as TkInSelisih,
+from src.business.in_selisih_engine import (
+    InSelisihEngineMixin as TkInSelisih,  # v3.23.0 — engine murni (DECOUPLING P1)
 )
 
 # Warna status per LABEL (fg, bg) — mirror VBA ApplyStatusFormat
@@ -649,7 +649,7 @@ class InSelisihViewQt(QWidget):
             QRadioButton as _QRB,
         )
 
-        from src.ui.export_sheets import AUDIT_EXPORT_COLUMNS
+        from src.business.export_sheets import AUDIT_EXPORT_COLUMNS
         base = self.engine._cached_base
         if base is None or base.empty:
             info_box(self, "Export",
@@ -699,7 +699,7 @@ class InSelisihViewQt(QWidget):
                 audit_cols=audit_cols, sort_mode=sort_mode)
             import pandas as _pd
             with _pd.ExcelWriter(path, engine="openpyxl") as wr:
-                from src.ui.export_sheets import write_selisih_sheet
+                from src.business.export_sheets import write_selisih_sheet
                 write_selisih_sheet(wr, df)
             return {"n": len(df), "path": path}
 

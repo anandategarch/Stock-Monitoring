@@ -25,7 +25,6 @@ Aturan saat ini:
 """
 import os
 import re
-from typing import List, Optional
 
 import pandas as pd
 
@@ -110,7 +109,7 @@ def _detect_rekap_header(peek: pd.DataFrame):
 
 
 def _combined_to_long(df: pd.DataFrame, mode: str,
-                      jenis_filter: Optional[List[str]]) -> Optional[pd.DataFrame]:
+                      jenis_filter: list[str] | None) -> pd.DataFrame | None:
     """Ubah sheet combined (header sudah promote) → format long rekap
     mentah (schema output identik alur per-resto lama)."""
     if df is None or df.empty:
@@ -118,7 +117,7 @@ def _combined_to_long(df: pd.DataFrame, mode: str,
     headers = [str(c).strip() if c is not None else "" for c in df.columns]
     up = [h.upper() for h in headers]
 
-    def _first(name: str) -> Optional[int]:
+    def _first(name: str) -> int | None:
         return up.index(name) if name in up else None
 
     # kolom hari: cari ulang dari header aktual (posisi = posisi peek)
@@ -258,8 +257,8 @@ def _promote_at(df: pd.DataFrame, hr: int) -> pd.DataFrame:
 
 
 def _read_combined_file(file_path: str, mode: str,
-                        jenis_filter: Optional[List[str]],
-                        sheet_filter=None, stop_event=None) -> Optional[pd.DataFrame]:
+                        jenis_filter: list[str] | None,
+                        sheet_filter=None, stop_event=None) -> pd.DataFrame | None:
     """Cari sheet rekap-mentah (combined) dalam satu file; baca → long.
 
     sheet_filter(sn) → bool: filter nama sheet (dipakai pemisah bulan
@@ -349,8 +348,8 @@ def _log_sisa_workbook(sisa_files: list) -> None:
 
 
 def _read_combined_rekap(folder_path: str, mode: str,
-                         jenis_filter: Optional[List[str]],
-                         stop_event=None) -> Optional[pd.DataFrame]:
+                         jenis_filter: list[str] | None,
+                         stop_event=None) -> pd.DataFrame | None:
     """Fallback: cari workbook gabungan ber-schema rekap mentah.
 
     Urutan scan (v3.4):
@@ -372,9 +371,9 @@ def _read_combined_rekap(folder_path: str, mode: str,
     """
     # v3.9.42 — filter dibangun SEKALI, dipakai langkah-1 DAN langkah-2
     if mode == "berjalan":
-        sheet_filter = lambda sn: "LALU" not in sn.upper()  # noqa: E731
+        sheet_filter = lambda sn: "LALU" not in sn.upper()
     else:
-        sheet_filter = lambda sn: "LALU" in sn.upper()     # noqa: E731
+        sheet_filter = lambda sn: "LALU" in sn.upper()
 
     # 1. folder itu sendiri (v3.9.42 — kini ikut filter nama sheet)
     files_here = _list_excel_files(folder_path)
@@ -407,7 +406,7 @@ def _read_combined_rekap(folder_path: str, mode: str,
     return None
 
 
-def fn_rekap_mentah(folder_path: str, mode: str, jenis_filter: Optional[List[str]] = None,
+def fn_rekap_mentah(folder_path: str, mode: str, jenis_filter: list[str] | None = None,
                     stop_event=None) -> pd.DataFrame:
     """
     Mirror M: fnRekapMentah(folderPath, mode, optional jenisFilter).

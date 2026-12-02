@@ -46,10 +46,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.ui.cek_filter import TANPA_CEK
-from src.ui.deviasi_popup import build_popup_rows
-from src.ui.deviasi_view import DeviasiView as TkDeviasi
-from src.ui.nominal_common import dev_lalu_qty_map
+from src.business.cek_filter_base import TANPA_CEK
+from src.business.deviasi_engine import (
+    DeviasiEngineMixin as TkDeviasi,  # v3.23.0 — engine murni (DECOUPLING P1)
+)
+from src.business.deviasi_popup_rows import build_popup_rows
+from src.business.nominal_common import dev_lalu_qty_map
 
 from ..models import StockDataFrameModel
 from ..theme import HIGHLIGHT_BG, NEG_FG, ZERO_FG
@@ -68,7 +70,7 @@ _LOG = logging.getLogger("stock_monitoring.ui_qt.deviasi")
 CHECK_ON, CHECK_OFF = "☑", "☐"
 
 # Warna label CEK — single-source cek_filter (jangan duplikasi).
-from src.ui.cek_filter import CEK_LABEL_COLORS
+from src.business.cek_filter_base import CEK_LABEL_COLORS
 
 # Domain label filter CEK ▾ (21 label — parity DeviasiView Tk).
 CEK_FILTER_LABELS = tuple(TkDeviasi._CEK_FILTER_LABELS) + (TANPA_CEK,)
@@ -222,7 +224,7 @@ class DeviasiDetailDialog(QDialog):
             head = QLabel("TEMUAN CEK")
             head.setObjectName("cardTitle")
             self._cek_card.add(head)
-            from src.ui.cek_filter import _cek_segment_color
+            from src.business.cek_filter_base import _cek_segment_color
             for seg in segs:
                 col = _cek_segment_color(seg) or "#475569"
                 chip = QLabel(seg)
@@ -298,7 +300,7 @@ def show_deviasi_popup_qt(parent, data: pd.DataFrame, nama_barang: str,
     rows = build_popup_rows(data, nama_barang, nama_resto, satuan=satuan,
                             h=h, saldo_sistem_map=saldo_sistem_map,
                             saldo_sistem_mode=saldo_sistem_mode)
-    from src.ui.deviasi_popup import _fmt_tanggal
+    from src.business.deviasi_popup_rows import _fmt_tanggal
     h_label = _fmt_tanggal(h) if h is not None else ""
     dlg = getattr(parent, "_dev_popup", None)
     if dlg is None:

@@ -26,7 +26,7 @@ def load_all(results_dir, tag_filter=None):
         try:
             with open(p, encoding="utf-8") as f:
                 d = json.load(f)
-        except Exception as e:  # noqa: BLE001 — file rusak di-skip, bukan jalur bisnis
+        except Exception as e:
             print(f"  (skip {p}: {e})")
             continue
         if not isinstance(d, dict) or "kind" not in d:

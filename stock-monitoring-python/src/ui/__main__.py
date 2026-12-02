@@ -86,7 +86,7 @@ def _report_import_failure(tb_text: str) -> None:
 if __name__ == "__main__":
     try:
         from src.ui.app import main
-    except Exception:  # noqa: BLE001 — launcher: tugasnya menangkap semua
+    except Exception:
         # Import-time failure — celah yang v3.9.42 coba tangkap dari
         # luar via PowerShell; kini ditangkap dari dalam (selalu jalan,
         # tanpa tergantung powershell/AV/kebijakan mesin).

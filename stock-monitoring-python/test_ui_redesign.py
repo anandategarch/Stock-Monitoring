@@ -10467,7 +10467,7 @@ def main():
     with _cl54.redirect_stdout(_buf54):
         try:
             _cfg54 = _Cfg54(_cfgpath54)
-        except Exception:               # noqa: BLE001
+        except Exception:
             _cfg54 = None
     from src.pipeline.fn_4217 import DEFAULT_KATEGORI_WHITELIST as _DW54
     check("(v3.9.42) Config: KategoriBarang4217 STRING (salah tipe) → "
@@ -10488,7 +10488,7 @@ def main():
         _Cfg54(_cfgpath54)
     except RuntimeError as _e54:
         _jerr54 = str(_e54)
-    except Exception as _e54:               # noqa: BLE001
+    except Exception as _e54:
         _jerr54 = f"salah-tipe: {type(_e54).__name__}"
     check("(v3.9.42) Config: JSON RUSAK → RuntimeError pesan Indonesia "
           "(dulu JSONDecodeError Inggris mentah membingungkan)",
@@ -17248,7 +17248,7 @@ def main():
                          ("runs-on: windows-latest", "python build_exe.py",
                           'tags: ["v*"]', "softprops/action-gh-release"))
             _y74why = "pyyaml tak terinstall — pattern check"
-    except Exception as _e74:  # noqa: BLE001 — laporan kejadian saja
+    except Exception as _e74:
         _y74why = str(_e74)
     check("(v3.9.62) §74b: workflow GHA VALID (yaml parse · windows-latest "
           "· trigger tag v* · menjalankan build_exe.py)",
@@ -24728,7 +24728,7 @@ def main():
 
     # ---- (E) penghapusan: Analisa Kronis + strip barang×resto ----------
     try:
-        import src.ui.analisa_kronis_view  # noqa: F401 — harus GAGAL
+        import src.ui.analisa_kronis_view  # noqa: F401
         _kronis_gone107 = False
     except ImportError:
         _kronis_gone107 = True
@@ -25935,7 +25935,7 @@ def main():
     # fixture: peta 42.17 memuat RMAP (saldo 0 — keep_zero), RMAPZ
     # (saldo 0), RMAP5 (saldo 5.000); RSO0P punya saldo t=1 40
     # (fallback running-stock > 0), lainnya fallback 0. H=25.
-    _rows117 = lambda b, r, t, j, v: {   # noqa: E731 — pola §86
+    _rows117 = lambda b, r, t, j, v: {
         "Nama Barang": b, "NAMA RESTO": r, "Tanggal": t, "JENIS": j,
         "NILAI": float(v), "SATUAN": "GR", "SOURCE KIRIMAN": "Eksternal"}
     _df117 = pd.DataFrame([

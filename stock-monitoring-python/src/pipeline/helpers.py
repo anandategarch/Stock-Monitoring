@@ -28,7 +28,6 @@ v3.9.42 — AUDIT FIX (61-a):
 import os
 import re
 import threading
-from typing import List, Optional
 
 import numpy as np
 import pandas as pd
@@ -41,7 +40,7 @@ import pandas as pd
 # permukaan audit; _concat_valid_values append1 ikut dihapus).
 # =============================================================================
 
-def text_between_delimiters(s, open_delim: str = "(", close_delim: str = ")") -> Optional[str]:
+def text_between_delimiters(s, open_delim: str = "(", close_delim: str = ")") -> str | None:
     """Mirror M: Text.BetweenDelimiters(text, openDelim, closeDelim). Single value."""
     if s is None or (isinstance(s, float) and np.isnan(s)):
         return None
@@ -317,7 +316,7 @@ def _natural_sort_key(path: str) -> tuple:
                  for seg in re.split(r"(\d+)", path))
 
 
-def _list_excel_files(folder_path: str) -> List[str]:
+def _list_excel_files(folder_path: str) -> list[str]:
     """List semua file Excel di folder, exclude hidden & temp files.
     v3.3.1: sertakan *.xlsb — sumber SO user kini berupa workbook gabungan
     .xlsb ("01.1 CEK STOCK V2.xlsb") yang sebelumnya TIDAK terbaca sama
@@ -350,7 +349,7 @@ def _get_excel_engine() -> str:
     Priority: calamine (Rust, 10-20x faster) > openpyxl (default).
     """
     try:
-        import python_calamine  # noqa: F401
+        import python_calamine  # noqa: F401 — cek ketersediaan
         return "calamine"
     except ImportError:
         return None  # default to openpyxl
@@ -491,19 +490,19 @@ def read_cache_reset_counters() -> None:
         _READ_CACHE_MISS_FILES.clear()
 
 
-def _xlsb_engine() -> Optional[str]:
+def _xlsb_engine() -> str | None:
     """Engine untuk file .xlsb: calamine (jika ada) > pyxlsb > None.
     None = engine tidak tersedia (.xlsb harus di-skip dengan pesan jelas)."""
     if _EXCEL_ENGINE == "calamine":
         return "calamine"
     try:
-        import pyxlsb  # noqa: F401
+        import pyxlsb  # noqa: F401 — cek ketersediaan
         return "pyxlsb"
     except ImportError:
         return None
 
 
-def _list_sheet_names(file_path: str) -> List[str]:
+def _list_sheet_names(file_path: str) -> list[str]:
     """Daftar nama sheet dari file Excel (semua format, termasuk .xlsb).
     Urutan coba: calamine > openpyxl (.xlsx) / pyxlsb (.xlsb)."""
     low = file_path.lower()
@@ -787,7 +786,7 @@ def preflight_folders(cfg) -> tuple[list[tuple[str, str]], list[tuple[str, int]]
     for key in sorted(folders):
         try:
             full = cfg.folder(key)
-        except Exception:  # noqa: BLE001 — cfg duck-typed/mock: fallback join
+        except Exception:
             full = os.path.join(root, str(folders[key]))
         # hitung file utk SEMUA key (folder hilang → 0, kontrak)
         counts.append((key, len(_list_excel_files(full))))
@@ -800,7 +799,7 @@ def preflight_folders(cfg) -> tuple[list[tuple[str, str]], list[tuple[str, int]]
 # COLUMN OPERATIONS (mirror M Table functions)
 # =============================================================================
 
-def table_select_columns(df: pd.DataFrame, columns: List[str]) -> pd.DataFrame:
+def table_select_columns(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
     """Mirror M: Table.SelectColumns(table, columns, MissingField.Ignore)."""
     available = [c for c in columns if c in df.columns]
     return df[available].copy()

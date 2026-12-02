@@ -4,10 +4,18 @@
 Table · 📦 Deviasi GR · 🧩 Deviasi PCS · 🚨 Radar Anomali · 📤 Rekap
 Selisih IN · 💰 Nominal Deviasi · ☑ Follow Up · 🛒 Rincian PO.
 Toolbar: ↻ Refresh Sumber · 💾 Export Excel. Status bar + zoom badge.
+
+SMOKE TEST MODE (v3.23.0): env ``SM_SMOKE_TEST=1`` → ``main()`` menjalankan
+startup-validate-shutdown otomatis (lihat ``_smoke_test_mode``) — dipakai
+untuk menguji BINARY hasil PyInstaller (build_exe.py / CI Windows): 10 tab
+di-init + on_shown, seluruh dependensi pipeline di-import, config/settings/
+followup terbaca, runtime dir writable, crash.log kosong, close bersih.
+Perilaku normal (tanpa env) TIDAK tersentuh.
 """
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import traceback
 
@@ -40,6 +48,12 @@ from .zoom import ZoomManager
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt")
 
+# v3.23.0 — SMOKE TEST MODE (env SM_SMOKE_TEST=1): startup-validate-
+# shutdown otomatis TANPA display/interaksi (dipakai packaged binary
+# smoke test build_exe.py + CI Windows — quality gate P0 "EXE harus
+# diuji, bukan sekadar ter-build"). Detail: _smoke_test_mode().
+_SMOKE = bool(os.environ.get("SM_SMOKE_TEST"))
+
 _TABS = [
     ("⚙️ Config", "config"),
     ("🚀 Proses", "proses"),
@@ -65,7 +79,10 @@ class MainWindow(QMainWindow):
 
         cfg = load_config_or_none()
         self.ctx = AppContext(cfg, self)
-        if cfg is None:
+        if cfg is None and not _SMOKE:
+            # Smoke mode: dialog modal akan menggantung proses headless —
+            # kegagalan config tetap TERCATAT sebagai check FAIL di laporan
+            # smoke (config_read), bukan dialog.
             QMessageBox.warning(
                 self, "Config",
                 "config.json tidak valid/belum diisi. Isi RootPath di "
@@ -293,11 +310,11 @@ class MainWindow(QMainWindow):
 
             import pandas as pd
 
-            from src.ui.export_sheets import (
+            from src.business.export_sheets import (
                 add_pivot_sheet,
                 tgl_label,
             )
-            from src.ui.rincian_po_view import _resto_name
+            from src.business.rincian_po_engine import _resto_name
             _ok = False
             try:
                 with pd.ExcelWriter(tmp_path, engine="openpyxl") as wr:
@@ -387,16 +404,25 @@ class MainWindow(QMainWindow):
         self._zoom.reset()
 
     def closeEvent(self, event) -> None:
-        # Sapu worker hidup (kontrak no-thread-leak — pola Waste)
+        # Sapu worker hidup (kontrak no-thread-leak — pola Waste).
+        # v3.23.0: worker yang sudah finished+deleteLater bisa SUDAH
+        # terhapus C++ (shiboken) sementara referensi attr masih ada →
+        # isRunning() raise RuntimeError — perlakukan sebagai "selesai".
+        def _alive(w) -> bool:
+            try:
+                return bool(w.isRunning())
+            except RuntimeError:
+                return False
+
         busy = []
         for key, view in self._views.items():
             for attr in ("_worker", "_export_worker"):
                 w = getattr(view, attr, None)
-                if w is not None and w.isRunning():
+                if w is not None and _alive(w):
                     busy.append((key, w))
         for attr in ("_export_worker",):
             w = getattr(self, attr, None)
-            if w is not None and w.isRunning():
+            if w is not None and _alive(w):
                 busy.append(("app", w))
         if busy:
             reply = QMessageBox.question(
@@ -421,6 +447,190 @@ def _qt_excepthook(exc_type, exc_value, exc_tb) -> None:
     sys.__excepthook__(exc_type, exc_value, exc_tb)
 
 
+# ============================================================
+# v3.23.0 — SMOKE TEST MODE (packaged binary quality gate P0)
+# ============================================================
+def _smoke_test_mode(app: QApplication, win: MainWindow) -> int:
+    """Startup-validate-shutdown otomatis (env ``SM_SMOKE_TEST=1``).
+
+    Quality gate P0 "build sukses ≠ aplikasi jalan": mode ini menjalankan
+    ENTRY PRODUKSI (run_app.py → src.ui_qt.app.main) lalu memverifikasi
+    TANPA interaksi user:
+
+    1.  QApplication ter-inisialisasi (platform plugin hidup — offscreen
+        di headless CI / windows di desktop).
+    2.  MainWindow terbuat.
+    3.  Seluruh 10 tab ter-inisialisasi (view sama persis dgn ``_views``).
+    4.  Semua tab bisa ``on_shown()`` (jalur lazy-render + EmptyState)
+        tanpa exception.
+    5.  Seluruh dependensi pipeline Excel ter-import di konteks binary
+        frozen (pandas · openpyxl · python-calamine · pyxlsb — membuktikan
+        hiddenimports spec hidup, bukan cuma lolos analisis statis).
+    6.  config.json terbaca valid (JSON) di app_base_dir().
+    7.  settings.json / followup.json terbaca (bila ada — fresh install
+        boleh belum ada).
+    8.  followup.json roundtrip tulis non-destruktif (isi identik,
+        jalur atomic os.replace — bila file belum ada: tulis tmp + hapus).
+    9.  Direktori runtime (samping .exe) writable.
+    10. Window tertutup bersih (close() → closeEvent → ctx.shutdown())
+        TANPA dialog terkunci dan TANPA crash.log baru.
+
+    Hasil ditulis ke file log (env ``SMOKE_LOG_PATH`` atau
+    ``smoke_test.log`` di app_base_dir()) + ringkasan stdout; exit code
+    0 = semua PASS, 1 = ada FAIL (CI gate). Perilaku normal (tanpa env)
+    tidak tersentuh sama sekali.
+    """
+    import json
+    from pathlib import Path
+
+    from src.config import app_base_dir
+
+    checks: list[tuple[str, bool, str]] = []
+
+    def check(name: str, ok, detail: str = "") -> None:
+        checks.append((name, bool(ok), str(detail)))
+
+    base = Path(app_base_dir())
+
+    # -- 1-2. QApplication + MainWindow --------------------------------
+    check("qapp_init", app is not None,
+          f"platform={app.platformName()} pid={os.getpid()}")
+    check("mainwindow", isinstance(win, MainWindow),
+          f"title={win.windowTitle()[:40]!r}")
+
+    # -- 3. 10 tab ter-inisialisasi ------------------------------------
+    n_tabs = win._tabs.count()
+    check("tabs_count_10", n_tabs == len(_TABS), f"count={n_tabs}")
+    for i, (_label, key) in enumerate(_TABS):
+        w = win._views.get(key)
+        check(f"tab_{key}", w is not None and win._tabs.widget(i) is w)
+
+    # -- 4. on_shown semua tab (lazy render + EmptyState) ---------------
+    err_shown: list[str] = []
+    for _label, key in _TABS:
+        w = win._views.get(key)
+        fn = getattr(w, "on_shown", None)
+        if not callable(fn):
+            continue
+        try:
+            fn()
+        except Exception as exc:
+            err_shown.append(f"{key}: {exc}")
+    check("views_on_shown_all", not err_shown,
+          "; ".join(err_shown)[:300])
+
+    # -- 5. dependensi pipeline ter-import di konteks frozen ------------
+    err_imp: list[str] = []
+    for mod in ("pandas", "openpyxl", "python_calamine", "pyxlsb"):
+        try:
+            __import__(mod)
+        except Exception as exc:
+            err_imp.append(f"{mod}: {exc}")
+    check("imports_pipeline", not err_imp, "; ".join(err_imp)[:300])
+
+    # -- 6. config.json --------------------------------------------------
+    cfg_path = base / "config.json"
+    cfg_ok, cfg_detail = False, str(cfg_path)
+    try:
+        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        cfg_ok = isinstance(data, dict) and "RootPath" in data
+        cfg_detail += f" RootPath={str(data.get('RootPath'))[:40]!r}"
+    except Exception as exc:
+        cfg_detail += f" error={exc}"
+    check("config_read", cfg_ok, cfg_detail)
+
+    # -- 7. settings.json / followup.json terbaca (opsional) -------------
+    for name in ("settings.json", "followup.json"):
+        p = base / name
+        if not p.exists():
+            check(f"{name.split('.')[0]}_read", True, "belum ada (fresh)")
+            continue
+        try:
+            json.loads(p.read_text(encoding="utf-8"))
+            check(f"{name.split('.')[0]}_read", True, str(p))
+        except Exception as exc:
+            check(f"{name.split('.')[0]}_read", False, f"{exc}")
+
+    # -- 8. followup.json roundtrip NON-DESTRUKTIF ----------------------
+    fu_path = base / "followup.json"
+    fu_ok, fu_detail = False, ""
+    try:
+        if fu_path.exists():
+            raw = fu_path.read_text(encoding="utf-8")
+            tmp = fu_path.with_suffix(".json.smoketmp")
+            tmp.write_text(raw, encoding="utf-8")
+            os.replace(tmp, fu_path)  # jalur atomic yg dipakai app asli
+            fu_ok = fu_path.read_text(encoding="utf-8") == raw
+            fu_detail = "rewrite-identik via os.replace"
+        else:
+            tmp = base / "followup.smoketmp"
+            tmp.write_text("{}", encoding="utf-8")
+            tmp.unlink()
+            fu_ok = True
+            fu_detail = "tmp write+delete (fresh install)"
+    except Exception as exc:
+        fu_detail = f"{exc}"
+    check("followup_rw", fu_ok, fu_detail)
+
+    # -- 9. direktori runtime writable ----------------------------------
+    wr_ok, wr_detail = False, str(base)
+    try:
+        tmp = base / ".smoke_write_test"
+        tmp.write_text("ok", encoding="utf-8")
+        tmp.unlink()
+        wr_ok = True
+    except Exception as exc:
+        wr_detail += f" error={exc}"
+    check("runtime_dir_writable", wr_ok, wr_detail)
+
+    # -- 10. crash.log pra-close (startup sehat) -------------------------
+    crash_path = base / "crash.log"
+    crash_before = crash_path.exists()
+    check("no_crash_log_startup", not crash_before,
+          "ada crash.log dari run sebelumnya" if crash_before else "")
+
+    # -- clean close ------------------------------------------------------
+    close_ok = False
+    try:
+        win.close()          # → closeEvent → ctx.shutdown() flush followup
+        app.processEvents()
+        close_ok = not win.isVisible()
+    except Exception as exc:
+        _LOG.error("smoke: close gagal: %s", exc, exc_info=True)
+    check("clean_close", close_ok)
+
+    crash_after = crash_path.exists()
+    check("no_crash_log_after_close", not crash_after,
+          "" if not crash_after else "crash.log BARU tertulis saat close!")
+
+    # -- laporan ----------------------------------------------------------
+    n_pass = sum(1 for _n, ok, _d in checks if ok)
+    n_all = len(checks)
+    lines = [
+        f"SMOKE TEST {APP_TITLE} v{APP_VERSION}",
+        f"frozen={bool(getattr(sys, 'frozen', False))} "
+        f"platform={app.platformName()} python={sys.version.split()[0]}",
+        "-" * 64,
+    ]
+    lines += [f"[{'OK' if ok else 'FAIL':4}] {name}"
+              + (f" — {d}" if d else "")
+              for name, ok, d in checks]
+    lines += ["-" * 64, f"RESULT: {n_pass}/{n_all} "
+              + ("PASS" if n_pass == n_all else "FAIL")]
+    text = "\n".join(lines) + "\n"
+
+    log_path = (Path(os.environ["SMOKE_LOG_PATH"])
+                if os.environ.get("SMOKE_LOG_PATH") else base
+                / "smoke_test.log")
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text(text, encoding="utf-8")
+    except OSError:
+        print(text, end="")   # fallback: stdout saja
+    print(text, end="")
+    return 0 if n_pass == n_all else 1
+
+
 def main() -> int:
     logging.basicConfig(level=logging.INFO)
     sys.excepthook = _qt_excepthook
@@ -429,5 +639,7 @@ def main() -> int:
     app.setApplicationName(APP_TITLE)
     win = MainWindow()
     win._zoom.set_level(80)   # default 80% (parity UI_ZOOM lama)
+    if _SMOKE:
+        return _smoke_test_mode(app, win)
     win.show()
     return app.exec()

@@ -54,7 +54,7 @@ def main() -> int:
     try:
         from src.ui_qt._qtbootstrap import ensure_qt_system_libs
         ensure_qt_system_libs()
-    except Exception:  # noqa: BLE001, S110 — bootstrap best-effort (detail modul)
+    except Exception:
         pass
     try:
         from src.ui_qt.app import main as app_main

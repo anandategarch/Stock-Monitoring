@@ -32,13 +32,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.ui.followup import (
+from src.business.followup import (
     DATE_COL_IDS,
     _closing_so_key,
     _date_heading_labels,
 )
-from src.ui.followup_view import COLUMNS
-from src.ui.followup_view import FollowUpView as TkFollowUp
+from src.business.followup_engine import COLUMNS
+from src.business.followup_engine import (
+    FollowUpEngineMixin as TkFollowUp,  # v3.23.0 — engine murni (DECOUPLING P1)
+)
 
 from ..theme import NEG_FG
 from ..widgets import (

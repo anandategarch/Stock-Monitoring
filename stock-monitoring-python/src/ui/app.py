@@ -4458,7 +4458,7 @@ class StockMonitorApp:
             with open(tmp_path, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2, ensure_ascii=False)
             os.replace(tmp_path, CONFIG_PATH)
-        except Exception as e:  # noqa: BLE001 — gagal tulis → dialog (pola _save_config)
+        except Exception as e:
             with contextlib.suppress(Exception):
                 tmp_path.unlink(missing_ok=True)
             messagebox.showerror(
@@ -5330,7 +5330,7 @@ class StockMonitorApp:
                              for k, v in vc.head(9).items())
             var.set("Distribusi CEK (GR, " + fmt_int_id(int(vc.sum()))
                     + " baris ber-label): " + top)
-        except Exception as exc:  # noqa: BLE001 — panel ringkasan saja
+        except Exception as exc:
             with contextlib.suppress(tk.TclError):
                 var.set(f"Distribusi CEK: gagal dihitung ({exc})")
 
@@ -6374,7 +6374,7 @@ class StockMonitorApp:
                 continue
             try:
                 view.restore_filter_state(state)
-            except Exception as exc:  # noqa: BLE001 — best-effort/view
+            except Exception as exc:
                 failed.append(key)
                 print(f"[PERINGATAN] Filter persist: gagal memulihkan "
                       f"filter tab '{key}': {exc!r}")
@@ -6426,7 +6426,7 @@ class StockMonitorApp:
                     "SELESAI",
                     f"follow-up: {fmt_int_id(n)} baris auto-done "
                     "(deviasi sudah tidak ada)", C_GREEN)
-        except Exception as exc:  # noqa: BLE001 — pelengkap, bukan run
+        except Exception as exc:
             print(f"[WARNING] followup auto-done gagal: {exc!r}")
 
     def _capture_filter_state(self) -> dict:
@@ -6447,7 +6447,7 @@ class StockMonitorApp:
                 s = view.capture_filter_state()
                 if isinstance(s, dict) and s:
                     out[key] = s
-            except Exception as exc:  # noqa: BLE001 — close tak boleh gagal
+            except Exception as exc:
                 print(f"[PERINGATAN] Filter persist: gagal mengambil "
                       f"snapshot filter tab '{key}': {exc!r}")
         # v3.11.30 — key '_app' (mode tab 📋 Laporan) dihapus bersama
@@ -6968,14 +6968,14 @@ class StockMonitorApp:
         if nr is not None:
             try:
                 nr.on_lalu_file_changed()
-            except Exception as exc:  # noqa: BLE001 — consumer crash ≠ app crash
+            except Exception as exc:
                 print(f"[WARNING] nominal_resto.on_lalu_file_changed: {exc}")
         for dv in (getattr(self, "deviasi_gr_view", None),
                    getattr(self, "deviasi_pcs_view", None)):
             if dv is not None:
                 try:
                     dv.on_lalu_file_changed()
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     print(f"[WARNING] deviasi_view.on_lalu_file_changed: {exc}")
 
     def _load_lalu_paths(self, paths, *, note=""):

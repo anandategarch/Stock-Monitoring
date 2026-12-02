@@ -219,7 +219,7 @@ class CellTooltip:
             return
         try:
             text = self._provider(iid, col)
-        except Exception as exc:  # noqa: BLE001 — provider host gagal ≠ tooltip crash
+        except Exception as exc:
             # v3.11.48 — FIX audit #7: log exception utk diagnostic (sebelumnya
             # senyap). Pakai logging (bukan print) supaya tidak ke tab Proses.
             import logging

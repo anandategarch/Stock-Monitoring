@@ -690,7 +690,7 @@ class ConfigViewQt(QWidget):
             import datetime as _dt
             _now = _dt.datetime.now()
             period = (_now.year, _now.month)
-        from src.ui.deviasi_file import auto_bulanan_paths
+        from src.business.deviasi_file import auto_bulanan_paths
         try:
             cfg = (folder, (int(period[0]), int(period[1])), jumlah)
             paths = auto_bulanan_paths(cfg)

@@ -3,6 +3,22 @@
 Versi kanonik: `APP_VERSION` di `src/version.py` (v3.22.0 — dipindah dari `src/ui/app.py`; sumber tunggal netral yang dibaca UI Qt, banner pipeline, dan version-stamping EXE).
 Riwayat lengkap per-commit: `git log --oneline`.
 
+## v3.23.0 — DECOUPLING ENGINE P1: lapisan src/business (22 modul murni) + SMOKE TEST MODE EXE + gerbang parity engine
+
+User: *"MASTER TASK — FINAL QUALITY GATE & PRODUCTION READINESS STOCK MONITORING PySide6 … PRIORITAS P1 — DECOUPLING BUSINESS ENGINE DARI TKINTER … PRIORITAS P0 — VALIDASI BUILD DAN EXE WINDOWS … Buat packaged application smoke test"*.
+
+**(1) LAPISAN `src/business/` BARU — 22 modul engine KOMPUTASI MURNI (pandas/stdlib, TANPA import tkinter — diverifikasi runtime `sys.modules`)**: 6 modul murni era v3.22.x dipindah utuh (export_sheets · deviasi_file · nominal_common · anomali_shift · followup · kategori_manual) + doc_codes · po_keterangan · com_analisa + widgets_base/cek_filter_base/deviasi_popup_rows/details_helpers (helper murni dari modul berwidget) + **9 Mixin engine hasil EKSTRAKSI VERBATIM AST** (tools/extract_engine.py — potongan source dipindah APA ADANYA, formula TIDAK ditulis ulang): pivot_engine · deviasi_engine · in_selisih_engine · nominal_resto_engine · saldo_minus_engine · followup_engine · rincian_po_engine · radar_engine + shared_state (12 singleton + load/save settings). **SATU DEFINISI**: class Tk lama MEWARIS Mixin yang sama (`DeviasiView._compute_pivot is DeviasiEngineMixin._compute_pivot` — bukan salinan); UI PySide6 mengimpor Mixin langsung. Hook widget-op (Treeview Tk: _sort_by/_reapply_cell_tags/_apply_group_zebra) TETAP di class Tk — Qt punya implementasi sendiri. Transform terdokumentasi satu-satunya: self-class-ref (`FollowUpView._fu_x` → `self._fu_x` / staticmethod → `Mixin._fu_x`).
+
+**(2) UI PySide6 BERHENTI IMPOR CLASS WIDGET TK** (audit temuan: pivot/deviasi/radar/in_selisih/nominal/followup/rincian_po masih `from src.ui.X import XView as TkX`): seluruh 11 modul ui_qt kini mengambil engine dari `src.business.*` — **terbukti: import lengkap ui_qt TIDAK memuat tkinter sama sekali** (prasyarat EXE produksi bersih dari Tk; tkinter keluar dari grafik dependensi jalur produksi). Suite Tk (1775 cek) & test_mock tetap hijau lewat jalur Tk yang kini mewarisi engine yang sama.
+
+**(3) SMOKE TEST MODE (env `SM_SMOKE_TEST=1`) + `build_exe.py` TIGA LAPIS** — jawaban P0 "build sukses ≠ aplikasi jalan": (a) PyInstaller build (log build/build_log.txt); (b) VERIFY paket: binary ada · PySide6 terkumpul · plugin platform Qt (qwindows.dll/qoffscreen) · config.json tersalin · ukuran (build/build_report.json); (c) **SMOKE BINARY: menjalankan HASIL PACKAGING (bukan python source)** dengan SM_SMOKE_TEST=1 → entry produksi startup-validate-shutdown otomatis 23 cek (QApplication+platform · MainWindow · 10 tab init+on_shown · import deps pipeline pandas/openpyxl/calamine/pyxlsb DI KONTEKS FROZEN · config/settings/followup read+roundtrip non-destruktif · runtime dir writable · clean close · tanpa crash.log) — log build/smoke_test_binary.log + exit code = gate. Verifikasi lokal source: 23/23 PASS.
+
+**(4) `test_engine_parity.py` BARU (23 cek — master task §5)**: identitas satu-definisi 9 Mixin · kemurnian business+ui_qt (subprocess bersih) · **parity perilaku Tk↔Qt dataset mock identik**: nominal `_result_df` IDENTIK nilai-per-nilai · rekap IN `_cached_base` IDENTIK (93×21 · 0 sel beda) · deviasi GR baris+nilai identik · pivot items 30=30 · followup 21 nilai identik · laporan PASS/FAIL + jumlah sel beda + contoh record.
+
+**(5) FIX PRODUKSI hasil uji parity**: `closeEvent` MainWindow kini defensif terhadap worker yang sudah finished+deleteLater (shiboken C++ object deleted → `isRunning()` RuntimeError → diperlakukan selesai) — sebelumnya crash saat close dengan worker async selesai.
+
+Hasil: ruff 196 ≤ baseline 201 · py_compile semua · test_ui_qt 47 PASS · test_mock ALL PASS · parity 23 PASS. Benchmark 100k–900k re-run + suite Tk penuh: lihat commit/laporan tahap berikut.
+
 ## v3.22.1 — PRIORITAS P1: IDENTIFIKASI KATEGORI MANUAL parity PENUH di UI Qt (modul murni BERSAMA Tk) + BENCHMARK Qt 100k–900k + decoupling launcher
 
 User: *"FOLLOW-UP MASTER TASK — FINALISASI MIGRASI STOCK MONITORING KE PySide6 … KEMBALIKAN FITUR IDENTIFIKASI KATEGORI MANUAL … Jangan membuat implementasi baru yang berbeda hasil dari UI lama. Gunakan satu sumber kebenaran"*.

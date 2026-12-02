@@ -8,7 +8,7 @@ echo ============================================================
 echo   SETUP - Install Dependencies (One-Time)
 echo ============================================================
 echo.
-echo  Menginstall dependency dari requirements.txt
+echo  Menginstall dependency dari requirements.txt (PySide6 UI produksi)
 echo  (pandas, openpyxl, numpy, python-calamine, pyxlsb, ...)
 echo.
 echo  python-calamine = Rust-based Excel reader (10-20x faster)

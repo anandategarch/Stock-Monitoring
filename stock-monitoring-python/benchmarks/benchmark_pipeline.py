@@ -82,7 +82,7 @@ def df_mem_mb(df) -> float:
     """Perkiraan memori DataFrame via memory_usage(deep) bila tersedia."""
     try:
         return float(df.memory_usage(deep=True).sum()) / (1024 * 1024)
-    except Exception:  # noqa: BLE001 — pengukuran opsional, bukan jalur bisnis
+    except Exception:
         return -1.0
 
 
@@ -108,7 +108,7 @@ def run_stages(config_path: str, rec: dict, rss_marks: list):
     """Jalankan tahap pipeline (mirror urutan run_pipeline src/main.py,
     fungsi produksi yang sama — hasil = produksi)."""
 
-    import pandas as pd  # noqa: F401 — import produksi path
+    import pandas as pd  # noqa: F401
 
     t0 = time.perf_counter()
     from src.config import Config
@@ -194,7 +194,7 @@ def run_stages(config_path: str, rec: dict, rss_marks: list):
             h = fn_4109(config.folder("Harga"),
                        config.sheet("Harga"), stop_event=None)
             return build_harga_map(h)
-        except Exception as e:  # noqa: BLE001 — degradasi anggun by-design (run_pipeline)
+        except Exception as e:
             print(f"  [benchmark] harga 41.09 dilewati: {e}")
             return {}
 
@@ -267,7 +267,7 @@ def main():
     try:
         import tkinter as tk
         out["env"]["tk"] = str(tk.TkVersion)
-    except Exception:  # noqa: BLE001 — opsional (headless tanpa Tk)
+    except Exception:
         out["env"]["tk"] = "tidak tersedia"
 
     prev_fp = None
@@ -291,7 +291,7 @@ def main():
             try:
                 a1, po, ind, audit = run_stages(a.config, rec, rss_marks)
                 ok = True
-            except Exception as e:  # noqa: BLE001 — dicatat di JSON hasil
+            except Exception as e:
                 import traceback
                 traceback.print_exc()
                 rec["error"] = str(e)

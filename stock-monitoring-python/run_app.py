@@ -79,11 +79,11 @@ if __name__ == "__main__":
     try:
         from src.ui_qt._qtbootstrap import ensure_qt_system_libs
         ensure_qt_system_libs()
-    except Exception:  # noqa: BLE001, S110 — bootstrap best-effort (detail modul)
+    except Exception:
         pass
     try:
         from src.ui_qt.app import main
-    except Exception:  # noqa: BLE001 — launcher: tangkap semua import-failure
+    except Exception:
         _report_import_failure(traceback.format_exc())
         raise SystemExit(1)
     main()

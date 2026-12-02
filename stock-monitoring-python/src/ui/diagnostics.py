@@ -103,7 +103,7 @@ def setup_diagnostics(base_dir: Path | str,
             root.setLevel(logging.INFO)
             _base_dir = base
             logging.captureWarnings(True)
-        except Exception:  # noqa: BLE001 — setup best-effort: gagal apa
+        except Exception:
             _handler = None      # pun (disk read-only/penuh) → app tetap
             _base_dir = None     # jalan penuh, log disk bukan dependensi
             return None

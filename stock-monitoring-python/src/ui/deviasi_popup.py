@@ -38,37 +38,6 @@ from tkinter import ttk
 import numpy as np
 import pandas as pd
 
-from .nominal_common import (  # v3.11.59 — FIX POPUP 42.17: normalisasi
-    _norm_name_lalu,  # kunci pasangan peta saldo sistem — KONVENSI
-    _norm_resto_lalu,  # identik blok override deviasi_view._compute_pivot
-)
-from .theme import (
-    C_ACCENT_DARK,
-    C_ACCENT_SOFT,
-    C_BG,
-    C_BORDER,
-    C_CARD,
-    C_HEADER,
-    C_TEXT_MUTED,
-    font,
-    register_find_tags,
-)
-from .widgets import (
-    CELL_TAGS_SUPPORTED,
-    FLASH_MS,  # v3.9.59 — fix 2b-07: durasi flash TERSALIN seragam (2500ms)
-    AccentButton,
-    GhostButton,
-    apply_cell_tag,
-    auto_fit_columns,
-    copy_cell_region_tsv,  # v3.9.59 — 2d-03/2d-05: region sel ala Excel
-    copy_tree_selection_tsv,  # v3.9.59 — 2d-03: Ctrl+C multi-baris TSV
-    enable_col_resize,
-    enable_multi_select,
-    fmt_int_id,
-    identify_to_column,  # v3.9.59 — 2d-03: posisi display → nama kolom
-    install_tree_find_binding,  # v3.9.64 — F-07: Ctrl+F aktif di popup
-)
-
 # (column_id, width, anchor) — persis daftar user: saldo akhir, SO, IN,
 # deviasi (+ kolom Tanggal sbg sumbu baris; barang & resto di judul).
 # v3.9.22 — kolom Nomor (permintaan user: "Pop up di tab Deviasi GR dan
@@ -99,6 +68,46 @@ from .widgets import (
 # "5.BARANG MASUK" & pengurang formula "7.Selisih IN" = BM − IN) per
 # tanggal, disisip tepat di KANAN IN (pola popup Pivot v3.13.2: nilai
 # IN sistem vs BM rekap resto bersebelahan, langsung terbanding).
+from ..business.deviasi_popup_rows import (
+    _fmt_num,
+    _fmt_tanggal,
+    build_popup_rows,
+)
+
+# v3.23.0 — RE-EXPORT jaga-jalur-lama: nama berikut kini hidup di
+# src/business (engine murni); pemanggil lama (suite Tk, test,
+# modul sejenis) masih mengimpornya via modul ini — dilindungi
+from .nominal_common import (
+    _norm_name_lalu,
+    _norm_resto_lalu,
+)
+from .theme import (
+    C_ACCENT_DARK,
+    C_ACCENT_SOFT,
+    C_BG,
+    C_BORDER,
+    C_CARD,
+    C_HEADER,
+    C_TEXT_MUTED,
+    font,
+    register_find_tags,
+)
+from .widgets import (
+    CELL_TAGS_SUPPORTED,
+    FLASH_MS,  # v3.9.59 — fix 2b-07: durasi flash TERSALIN seragam (2500ms)
+    AccentButton,
+    GhostButton,
+    apply_cell_tag,
+    auto_fit_columns,
+    copy_cell_region_tsv,  # v3.9.59 — 2d-03/2d-05: region sel ala Excel
+    copy_tree_selection_tsv,  # v3.9.59 — 2d-03: Ctrl+C multi-baris TSV
+    enable_col_resize,
+    enable_multi_select,
+    fmt_int_id,
+    identify_to_column,  # v3.9.59 — 2d-03: posisi display → nama kolom
+    install_tree_find_binding,  # v3.9.64 — F-07: Ctrl+F aktif di popup
+)
+
 COLUMNS = [
     ("Tanggal", 76, "e"),
     ("SO", 110, "e"),
@@ -218,6 +227,8 @@ def _com_col_keys(df: pd.DataFrame) -> list:
 
 
 class DeviasiPopup(tk.Toplevel):
+    _fmt_num = staticmethod(_fmt_num)  # v3.23.0 — delegasi business
+
     """Popup ringkas: nilai kunci per Tanggal utk 1 pasangan (barang, resto).
 
     v3.20.0 — cek_text: teks CEK MENTAH baris sumber (label gabung
@@ -749,37 +760,6 @@ class DeviasiPopup(tk.Toplevel):
     # =====================================================================
     # FORMAT
     # =====================================================================
-    @staticmethod
-    def _fmt_num(val) -> str:
-        """Format angka Indonesia (pola DeviasiView._fmt_num): 0 → '-',
-        minus dalam kurung, 1 desimal bila pecahan."""
-        # v3.11.10 — FIX (audit 3-c #22): pd.NA ≡ NaN → "" (guard
-        # `isinstance(val, float)` meloloskan pd.NA → float(pd.NA)
-        # TypeError → str '<NA>' tampil; probe p01 agent1b).
-        if val is None:
-            return ""
-        try:
-            if pd.isna(val):
-                return ""
-        except (TypeError, ValueError):
-            pass
-        try:
-            v = float(val)
-        except (TypeError, ValueError):
-            return str(val)
-        # v3.16.0 — FIX (audit V3 U-15): nilai nyaris-nol NEGATIF (mis.
-        # -0.04) jangan tampil artefak '(0,0)' — clamp display-only
-        # (mirror L-1 _fmt_pct deviasi_view + U-15 deviasi_view._fmt_num).
-        if v == 0 or (v < 0 and abs(v) < 0.05):
-            return "-"
-        if v == int(v):
-            s = fmt_int_id(v)
-        else:
-            s = f"{v:,.1f}".replace(",", "\u00a0").replace(".", ",") \
-                .replace("\u00a0", ".")
-        if v < 0:
-            return f"({s[1:]})"
-        return s
 
 
 def _is_neg_display(s) -> bool:
@@ -788,16 +768,6 @@ def _is_neg_display(s) -> bool:
     return t.startswith("(") and t.endswith(")")
 
 
-def _fmt_tanggal(t) -> str:
-    """Tanggal → label: positif '25'; bulan lalu (negatif) '25•'
-    (konvensi pivot_view — kronologis: 25• … 31• lalu 1 … 31)."""
-    try:
-        d = int(t)
-    except (TypeError, ValueError):
-        return str(t)
-    if d < 0:
-        return f"{-d}•"
-    return str(d)
 
 
 def _chrono_key(t):
@@ -1145,290 +1115,6 @@ def _com_d_median(df: pd.DataFrame, nama_barang: str, nama_resto: str,
     return (float(np.median(vals)), float(d_h), len(vals))
 
 
-def build_popup_rows(data: pd.DataFrame, nama_barang: str,
-                     nama_resto: str, satuan: str | None = None,
-                     h: int | None = None,
-                     saldo_sistem_map: dict | None = None,
-                     saldo_sistem_mode: str = "4217"
-                     ) -> pd.DataFrame:
-    """Pure pandas (thread-safe) — siapkan baris popup per Tanggal.
-
-    Hanya 3 JENIS yang dipakai (permintaan user: nilai saldo akhir, SO,
-    IN, deviasi — TANPA OUT/BARANG KELUAN/BARANG MASUK):
-      Saldo Akhir = Σ 2.SALDO AKHIR · SO = Σ 1.SO · IN = Σ 4.IN
-      Deviasi = SO − Saldo Akhir (baris H dapat menimpa Saldo Akhir
-      dgn saldo sistem 42.17 — lihat blok v3.11.59 di bawah; HANYA
-      baris Tanggal H yang identik kolom Deviasi tabel utama, baris
-      lain = deviasi running-stock harian).
-
-    v3.9.25 — dua kolom baru (user: "tambah kolom nomor po dan COM"):
-      Nomor PO = nomor pesanan pembelian baris 4.IN per tanggal
-                 (split koma → dedup → urut → gabung — pola Nomor);
-      COM      = pemakaian harian, formula PERSIS
-                 laporan_deviasi_view._compute_com_matrix
-                 (_compute_com_series — kolom tanggal GLOBAL, parity
-                 vs matrix Anomali COM). Tanggal tampil di luar kolom
-                 global (mis. hanya 2.SALDO AKHIR) → COM kosong (tab
-                 Anomali COM juga tak punya nilainya). v3.11.10 —
-                 tanggal yang SO(t)/SO(t−1)-nya tak tercatat juga
-                 kosong (com undefined, bukan 0-based garbage — audit
-                 3-a bug #1/#2).
-
-    satuan (FIX 35-b / audit 34-b RISK-2): tabel utama memivot per
-    (Nama Barang × NAMA RESTO × SATUAN) — pasangan yang punya baris GR
-    DAN PCS menghasilkan 2 baris terpisah, jadi popup HARUS mengagregasi
-    grup satuan yang sama dgn BARIS YANG DIKLIK (dulu jumlah lintas-
-    satuan: GR Dev 2 + PCS Dev 5 → popup 7, tak cocok dgn keduanya).
-    KEPUTUSAN kesamaan STRICT (TANPA OR satuan-NA): pivot utama
-    (pivot_table dropna default) MENGHAPUS baris ber-SATUAN NA dari
-    semua grup — baris NA tidak pernah menyumbang nilai baris tabel
-    utama manapun (probe 35b_probe_na_satuan), jadi memasukkannya akan
-    membuat popup LEBIH BESAR dari baris utama DAN terhitung ganda di
-    popup GR maupun PCS. Di output pipeline append1 SATUAN memang
-    konstan per pasangan (lookup LANGKAH 8 fillna per pasangan) — bentuk
-    2-satuan hanya dari data satuan eksplisit, persis bentuk yang
-    dimodelkan indeks pivot. None = tanpa filter satuan (perilaku lama
-    utk pemanggil lain).
-
-    v3.19.2 — kolom "Keterangan PO" + param in_detail DIHAPUS (user:
-    "pop up di tab deviasi gr dan pcs kolom keternagan PO juga hapus
-    aja ya, hapus juga dead code nya") — potensi PO tetap hidup sbg
-    segmen CEK tabel utama (po_keterangan.potensi_po_map di
-    deviasi_view, TIDAK dihapus).
-
-    v3.11.9 — kolom "ACR" + "Avg COM" / "Avg ACR" (h diberikan):
-    ACR = Σ 9.ACR per tanggal (pemakaian sistem); Avg COM / Avg ACR
-    = rata-rata COM / ACR jendela 1..H−1 hari-valid — DIISI CUMA di
-    baris Tanggal H (user: "hanya di baris H"; baris lain kosong);
-    n hari valid terekspos via out.attrs["avg_days"] / ["avg_h"] utk
-    footer status. h None/pemanggil lama → kolom ACR tetap (data-
-    driven), kolom Avg kosong semua.
-
-    v3.11.59 — FIX POPUP 42.17 (P1): kolom "Saldo Akhir" baris
-    Tanggal H kini MENGIKUTI mode saldo sistem tabel utama. Mode
-    "4217" (default) DAN pasangan ada di saldo_sistem_map (peta
-    {(Nama Barang, NAMA RESTO): nilai} folder '6. 42.17' — peta yang
-    sama dgn kolom Sistem tabel, diteruskan DeviasiView.
-    _on_double_click) → Saldo Akhir baris H = nilai sistem 42.17
-    (Deviasi baris H = SO_H − sistem, PERSIS kolom Deviasi tabel
-    utama; dulu running-stock → Deviasi popup BERTENTANGAN dgn
-    tabel). Baris tanggal LAIN tetap running-stock (tabel utama hanya
-    menimpa Sistem di H). Mode "pivot" / peta kosong / pasangan tak
-    ada di peta → perilaku lama (running-stock semua baris).
-    saldo_sistem_map None/pemanggil lama → tanpa override (test
-    kompatibel).
-
-    v3.16.1 — KOLOM "Barang Masuk" (user: "Pada tab deviasi gr dan
-    deviasi pcs pop up nya tambahain kolom barang masuk ya"):
-    Σ NILAI JENIS '5.BARANG MASUK' (qty rekap resto) per tanggal —
-    pembanding langsung IN sistem vs BM rekap (formula pivot
-    7.Selisih IN = BM − IN; pola popup Pivot v3.13.2), satuan-scoped
-    (_bm_series mirror _acr_series). Tanggal tanpa baris BM → NaN
-    (kolom kosong — 'tak direkam' ≠ 'BM 0'; di data real append1
-    baris BM ter-fillna 0 per tanggal rekap → '-' = tanpa gerakan).
-    Indeks baris TETAP 3 JENIS (tanggal BM-only tak memunculkan
-    baris baru — pola kolom ACR v3.11.9; kolom lama tak bergeser
-    selain sisipan baru).
-    """
-    empty = pd.DataFrame(columns=["Tanggal", "Saldo Akhir", "SO", "IN",
-                                  "Barang Masuk", "Nomor", "Nomor PO",
-                                  "COM", "ACR", "Avg COM", "Avg ACR",
-                                  "Deviasi"])
-    if data is None or data.empty:
-        return empty
-
-    df = data
-    # T-2 FIX — normalisasi sentinel satuan: "" (baris pivot satuan-NaN /
-    # sel tree kosong, pasangan IN-only) ≡ None = TANPA filter satuan.
-    # Sebelumnya "" lolos guard `is not None` di mask SATUAN & helper
-    # satuan-scoped (COM/ACR/Avg/presence) lalu _col_code_mask(df,
-    # "SATUAN", "") tak pernah cocok (SATUAN NaN → astype(str) 'nan') →
-    # popup KOSONG utk baris itu; normalisasi di sini menjaga SEMUA
-    # lookup satuan fungsi ini konsisten.
-    satuan = satuan or None
-    # FIX 6e-PERF — mask pasangan via kode factorize astype(str) (cache
-    # per identitas df; IDENTIK hasil mask versi lama — objek == full-
-    # frame × 3 + astype × 3 per popup diganti kode int ≈ 0,1 ms).
-    # JENIS tetap isin RAW (persis versi lama — tanpa astype).
-    mask = (_col_code_mask(df, "Nama Barang", nama_barang)
-            & _col_code_mask(df, "NAMA RESTO", nama_resto)
-            & df["JENIS"].isin(
-                (_JENIS_SALDO, _JENIS_SO, _JENIS_IN)).to_numpy())
-    # FIX 35-b — filter SATUAN grup yang diklik (astype(str) dua sisi:
-    # encoding identik dgn nilai kolom Satuan yang dirender tree).
-    if satuan is not None:
-        mask &= _col_code_mask(df, "SATUAN", satuan)
-    sub = df[mask]
-    if sub.empty:
-        return empty
-
-    tgl = pd.to_numeric(sub["Tanggal"], errors="coerce")
-    nilai = pd.to_numeric(sub["NILAI"], errors="coerce")
-    sub = sub.assign(_t=tgl, _v=nilai).dropna(subset=["_t"])
-
-    if sub.empty:
-        return empty
-
-    # v3.9.22 — Nomor dokumen IN per tanggal (user: "Pop up di tab
-    # Deviasi GR dan PCS ada Nomor nya juga Misal IT...... atau
-    # RI......"): kumpulkan Nomor baris 4.IN per tanggal (satu baris
-    # bisa memuat beberapa nomor sekaligus, dipisah koma di data sumber
-    # → dipecah, didedup, diurut, digabung kembali).
-    _nomor_per_tgl: dict = {}
-    # v3.9.25 — Nomor PO baris 4.IN per tanggal (pola Nomor: split koma
-    # → dedup → urut → gabung; IT. pemindahan biasanya tanpa PO → kosong).
-    _po_per_tgl: dict = {}
-    if "Nomor" in sub.columns:
-        in_rows = sub[sub["JENIS"] == _JENIS_IN]
-        for _t, _no in zip(in_rows["_t"], in_rows["Nomor"]):
-            if pd.isna(_no):
-                continue
-            for part in str(_no).split(","):
-                part = part.strip()
-                if part:
-                    _nomor_per_tgl.setdefault(_t, set()).add(part)
-        if "Nomor PO" in in_rows.columns:
-            for _t, _po in zip(in_rows["_t"], in_rows["Nomor PO"]):
-                if pd.isna(_po):
-                    continue
-                for part in str(_po).split(","):
-                    part = part.strip()
-                    if part:
-                        _po_per_tgl.setdefault(_t, set()).add(part)
-
-    # v3.9.25 — COM per tanggal (formula identik Anomali COM; dihitung
-    # TERPISAH dari pivot tampilan 3 JENIS supaya union tanggal-nya =
-    # persis union 4 JENIS laporan — baris tampilan tidak berubah).
-    _com_by_t = _compute_com_series(df, nama_barang, nama_resto, satuan)
-
-    wide = sub.pivot_table(index="_t", columns="JENIS", values="_v",
-                           aggfunc="sum", fill_value=0.0)
-
-    for col in (_JENIS_SALDO, _JENIS_SO, _JENIS_IN):
-        if col not in wide.columns:
-            wide[col] = 0.0
-
-    out = pd.DataFrame({
-        "_t": wide.index,
-        "Saldo Akhir": wide[_JENIS_SALDO].to_numpy(),
-        "SO": wide[_JENIS_SO].to_numpy(),
-        "IN": wide[_JENIS_IN].to_numpy(),
-    })
-    # v3.11.59 — FIX POPUP 42.17 (P1): tabel utama (blok override
-    # deviasi_view._compute_pivot) MENIMPA kolom Sistem dgn saldo
-    # sistem file 42.17 folder '6. 42.17' saat mode "4217" (default)
-    # — popup dulu TIDAK menerima peta/mode itu → Deviasi baris H =
-    # SO_H − running-stock, BERTENTANGAN dgn kolom Deviasi tabel
-    # (bukti eksekusi: tabel Sistem=999/Deviasi=−909 vs popup baris H
-    # Saldo Akhir=60/Deviasi=30). Kini di BARIS Tanggal H SAJA:
-    # Saldo Akhir = nilai peta 42.17 (kunci normalisasi identik tabel
-    # utama: _norm_name_lalu(b) + "\x1f" + _norm_resto_lalu(r)) →
-    # Deviasi H = SO_H − sistem PERSIS tabel; baris tanggal LAIN
-    # tetap running-stock (tabel hanya menimpa Sistem di H). Mode
-    # "pivot"/peta kosong/pasangan tak ada di peta/nilai NaN → tanpa
-    # override (perilaku lama; mirror mask notna tabel utama — entri
-    # bernilai NaN efektif tidak menimpa).
-    _ss_val = None
-    if saldo_sistem_map and saldo_sistem_mode == "4217" and h is not None:
-        _ss_lookup = {f"{_norm_name_lalu(b)}\x1f{_norm_resto_lalu(r)}": v
-                      for (b, r), v in saldo_sistem_map.items()}
-        _ss_val = _ss_lookup.get(
-            f"{_norm_name_lalu(nama_barang)}\x1f"
-            f"{_norm_resto_lalu(nama_resto)}")
-    _ss_applied_t = None
-    if _ss_val is not None and not pd.isna(_ss_val):
-        _ss_mask_h = out["_t"].astype(float) == float(h)
-        if _ss_mask_h.any():
-            out.loc[_ss_mask_h, "Saldo Akhir"] = float(_ss_val)
-            _ss_applied_t = float(h)
-    # v3.16.0 — FIX (audit V3 U-14): Deviasi hanya dihitung bila baris
-    # 2.SALDO AKHIR benar-benar ADA pada tanggal itu (atau baris H
-    # ter-override 42.17 di atas). pivot_table(fill_value=0.0) dulu
-    # MENGARANG Saldo Akhir=0 utk tanggal tanpa baris saldo → Deviasi
-    # = SO − 0 = SO PENUH: semua baris bulan-lalu (rekap lalu tak
-    # membawa baris saldo) menampilkan "Deviasi" setinggi SO penutupan
-    # — angka salah yang terlihat user di setiap popup berisi baris
-    # bulan-lalu. Tanggal tanpa baris saldo → NaN (tampil kosong —
-    # 'tidak ada baris' ≠ 'nilai 0', mirror kolom COM/ACR; presence
-    # check ala so_pres _compute_com_series).
-    _saldo_dates = frozenset(
-        float(t) for t in sub.loc[sub["JENIS"] == _JENIS_SALDO, "_t"])
-    out["Deviasi"] = [
-        (float(s) - float(a))
-        if (float(t) in _saldo_dates or float(t) == _ss_applied_t)
-        else float("nan")
-        for t, s, a in zip(out["_t"], out["SO"], out["Saldo Akhir"])
-    ]
-    out["Nomor"] = [", ".join(sorted(_nomor_per_tgl.get(t, ())))
-                    for t in out["_t"]]
-    out["Nomor PO"] = [", ".join(sorted(_po_per_tgl.get(t, ())))
-                       for t in out["_t"]]
-    # v3.9.25 — COM: numerik mentah (belum diformat) supaya minus tetap
-    # terdeteksi _is_neg_display setelah diformat; tanggal di luar union
-    # 4 JENIS → NaN (kolom kosong, bukan 0).
-    out["COM"] = [_com_by_t.get(t, float("nan")) for t in out["_t"]]
-
-    # v3.11.9 — ACR per tanggal (pemakaian sistem 9.ACR); tanggal tanpa
-    # baris 9.ACR → NaN (kolom kosong — bedakan 'pemakaian 0' tak
-    # lazim dari 'tidak ada baris'; mirror COM).
-    _acr_by_t = _acr_series(df, nama_barang, nama_resto, satuan)
-    out["ACR"] = [_acr_by_t.get(t, float("nan")) for t in out["_t"]]
-
-    # v3.16.1 — Barang Masuk per tanggal (qty rekap resto
-    # 5.BARANG MASUK — pembanding IN, pola popup Pivot v3.13.2);
-    # tanggal tanpa baris BM → NaN (kolom kosong — 'tak direkam' ≠
-    # 'BM 0'; mirror COM/ACR).
-    _bm_by_t = _bm_series(df, nama_barang, nama_resto, satuan)
-    out["Barang Masuk"] = [_bm_by_t.get(t, float("nan"))
-                           for t in out["_t"]]
-
-    # v3.11.9 — Avg COM / Avg ACR: diisi CUMA di baris Tanggal H.
-    out["Avg COM"] = float("nan")
-    out["Avg ACR"] = float("nan")
-    _avg_days = None
-    # v3.13.0 — median d(t)=COM−ACR + d(H) (bukti label CEK COM
-    # Tinggi/Rendah; diekspos via attrs utk footer, bukan kolom baru).
-    _med_d = None
-    _d_h = None
-    if h is not None:
-        _avg_com, _avg_acr, _avg_days = _com_acr_avg(
-            df, nama_barang, nama_resto, satuan, h)
-        _h_mask = out["_t"].astype(float) == float(h)
-        if _h_mask.any():
-            _i = int(out.index[_h_mask][0])
-            out.at[_i, "Avg COM"] = _avg_com
-            out.at[_i, "Avg ACR"] = _avg_acr
-        _med_info = _com_d_median(df, nama_barang, nama_resto, satuan, h)
-        if _med_info is not None:
-            _med_d, _d_h = _med_info[0], _med_info[1]
-
-    # label tampilan + urut kronologis (numerik — negatif abs 25..31
-    # < positif 101..131, jadi bulan lalu dulu lalu 1..31)
-    out["Tanggal"] = out["_t"].map(_fmt_tanggal)
-    out = out.assign(_k=out["_t"].map(_chrono_key)) \
-        .sort_values("_k") \
-        .drop(columns=["_k"]).reset_index(drop=True)
-
-    # format angka Indonesia (string — siap render); v3.11.9 — ACR +
-    # Avg COM / Avg ACR ikut (NaN → ''); v3.16.1 — Barang Masuk ikut
-    # (pola kolom numerik; NaN → '').
-    for col in ("Saldo Akhir", "SO", "IN", "Barang Masuk", "COM", "ACR",
-                "Avg COM", "Avg ACR", "Deviasi"):
-        out[col] = out[col].map(DeviasiPopup._fmt_num)
-
-    res = out[["Tanggal", "Saldo Akhir", "SO", "IN", "Barang Masuk",
-               "Nomor", "Nomor PO", "COM", "ACR", "Avg COM", "Avg ACR",
-               "Deviasi"]]
-    # v3.11.9 — ekspos info rata-rata utk footer popup (set pada frame
-    # FINAL — pandas attrs tidak selalu propagasi lewat seleksi kolom).
-    if h is not None:
-        res.attrs["avg_days"] = _avg_days
-        res.attrs["avg_h"] = h
-        # v3.13.0 — median d & d(H) utk footer (None bila < 3 hari
-        # valid — mirror ambang com_analisa).
-        res.attrs["med_d"] = _med_d
-        res.attrs["d_h"] = _d_h
-    return res
 
 
 def show_deviasi_popup(parent, data: pd.DataFrame, nama_barang: str,

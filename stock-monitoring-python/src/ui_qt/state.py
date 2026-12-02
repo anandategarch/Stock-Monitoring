@@ -29,7 +29,8 @@ LOG_RUN_LINES = 2000
 
 # Shared singletons murni — DIKONGSI dgn view Tk (satu sumber kebenaran;
 # tanpa duplikasi logika; aman tanpa display).
-from src.ui.deviasi_view import (  # noqa: F401 (re-export utk view)
+from src.business.followup import FollowUpStore, followup_path
+from src.business.shared_state import (
     SharedACRThreshold,
     SharedCekRingkas,
     SharedComAmbang,
@@ -39,22 +40,21 @@ from src.ui.deviasi_view import (  # noqa: F401 (re-export utk view)
     SharedPivotCache,
     SharedSaldoSistemMode,
     SharedTanggalH,
-    load_acr_threshold,
-    load_cek_ringkas,
-    load_com_ambang,
-    load_drastis_ambang,
+    load_acr_threshold,  # noqa: F401 — re-export utk view
+    load_cek_ringkas,  # noqa: F401 — re-export utk view
+    load_com_ambang,  # noqa: F401 — re-export utk view
+    load_drastis_ambang,  # noqa: F401 — re-export utk view
     load_h_preset,
-    load_manual_ambang,
-    load_saldo_sistem_mode,
-    save_acr_threshold,
-    save_cek_ringkas,
-    save_com_ambang,
-    save_drastis_ambang,
-    save_h_preset,
-    save_manual_ambang,
-    save_saldo_sistem_mode,
+    load_manual_ambang,  # noqa: F401 — re-export utk view
+    load_saldo_sistem_mode,  # noqa: F401 — re-export utk view
+    save_acr_threshold,  # noqa: F401 — re-export utk view
+    save_cek_ringkas,  # noqa: F401 — re-export utk view
+    save_com_ambang,  # noqa: F401 — re-export utk view
+    save_drastis_ambang,  # noqa: F401 — re-export utk view
+    save_h_preset,  # noqa: F401 — re-export utk view
+    save_manual_ambang,  # noqa: F401 — re-export utk view
+    save_saldo_sistem_mode,  # noqa: F401 — re-export utk view
 )
-from src.ui.followup import FollowUpStore, followup_path  # noqa: F401
 
 
 class AppContext(QObject):

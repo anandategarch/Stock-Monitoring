@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.22.1"  # v3.22.1 — KATEGORI MANUAL parity penuh di UI Qt (modul murni kategori_manual.py dipakai BERSAMA Tk+Qt — satu sumber kebenaran) + benchmark_views_qt.py (100k-900k, compute vs render dipisah) + decoupling versi/launcher — lihat CHANGELOG v3.22.1.
+APP_VERSION = "3.23.0"  # v3.23.0 — DECOUPLING ENGINE P1: lapisan src/business (22 modul murni — engine dipakai BERSAMA Tk+Qt, 0 tkinter di jalur produksi) + SMOKE TEST MODE binary EXE (SM_SMOKE_TEST) + build_exe 3 lapis (build+verify+smoke) + test_engine_parity 23 cek — lihat CHANGELOG v3.23.0.

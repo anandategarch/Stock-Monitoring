@@ -32,14 +32,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.ui.nominal_resto_view import (
+from src.business.nominal_resto_engine import (
     NOHARGA_COL_TO_DF,
     NOHARGA_COLUMNS,
 )
-from src.ui.nominal_resto_view import (
-    NominalRestoView as TkNominal,
+from src.business.nominal_resto_engine import (
+    NominalRestoEngineMixin as TkNominal,  # v3.23.0 — engine murni (DECOUPLING P1)
 )
-from src.ui.saldo_minus_view import SaldoMinusView as TkSaldoMinus
+from src.business.saldo_minus_engine import (
+    SaldoMinusEngineMixin as TkSaldoMinus,  # v3.23.0 — engine murni (DECOUPLING P1)
+)
 
 from ..theme import NEG_FG
 from ..widgets import Card, DataTable, EmptyState, icon_header
@@ -604,7 +606,7 @@ class NominalViewQt(QWidget):
         lalu = getattr(self._eng, "_lalu_df", None)
         if lalu is not None and not lalu.empty and \
                 "Nominal Lalu" in lalu.columns:
-            from src.ui.nominal_resto_view import (
+            from src.business.nominal_resto_engine import (
                 _norm_name_lalu,
                 _norm_resto_lalu,
                 _norm_sat_lalu,

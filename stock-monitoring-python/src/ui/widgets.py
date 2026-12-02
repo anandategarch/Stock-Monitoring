@@ -36,6 +36,19 @@ import weakref
 from tkinter import messagebox as _mb
 from tkinter import ttk
 
+# v3.9.59 — fix 2b-07 (audit 2-b): durasi flash status "TERSALIN" kini
+# SATU konstanta bersama (dulu 3000ms di in_selisih_view/details_popup
+# vs 2500ms di app.py — feedback copy tidak seragam antar permukaan).
+# View/app cukup mengimpor konstanta ini untuk after(FLASH_MS, ...).
+from ..business.widgets_base import (
+    _FILTER_BLANK_LABEL,
+    _filter_disp_value,
+    col_sel_empty_columns,
+    filter_disp_mask,
+    fmt_int_id,
+    zero_row_filter_message,
+)
+
 # v3.9.44 — re-export helper filter kategori dari pipeline.helpers (satu
 # sumber kebenaran; arah import UI→pipeline = pola app.py/nominal_common):
 # mask baris TANPA kategori master (NaN/blank/'nan') — dipakai passthrough
@@ -52,22 +65,22 @@ from tkinter import ttk
 # v3.9.49 — kategori gabungan default Rekap Mentah (KATEGORI_DEFAULT_
 # LABEL + helper multi-nilai) — re-export utk semua view ber-filter
 # kategori.
-from ..pipeline.helpers import KATEGORI_BLANK_LABEL as KATEGORI_BLANK_LABEL  # noqa: PLC0414
-from ..pipeline.helpers import KATEGORI_DEFAULT_LABEL as KATEGORI_DEFAULT_LABEL  # noqa: PLC0414
+from ..pipeline.helpers import KATEGORI_BLANK_LABEL as KATEGORI_BLANK_LABEL
+from ..pipeline.helpers import KATEGORI_DEFAULT_LABEL as KATEGORI_DEFAULT_LABEL
 
 # v3.11.45 — + stem bentuk pendek (fix mapping manual 'COM DEVIASI' tak
 # cocok filter default — lihat blok konstanta helpers.py)
-from ..pipeline.helpers import KATEGORI_GABUNGAN_VALUES as KATEGORI_GABUNGAN_VALUES  # noqa: PLC0414
-from ..pipeline.helpers import KATEGORI_REKAP_VALUES as KATEGORI_REKAP_VALUES  # noqa: PLC0414
-from ..pipeline.helpers import kategori_blank_mask as kategori_blank_mask  # noqa: PLC0414
-from ..pipeline.helpers import kategori_filter_mask as kategori_filter_mask  # noqa: PLC0414
+from ..pipeline.helpers import KATEGORI_GABUNGAN_VALUES as KATEGORI_GABUNGAN_VALUES
+from ..pipeline.helpers import KATEGORI_REKAP_VALUES as KATEGORI_REKAP_VALUES
+from ..pipeline.helpers import kategori_blank_mask as kategori_blank_mask
+from ..pipeline.helpers import kategori_filter_mask as kategori_filter_mask
 from ..pipeline.helpers import (
-    kategori_has_default_values as kategori_has_default_values,  # noqa: PLC0414
+    kategori_has_default_values as kategori_has_default_values,
 )
 from ..pipeline.helpers import (
-    kategori_match_mask as kategori_match_mask,  # noqa: PLC0414
+    kategori_match_mask as kategori_match_mask,
 )
-from ..pipeline.helpers import kategori_passthrough as kategori_passthrough  # noqa: PLC0414
+from ..pipeline.helpers import kategori_passthrough as kategori_passthrough
 from .theme import (
     C_ACCENT,
     C_ACCENT_DARK,
@@ -96,10 +109,6 @@ from .theme import (
     ui_scale,
 )
 
-# v3.9.59 — fix 2b-07 (audit 2-b): durasi flash status "TERSALIN" kini
-# SATU konstanta bersama (dulu 3000ms di in_selisih_view/details_popup
-# vs 2500ms di app.py — feedback copy tidak seragam antar permukaan).
-# View/app cukup mengimpor konstanta ini untuk after(FLASH_MS, ...).
 FLASH_MS = 2500
 
 # Tombol aksen/berbahaya pakai tk.Button murni: kontrol penuh atas warna
@@ -116,13 +125,6 @@ _BTN_BASE = dict(
 )
 
 
-def fmt_int_id(v) -> str:
-    """FIX C-03: format integer gaya Indonesia — 1.234.567 (bukan 1,234,567)."""
-    try:
-        n = round(float(v))
-    except (TypeError, ValueError):
-        return str(v)
-    return f"{n:,}".replace(",", ".")
 
 
 # FIX B-19 (audit 2-b): key sort utk daftar nilai popup filter — nilai
@@ -131,66 +133,10 @@ def fmt_int_id(v) -> str:
 _VALUE_NUM_RE = re.compile(r"^\d{1,3}(?:\.\d{3})*(?:,\d+)?$|^\d+(?:,\d+)?$")
 
 
-# v3.11.10 — FIX (audit 3-c #18/#21): label TAMPILAN utk daftar nilai ⧩.
-# Sel kosong ('' — NaN/None ter-format formatter view; 'nan' mentah)
-# → '(Kosong)' — konvensi "(Blanks)" AutoFilter Excel; dulu `if str(v)`
-# membuang '' dari daftar → "centang semua nilai" membuang baris sel-
-# kosong SENYAP dan kolom all-blank tak bisa dibuka sama sekali (probe
-# p03 agent1b: CITRA hilang, popup all-blank menolak terbuka). Nilai dgn
-# spasi tepi ditandai '␣' (U+2423 OPEN BOX; prepend utk leading, append
-# utk trailing) supaya 'GR' vs 'GR ' tak tampil sbg DUA checkbox identik
-# (data 'GR ' nyata di rekap user — 1-c p16, probe p02 agent1b).
-# Pencocokan filter TETAP EKSAK pada nilai mentah — lihat _tree_row_passes
-# (label dipakai sebagai KUNCI seleksi/checkbox; nilai mentah diuji dulu,
-# label sebagai fallback).
-_FILTER_BLANK_LABEL = "(Kosong)"
 
 
-def _filter_disp_value(v) -> str:
-    """Label tampilan satu nilai daftar ⧩ (lihat catatan di atas)."""
-    s = str(v)
-    if s == "" or s == "nan":
-        return _FILTER_BLANK_LABEL
-    if s != s.strip():
-        if s[:1].isspace():
-            s = "␣" + s
-        if s[-1:].isspace():
-            s = s + "␣"
-    return s
 
 
-def filter_disp_mask(fmt, sel):
-    """v3.12.1 — FIX "filter tidak berfungsi": mask baris yang lolos
-    seleksi ⧩ — MENTAH **ATAU** LABEL TAMPILAN (pola _tree_row_passes
-    v3.11.10 audit 3-c #18/#21, kini utk filter TABEL UTAMA view).
-
-    AKAR BUG (user: "cek penyebab filter tidak berfungsi di tab nominal
-    deviasi"): popup HeaderFilter meng-emit seleksi ber-LABEL TAMPILAN
-    (_filter_disp_value — ''/'nan' → '(Kosong)', spasi tepi → penanda
-    '␣' — data 'GR ' nyata di rekap user), sedangkan view memfilter
-    dgn ``fmt.isin(sel)`` atas nilai TERFORMAT MENTAH ('GR ' ≠ 'GR␣')
-    → baris yang DICENTANG justru terbuang: centang semua = baris
-    hilang; search+Enter ('MLG') = 0 baris; kolom ber-sel kosong =
-    '(Kosong)' tak pernah cocok. Fix: cocokkan KEDUANYA (mentah diuji
-    dulu, label fallback — konvensi clone ⛶ v3.11.10 dipakai ke semua
-    tabel utama ber-⧩).
-
-    ``fmt`` = Series nilai terformat; ``sel`` = seleksi (set/list ber-
-    label tampilan ATAU nilai mentah — jalur programatik lama tetap
-    didukung). Return boolean Series (all-True bila sel kosong)."""
-    if sel is None:
-        return fmt == fmt  # tanpa filter — semua lolos
-    try:
-        m = fmt.isin(list(sel))
-    except (TypeError, ValueError):
-        m = fmt == fmt
-    # label tampilan (fall-back / satu-satunya jalur popup):
-    try:
-        disp = fmt.map(_filter_disp_value)
-        m = m | disp.isin(list(sel))
-    except (TypeError, ValueError, AttributeError):
-        pass
-    return m
 
 
 def _filter_value_sort_key(v: str):
@@ -2975,31 +2921,8 @@ def apply_col_sel_restore(view, state, col_sel: dict, group) -> bool:
     return changed
 
 
-def col_sel_empty_columns(col_sel: dict) -> list:
-    """v3.9.68 — kolom ⧩ yang seleksinya KOSONG (set() = filter aktif
-    yang menyaring 0 baris — semantik v3.9.13; lihat col_sel_from_json
-    tri-state). Dipakai view utk pesan status yang jujur."""
-    try:
-        return [str(c) for c, s in (col_sel or {}).items()
-                if s is not None and len(s) == 0]
-    except (TypeError, ValueError, AttributeError):
-        return []
 
 
-def zero_row_filter_message(col_sel: dict) -> str | None:
-    """v3.9.68 — pesan jujur saat tabel 0 baris KARENA seleksi ⧩ kosong
-    (audit eksternal T1: "filter aktif → 0 baris" yang disengaja tidak
-    boleh disamakan dengan "tanpa filter"; pengguna diberi tahu
-    KENAPA kosong + cara keluar). Return None bila tidak ada seleksi
-    kosong (penyebab 0 baris bukan ⧩ kosong — status generik view
-    tetap dipakai)."""
-    cols = col_sel_empty_columns(col_sel)
-    if not cols:
-        return None
-    return ("0 baris — semua nilai tidak dipilih pada filter "
-            + ", ".join(f"'{c}'" for c in cols)
-            + " (klik corong di header kolom lalu centang "
-              "'Pilih semua' / pilih kembali nilainya)")
 
 
 # --- Column hide/unhide (v3.6) --------------------------------------------------
@@ -3493,7 +3416,7 @@ def apply_tree_row_filters(tree: ttk.Treeview, filters: dict,
                 tree, ls[0], reverse=ls[1], parse=ls[2],
                 value_get=(ls[3] if len(ls) > 3 else None),
                 on_done=on_done)
-        except Exception:  # noqa: BLE001 — defensive reapply path
+        except Exception:
             # kegagalan sort tidak boleh menelan on_done (pemanggil
             # memakainya utk reset busy/pending + reapply tag per-cell)
             if on_done:
@@ -5914,7 +5837,7 @@ def install_wheel_router(top: tk.Misc, *,
                 return None
             try:
                 target = get_primary_scrollable()
-            except Exception:  # noqa: BLE001 — batas API callback view
+            except Exception:
                 # (callback milik app/view; jangan biarkan exception di
                 # sana mematikan jalur roda utama)
                 target = None

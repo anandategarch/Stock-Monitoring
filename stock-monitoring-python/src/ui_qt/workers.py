@@ -170,7 +170,7 @@ def run_in_background(parent, fn: Callable, on_done: Callable,
 
 def parse_deviasi_file_job(path: str) -> dict:
     """Baca file deviasi bulan lalu (pure — deviasi_file.parse_deviasi_file)."""
-    from src.ui.deviasi_file import parse_deviasi_file
+    from src.business.deviasi_file import parse_deviasi_file
     return parse_deviasi_file(path)
 
 

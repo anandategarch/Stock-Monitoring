@@ -464,7 +464,7 @@ def build_append1(config, stop_event=None, in_detail_out: dict | None = None,
                 stop_event=stop_event, keep_kategori=True)
         except PipelineStopped:
             raise
-        except Exception as e:  # noqa: BLE001 — degradasi anggun by design
+        except Exception as e:
             print(f"    [WARNING] 42.17 Saldo Sistem (folder '6. 42.17') "
                   f"dilewati: {e}")
             _ss_df = pd.DataFrame()

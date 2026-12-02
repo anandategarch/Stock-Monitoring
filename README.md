@@ -3,13 +3,13 @@
 Monitoring stok & deviasi resto berbasis export **Accurate Online**.
 Awalnya Power Query M di Excel — kini berupa aplikasi desktop Python (pipeline data + **UI PySide6** — entry produksi sejak v3.22.0; UI Tkinter lama tetap hidup sebagai referensi pengujian regresi). Berjalan di Windows + Python 3.12 (lihat [README aplikasi](stock-monitoring-python/README.md)); EXE rilis dibangun otomatis tiap tag `v*`.
 
-> **Versi terkini: v3.22.1** — riwayat versi: [CHANGELOG](stock-monitoring-python/CHANGELOG.md)
+> **Versi terkini: v3.23.0** — riwayat versi: [CHANGELOG](stock-monitoring-python/CHANGELOG.md)
 
 ## Isi Repository
 
 | Item | Keterangan |
 |---|---|
-| `stock-monitoring-python/` | Aplikasi Python (pipeline data + UI PySide6/Tk referensi) — source, test, build EXE |
+| `stock-monitoring-python/` | Aplikasi Python (pipeline data + UI PySide6 produksi + engine `src/business` murni + Tk referensi regresi) — source, test, build EXE |
 | `stock-monitoring-python/benchmarks/` | Benchmark performa P1 (pipeline cold/warm + peak RAM + views) — dataset sintetis |
 
 ## Mulai Cepat (Windows)

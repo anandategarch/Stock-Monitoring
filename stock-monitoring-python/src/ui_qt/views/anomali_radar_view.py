@@ -19,19 +19,23 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.business.anomali_shift import detect_shift_anomalies
+from src.business.deviasi_engine import (
+    DeviasiEngineMixin as TkDeviasi,  # v3.23.0 — engine murni (DECOUPLING P1)
+)
+from src.business.radar_engine import (
+    COLUMNS,
+    _pair_kategori_map,
+    _pair_series_maps,
+)
+from src.business.radar_engine import (
+    RadarEngineMixin as TkRadar,  # v3.23.0 — engine murni (DECOUPLING P1)
+)
 from src.pipeline.helpers import (
     KATEGORI_BLANK_LABEL,
     KATEGORI_DEFAULT_LABEL,
     kategori_multi_values,
 )
-from src.ui.anomali_radar_view import (
-    COLUMNS,
-    _pair_kategori_map,
-    _pair_series_maps,
-)
-from src.ui.anomali_radar_view import AnomaliRadarView as TkRadar
-from src.ui.anomali_shift import detect_shift_anomalies
-from src.ui.deviasi_view import DeviasiView as TkDeviasi
 
 from ..shared import parse_num_id
 from ..widgets import (
@@ -331,7 +335,7 @@ class AnomaliRadarViewQt(QWidget):
         ss_map, ss_mode = self.saldo_sistem_map, self.saldo_sistem_mode
         harga_map, konversi_map = self.harga_map, self.konversi_map
         _row_build = TkRadar._row_build
-        from src.ui.nominal_common import lookup_harga_pair
+        from src.business.nominal_common import lookup_harga_pair
 
         def work():
             anoms = detect_shift_anomalies(

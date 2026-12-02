@@ -1,8 +1,10 @@
-# Stock Monitoring — Python Edition
+# Stock Monitoring — Python Edition (PySide6)
 
-Aplikasi desktop untuk monitoring stok resto berbasis **Python + Tkinter**. Porting pipeline Power Query M (1.009 baris, 30 query) ke Python — membaca export Accurate Online, menggabungkan, memutar (pivot), menghitung running stock & deviasi, lalu menampilkan langsung di UI tanpa output Excel perantara.
+Aplikasi desktop untuk monitoring stok resto. Porting pipeline Power Query M (1.009 baris, 30 query) ke Python — membaca export Accurate Online, menggabungkan, memutar (pivot), menghitung running stock & deviasi, lalu menampilkan langsung di UI tanpa output Excel perantara.
 
-> **Versi terkini: v3.21.1** — riwayat lengkap: [CHANGELOG.md](CHANGELOG.md)
+> **UI PRODUKSI = PySide6** (sejak v3.22.0): `MULAI.bat` → `pythonw -m src.ui_qt`; build EXE PyInstaller entry Qt. **UI Tkinter lama tetap hidup HANYA sebagai referensi pengujian regresi** (`python -m src.ui`) — bukan jalur produksi.
+>
+> **Versi terkini: v3.23.0** — riwayat lengkap: [CHANGELOG.md](CHANGELOG.md)
 
 ## Fitur Utama
 
@@ -23,12 +25,13 @@ Aplikasi desktop untuk monitoring stok resto berbasis **Python + Tkinter**. Port
 
 ## Persyaratan
 
-- **Windows** + **Python 3.12** (dengan Tcl/Tk)
+- **Windows** + **Python 3.12**
 - Jalankan `SETUP.bat` sekali untuk install dependency:
   ```
-  pandas>=2,<3 · openpyxl · numpy · python-calamine · pyxlsb
+  pandas>=2,<3 · openpyxl · numpy · python-calamine · pyxlsb · PySide6
   ```
   (pandas dipin `<3` — semantik CoW pandas 3 belum terverifikasi)
+- Tcl/Tk HANYA diperlukan bila menjalankan UI referensi regresi (`python -m src.ui`) / suite Tk — jalur produksi Qt tidak memakainya.
 
 ## Cara Pakai
 
@@ -82,7 +85,25 @@ src/
 │   ├── fn_4217.py             # Saldo Awal & Sistem 42.17
 │   ├── fn_rekap_mentah.py     # Rekap Mentah SO
 │   └── fn_2205 … fn_9901     # readers per sumber Excel
-└── ui/                        # shell + view per tab (Tkinter)
+├── business/                 # ENGINE KOMPUTASI MURNI (v3.23.0 — tanpa
+│   │                         # tkinter/Qt widget; dipakai BERSAMA Tk & Qt)
+│   ├── pivot_engine.py       # Mixin pivot (matrix per resto/tanggal)
+│   ├── deviasi_engine.py     # Mixin deviasi GR/PCS + CEK label
+│   ├── in_selisih_engine.py  # Mixin rekap selisih IN + audit
+│   ├── nominal_resto_engine.py · saldo_minus_engine.py
+│   ├── followup_engine.py · rincian_po_engine.py · radar_engine.py
+│   ├── shared_state.py       # 12 singleton lintas-tab + settings.json
+│   ├── followup.py · export_sheets.py · deviasi_file.py · kategori_manual.py
+│   └── …                     # helper murni (nominal_common, anomali_shift, …)
+├── ui_qt/                    # UI PRODUKSI (PySide6 — adaptasi Waste)
+│   ├── app.py                # MainWindow + toolbar + statusbar + smoke mode
+│   ├── views/                # 10 tab (config/proses/pivot/deviasi×2/radar/
+│   │                         # in_selisih/nominal/followup/rincian)
+│   ├── models.py             # StockDataFrameModel (QAbstractTableModel)
+│   ├── workers.py            # QThread worker (pipeline/export/parse)
+│   ├── theme.py · widgets.py · icons.py · zoom.py
+│   └── __main__.py           # entry `python -m src.ui_qt` (PRODUKSI)
+└── ui/                        # UI Tk REFERENSI REGRESI (bukan produksi;
     ├── app.py                 # StockMonitorApp (7.500+ baris)
     ├── widgets.py             # komponen reusable (Treeview, HeaderFilter, dll)
     ├── theme.py               # design system (colors, fonts)
@@ -105,16 +126,18 @@ src/
     ├── export_sheets.py       # Export Excel multi-sheet
     ├── com_analisa.py         # segmen CEK COM
     ├── doc_codes.py           # kode dokumen
-    └── __main__.py            # entry `python -m src.ui_qt` (produksi)
+    └── __main__.py            # entry `python -m src.ui` (regresi)
 ```
 
 ## Testing & CI
 
 ```bash
-bash run_tests.sh          # test_ui_redesign.py + test_mock.py (auto-Xvfb)
+bash run_tests.sh              # suite Tk + mock + Qt (auto-Xvfb/offscreen)
+QT_QPA_PLATFORM=offscreen python test_ui_qt.py          # suite UI PySide6 (produksi)
+DISPLAY=:99 QT_QPA_PLATFORM=offscreen python test_engine_parity.py  # parity engine
 ```
 
-GitHub Actions (`.github/workflows/release-windows.yml`) menjalankan gerbang tes pada tiap push/PR: ruff (baseline ≤ 201) · py_compile · validasi config.json · suite UI penuh · pipeline mock · smoke 2 entry. Rilis EXE (tag `v*`) hanya dibuat bila gerbang hijau.
+GitHub Actions (`.github/workflows/release-windows.yml`) menjalankan gerbang tes pada **tiap push/PR**: ruff (baseline ≤ 201) · py_compile · validasi config.json · **suite UI Tk penuh** (referensi regresi) · **pipeline mock** · **suite UI PySide6 offscreen** (produksi) · **parity engine Tk↔Qt** · guard entry produksi · thread hygiene · smoke 3 entry. Rilis EXE (tag `v*` / dispatch) hanya dibuat bila gerbang hijau — dan build-nya sendiri DIUJI (lihat Build EXE).
 
 Benchmark performa (P1, v3.17.2) — `benchmarks/` (dataset sintetis, tanpa data bisnis):
 
@@ -127,11 +150,27 @@ python benchmarks/benchmark_report.py                                        # r
 
 Mengukur: pipeline per-tahap (cold/warm/refresh cache), peak RAM (psutil), pivot/deviasi/nominal compute + render + sort + filter + export. `psutil` hanya tooling benchmark — bukan dependency runtime.
 
+Benchmark UI PRODUKSI Qt (v3.23.0):
+
+```bash
+QT_QPA_PLATFORM=offscreen python benchmarks/benchmark_views_qt.py --target-rows 100000
+# 100k/300k/600k/900k: startup · first render (compute vs render DIPISAH) ·
+# cache-hit · filter · sort · scroll · event-loop gap · peak RSS → benchmarks/results/
+```
+
 ## Build EXE (Windows)
 
 ```bash
-python build_exe.py         # PyInstaller → dist/
+python build_exe.py         # build 3 lapis: PyInstaller → VERIFY → SMOKE
+python build_exe.py --no-smoke   # build + verify saja (debug)
 ```
+
+`build_exe.py` TIDAK berhenti di "PyInstaller sukses" (v3.23.0 — quality gate P0):
+1. **BUILD** — PyInstaller onedir → `dist/StockMonitor/` (log `build/build_log.txt`).
+2. **VERIFY** — audit paket: binary ada · PySide6 terkumpul · plugin platform Qt (`qwindows.dll`) · `config.json` tersalin samping .exe · ukuran (laporan `build/build_report.json`).
+3. **SMOKE BINARY** — menjalankan **hasil packaging** (bukan source) dengan `SM_SMOKE_TEST=1`: QApplication + platform plugin · MainWindow · 10 tab init+render · import dependensi pipeline (pandas/calamine/pyxlsb) di konteks frozen · config/settings/followup terbaca+tulis · close bersih · tanpa `crash.log` (log `build/smoke_test_binary.log`; exit code = gerbang).
+
+File runtime pengguna (`config.json`, `settings.json`, `followup.json`) hidup SAMPING .exe — tetap editable & aman saat update aplikasi.
 
 ## Konfigurasi
 
@@ -158,6 +197,14 @@ python build_exe.py         # PyInstaller → dist/
 | `window_state` | Ukuran, posisi, maximised, zoom UI |
 | `filter_state` | Kombinasi filter per tab (pulih lintas sesi) |
 | `acr_threshold`, `com_ambang_pct`, `saldo_sistem_mode` | State shared lintas tab |
+
+## Troubleshooting Startup
+
+- **Aplikasi tidak terbuka**: cek `crash.log` di folder aplikasi (append ber-timestamp per kejadian); dialog error best-effort juga muncul.
+- **`pythonw` tidak ada**: `MULAI.bat` otomatis fallback ke `python` (console terlihat).
+- **"Python was not found"**: Windows memakai stub Store — matikan App Execution Aliases lalu install dari python.org (centang "Add to PATH").
+- **ZIP hasil download diblokir**: klik kanan folder → Properties → Unblock (atau SmartScreen "More info → Run anyway").
+- **Antivirus menandai EXE**: false-positive umum PyInstaller — pilih "Allow".
 
 ## Versi & Changelog
 

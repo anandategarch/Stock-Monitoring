@@ -382,7 +382,7 @@ def main():
     # file-nya, baris sisa sudah di memori).
     try:
         app.followup_store.clear()
-    except Exception as _e:  # noqa: BLE001 — cleanup best-effort harness
+    except Exception as _e:
         print(f"  ! cleanup followup store: {_e}")
 
     pump(root, 0.2)

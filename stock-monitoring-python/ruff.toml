@@ -22,3 +22,44 @@
 #  - S110: guard senyap di jalur cleanup event-loop (paritas
 #    contextlib.suppress pada cleanup best-effort).
 "test_ui_qt.py" = ["BLE001", "S110"]
+
+# test_engine_parity.py (suite parity engine v3.23.0) — gaya sama
+# dengan test_ui_qt.py: harness defensif melaporkan cek FAIL dgn detail.
+"test_engine_parity.py" = ["BLE001", "S110"]
+
+# v3.23.0 — DECOUPLING P1: file src/ui berikut menjadi JALUR RE-EXPORT
+# engine (implementasi pindah ke src/business — satu sumber kebenaran).
+# F401 di sini ADALAH re-export yang disengaja (pemanggil lama — suite
+# Tk, test, modul sejenis — masih mengimpor via src.ui.*). Tanpa ignore
+# ini, ruff --fix memangkas nama re-export dan MEMECAH jalur import lama
+# (terjadi nyata: _doc_period hilang → suite Tk ImportError).
+"src/ui/export_sheets.py" = ["F401"]
+"src/ui/deviasi_file.py" = ["F401"]
+"src/ui/nominal_common.py" = ["F401"]
+"src/ui/anomali_shift.py" = ["F401"]
+"src/ui/followup.py" = ["F401"]
+"src/ui/kategori_manual.py" = ["F401"]
+"src/ui/doc_codes.py" = ["F401"]
+"src/ui/po_keterangan.py" = ["F401"]
+"src/ui/com_analisa.py" = ["F401"]
+"src/ui/cek_filter.py" = ["F401"]
+"src/ui/widgets.py" = ["F401"]
+"src/ui/details_popup.py" = ["F401"]
+"src/ui/deviasi_popup.py" = ["F401"]
+"src/ui/pivot_view.py" = ["F401"]
+"src/ui/deviasi_view.py" = ["F401"]
+"src/ui/in_selisih_view.py" = ["F401"]
+"src/ui/nominal_resto_view.py" = ["F401"]
+"src/ui/saldo_minus_view.py" = ["F401"]
+"src/ui/followup_view.py" = ["F401"]
+"src/ui/rincian_po_view.py" = ["F401"]
+"src/ui/anomali_radar_view.py" = ["F401"]
+
+# v3.23.0 — UI Tk LEGACY + BUSINESS VERBATIM: gaya defensif GUI yang
+# disengaja (parity kebijakan src/ui_qt/** sejak v3.21): handler render/
+# event/persist menangkap Exception lebar supaya data sheet pengguna tak
+# terduga tidak menjatuhkan window; traceback tetap dicatat ke log.
+# src/business/** membawa kode VERBATIM dari src/ui (noqa asli ikut
+# terpangkas saat reorganisasi — perilaku kode tidak berubah).
+"src/ui/**" = ["BLE001", "S110"]
+"src/business/**" = ["BLE001", "S110"]

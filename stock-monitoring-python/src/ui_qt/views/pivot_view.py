@@ -36,13 +36,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.business.export_sheets import tgl_label
+from src.business.pivot_engine import (
+    PivotEngineMixin as TkPivot,  # v3.23.0 — engine murni (DECOUPLING P1)
+)
 from src.pipeline.helpers import (
     KATEGORI_BLANK_LABEL,
     KATEGORI_DEFAULT_LABEL,
     kategori_match_mask,
 )
-from src.ui.export_sheets import tgl_label
-from src.ui.pivot_view import PivotTableView as TkPivot
 
 from ..theme import NEG_FG
 from ..widgets import (
@@ -561,8 +563,8 @@ class PivotViewQt(QWidget):
         data = self.engine.data
         if data is None or not nama_barang:
             return
-        from src.ui.details_popup import _barang_masuk_map, _columns_with_bm
-        from src.ui.export_sheets import tgl_range_mask
+        from src.business.details_helpers import _barang_masuk_map, _columns_with_bm
+        from src.business.export_sheets import tgl_range_mask
         f = data[data["Nama Barang"].astype(str) == nama_barang] \
             if "Nama Barang" in data.columns else None
         if f is None or f.empty:
@@ -657,7 +659,7 @@ class PivotViewQt(QWidget):
         payload = dict(self._payload)
 
         def work():
-            from src.ui.export_sheets import write_pivot_display_sheet
+            from src.business.export_sheets import write_pivot_display_sheet
             return {"n": write_pivot_display_sheet(path, payload),
                     "path": path}
 

@@ -458,7 +458,7 @@ def _v20_mock_rekap(filepath, sheet, rows, days):
 
 def _v20_config(root, sheets=None, folders=None):
     """Config utk cek 35-d (key dedikasi Sheets['Pemindahan4205Lalu'])."""
-    import json as _json
+    import json as _json  # noqa: F401 — konsisten pola seksi lain
     cfg = {
         "RootPath": root + os.sep,
         "Folders": {
@@ -981,7 +981,7 @@ def run_test_v3949_rekap_kategori():
     wb.save(os.path.join(root, "6.1 42.17 Saldo Awal", "saldo.xlsx"))
     wb.close()
 
-    import json as _json  # noqa: F401 — konsisten pola seksi lain
+    import json as _json
     cfg_path = _v20_config(root, sheets={
         "RekapMentah": "REKAP MENTAH",
         "SaldoAwal4217": "#42.17. Kuantitas Barang per Gu",
@@ -1223,8 +1223,8 @@ def run_test_v3950_audit_fixes():
             f"cols={list(rk_ws.columns)}")
 
     # --- 3. helper case-insensitive (audit 3-b asimetri) ---------------
-    from src.pipeline.helpers import (kategori_multi_values as _kmv,
-                                      KATEGORI_GABUNGAN_VALUES as _KGV)
+    from src.pipeline.helpers import KATEGORI_GABUNGAN_VALUES as _KGV
+    from src.pipeline.helpers import kategori_multi_values as _kmv
     # v3.11.58 — REPAIR (pre-existing): asersi lama mengunci return
     # pra-v3.11.45 (2 nilai) — kontrak kini 2 rekap + 2 stem (lihat
     # blok 6c di atas); label legacy lowercase tetap dikenali.

@@ -23,11 +23,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.ui.rincian_po_view import (
+from src.business.rincian_po_engine import (
     PO_COLUMNS,
 )
-from src.ui.rincian_po_view import (
-    RincianPoView as TkRincian,
+from src.business.rincian_po_engine import (
+    RincianPoEngineMixin as TkRincian,  # v3.23.0 — engine murni (DECOUPLING P1)
 )
 
 from ..widgets import Card, DataTable, EmptyState, icon_header

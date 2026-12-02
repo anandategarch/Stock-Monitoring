@@ -28,10 +28,10 @@ from src.pipeline.fn_audit import (
     extract_po_pending,
     month_lengths,
 )
+
 # v3.11.35 — _rekap_barangs · v3.11.59 — _extract_append1_maps (kunci
 # peta SA/BK ternormalisasi kanonik paritas sisi lookup fn_audit)
-from src.pipeline.helpers import (norm_nama_barang_key,
-                                  norm_nama_resto_key)
+from src.pipeline.helpers import norm_nama_barang_key, norm_nama_resto_key
 from src.pipeline.rincian_po import build_rincian_po
 
 
@@ -132,7 +132,6 @@ def _extract_append1_maps(append1_df: "pd.DataFrame | None") -> "tuple[dict, dic
 
 class PipelineStopped(Exception):
     """Raised when user requests stop via UI Stop button."""
-    pass
 
 
 def run_pipeline(config_path: str = None, verbose: bool = True, stop_event=None):
@@ -390,7 +389,7 @@ def run_pipeline(config_path: str = None, verbose: bool = True, stop_event=None)
         # permintaan user, bukan file rusak; jalur degradasi by-design
         # hanya utk kerusakan struktur file)
         raise
-    except Exception as e:  # noqa: BLE001 — degradasi anggun by design
+    except Exception as e:
         print(f"  [WARNING] Harga 41.09 dilewati: {e}")
         audit_result["harga_map"] = {}
     audit_result["konversi_map"] = konversi_holder.get("map")

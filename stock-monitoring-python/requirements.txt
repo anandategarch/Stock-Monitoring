@@ -8,5 +8,6 @@ numpy>=1.24.0
 python-calamine>=0.8.0
 pyxlsb>=0.7.0
 
-# v3.21.0 — UI PySide6 (migrasi dari Tkinter; entry transisi: python -m src.ui_qt)
+# v3.22.0+ — UI PRODUKSI PySide6 (MULAI.bat → pythonw -m src.ui_qt; Tk
+# hanya referensi regresi — tkinter bawaan Python, tak perlu dependency)
 PySide6>=6.6.0
