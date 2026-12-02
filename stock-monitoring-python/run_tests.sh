@@ -80,6 +80,9 @@ echo "[test] menjalankan: $PY test_ui_redesign.py $*"
 DISPLAY=":$DISPLAY_NUM" "$PY" test_ui_redesign.py "$@" || _rc=$?
 echo "[test] menjalankan: $PY test_mock.py"
 DISPLAY=":$DISPLAY_NUM" "$PY" test_mock.py || _rc=$?
+# v3.22.0 — suite UI PySide6 (OFFSCREEN — UI PRODUKSI; tanpa Xvfb)
+echo "[test] menjalankan: $PY test_ui_qt.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_ui_qt.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

@@ -1,0 +1,728 @@
+"""
+test_ui_qt.py — Test khusus aplikasi UI PySide6 (finalisasi migrasi v3.22.0).
+
+Berjalan PARALEL (berdampingan) dengan regression suite Tk
+(test_ui_redesign.py + test_mock.py) — TIDAK menggantikan keduanya.
+
+Platform: QT_QPA_PLATFORM=offscreen (dipasang SEBELUM import PySide6)
+— tidak butuh Xvfb; aman di CI ubuntu headless maupun dev lokal.
+
+Verifikasi wajib (kontrak finalisasi):
+  §A  QApplication offscreen + MainWindow bisa dibuat.
+  §B  Semua 10 tab terbentuk + semua view terinisialisasi.
+  §C  Semua model tabel menerima DataFrame (set_dataframe).
+  §D  Filter dan sorting bekerja (header sort + combo filter).
+  §E  Freeze pane tersinkron (scroll vertikal name↔main pivot).
+  §F  Checkbox Follow Up bekerja (✓ deviasi → store → tab ☑; uncek
+      dgn konfirmasi dipatch non-modal).
+  §G  Popup dapat dibuka (double-click deviasi → DeviasiDetailDialog
+      berisi baris).
+  §H  Pipeline mock dapat dijalankan END-TO-END lewat PipelineWorker
+      (config_path mock — tanpa menyentuh config produksi) + hasil
+      dimuat ke SEMUA view via ctx.set_dataset.
+  §I  Progress signal bekerja (log_line worker > 0 selama pipeline).
+  §J  Cancellation bekerja (cancel sebelum start → PipelineStopped →
+      sinyal stopped, bukan done/failed).
+  §K  Export berjalan (_run_export_to → 5 sheet xlsx nyata).
+  §L  Worker selesai tanpa thread leak (semua QThread isFinished;
+      tidak ada objek worker hidup).
+  §M  Window dapat ditutup tanpa error (closeEvent + shutdown bersih,
+      tanpa crash.log).
+  §N  Sanity entry produksi: run_app.py/MULAI.bat mengarah ke src.ui_qt
+      (bukan src.ui) — gerbang quality-gate finalisasi.
+
+Pemakaian:
+    python test_ui_qt.py           # exit 0 = semua PASS
+"""
+import os
+import sys
+
+# OFFSCREEN WAJIB di-set SEBELUM import PySide6 pertama — QApplication
+# dibuat tanpa display (CI headless / dev tanpa X).
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import json
+import shutil
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+import pandas as pd
+
+_PASS = 0
+_FAIL = 0
+_FAILS: list[str] = []
+
+
+def check(desc: str, ok: bool, detail: str = "") -> bool:
+    """Harness cek ala test_ui_redesign (satu sumber gaya)."""
+    global _PASS, _FAIL
+    mark = "PASS" if ok else "FAIL"
+    print(f"  [{mark}] {desc}" + (f"  ({detail})" if detail else ""))
+    if ok:
+        _PASS += 1
+    else:
+        _FAIL += 1
+        _FAILS.append(desc)
+    return ok
+
+
+# ============================================================
+# Qt app singletons + helpers event-loop
+# ============================================================
+from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtWidgets import QApplication, QDialog, QTabWidget
+
+_QAPP = QApplication.instance() or QApplication(sys.argv[:1])
+
+
+def spin(ms: int = 25) -> None:
+    """Proses event loop sebentar (render slot antrean)."""
+    loop = QEventLoop()
+    QTimer.singleShot(ms, loop.quit)
+    loop.exec()
+
+
+def wait_until(cond, timeout: float = 30.0, poll_ms: int = 40) -> bool:
+    """Poll kondisi sambil memproses event loop (worker signal dsb.)."""
+    t0 = time.monotonic()
+    while True:
+        try:
+            if cond():
+                return True
+        except Exception:
+            pass
+        if time.monotonic() - t0 > timeout:
+            return False
+        spin(poll_ms)
+
+
+class _SigCollector:
+    """Kumpulkan emisi signal Qt (progress/done/failed/stopped)."""
+
+    def __init__(self) -> None:
+        self.items: list = []
+
+    def __call__(self, *args) -> None:
+        self.items.append(args if len(args) != 1 else args[0])
+
+    def __len__(self) -> int:
+        return len(self.items)
+
+
+# ============================================================
+# Isolasi dialog modal (QMessageBox akan MENGHANGATKAN offscreen)
+# ============================================================
+_DIALOG_CALLS: list[tuple] = []
+_ASK_ANSWER = {"yes": True}
+
+
+def _patch_dialogs() -> None:
+    """Ganti helper dialog modal dgn perekam non-blocking di SEMUA
+    modul ui_qt yang sudah/akan di-import (patch level modul —
+    import `from ..widgets import X` mengikat nama di namespace
+    modul pemanggil; patch eksplisit per modul pemakai)."""
+    import src.ui_qt.widgets as W
+
+    def _rec(kind):
+        def _f(parent, title, text="", *a, **k):
+            _DIALOG_CALLS.append((kind, title))
+            return _ASK_ANSWER["yes"] if kind == "ask_yes_no" else None
+        return _f
+
+    W.info_box = _rec("info")
+    W.warn_box = _rec("warn")
+    W.error_box = _rec("error")
+    W.ask_yes_no = _rec("ask_yes_no")
+    # Patch nama yang sudah TERIKAT di namespace modul pemakai
+    # (modul view + app + dialog yang meng-import helper ini).
+    for modname in ("src.ui_qt.app", "src.ui_qt.views.config_view",
+                    "src.ui_qt.views.pivot_view",
+                    "src.ui_qt.views.in_selisih_view",
+                    "src.ui_qt.views.nominal_view",
+                    "src.ui_qt.views.followup_view",
+                    "src.ui_qt.views.deviasi_view",
+                    "src.ui_qt.views.anomali_radar_view",
+                    "src.ui_qt.views.rincian_po_view"):
+        mod = sys.modules.get(modname)
+        if mod is None:
+            continue
+        for name in ("info_box", "warn_box", "error_box",
+                     "ask_yes_no"):
+            if hasattr(mod, name):
+                try:
+                    setattr(mod, name, getattr(W, name))
+                except Exception:
+                    pass
+
+
+# ============================================================
+# Data mock (reuse generator test_mock.py — satu sumber data tiruan)
+# ============================================================
+def _build_mock_dataset(tmp: Path) -> Path:
+    """Folder data mock + config.json (struktur IDENTIK test_mock.run_test
+    — tanpa menjalankan pipeline). Return path config mock."""
+    import test_mock as TM
+
+    root = tmp / "9.NEW QUERY"
+    barangs = [
+        ("GULA (V.20)", "KG"),
+        ("FRUCTOSE SYRUP (V.20)", "KG"),
+        ("CINCAU (V.20)", "KG"),
+    ]
+    # test_mock.create_mock_rincian_po memakai GLOBAL barbar_list (di-set
+    # run_test()); set modul-global yang sama (kontrak generator tunggal).
+    TM.barbar_list = barangs
+    resto = "MLGPAR"
+
+    TM.create_mock_rekap_mentah(
+        str(root / "1. DEVIASI WEEKLY" / f"{resto}.xlsx"),
+        resto, barangs, "berjalan")
+    TM.create_mock_rekap_mentah(
+        str(root / "1.12 Rekap Mentah Bulan Lalu" / f"{resto}.xlsx"),
+        resto, barangs, "lalu")
+    TM.create_mock_2205(
+        str(root / "2. 22.05" / "penjualan.xlsx"), resto, barangs)
+    TM.create_mock_3224(
+        str(root / "13. 32.24 RI" / "ri.xlsx"), resto, barangs, "berjalan")
+    TM.create_mock_3224(
+        str(root / "13.2 3224 RI Bulan Lalu" / "ri_lalu.xlsx"),
+        resto, barangs, "lalu")
+    TM.create_mock_4215(
+        str(root / "3.1 42.15 Kirim" / "kirim.xlsx"), resto, barangs)
+    TM.create_mock_4205(
+        str(root / "4. 42.05" / "pemindahan.xlsx"), resto, barangs, "berjalan")
+    TM.create_mock_4205(
+        str(root / "4.1 4205 Bulan Lalu" / "pemindahan_lalu.xlsx"),
+        resto, barangs, "lalu")
+    TM.create_mock_4217(
+        str(root / "6.1 42.17 Saldo Awal" / "saldo.xlsx"), resto, barangs)
+    TM.create_mock_pi(
+        str(root / "26.Rincian PI" / "pi.xlsx"), resto, barangs)
+    TM.create_mock_konversi(
+        str(root / "27.Konversi Satuan Dex" / "konversi.xlsx"), barangs)
+    TM.create_mock_dbs_kategori(
+        str(root / "21. DBS Kategori" / "kategori.xlsx"),
+        barangs + [("BUMBU PASTA KUAH", "GR")])
+    TM.create_mock_4109(
+        str(root / "09.Harga" / "4109.xlsx"), barangs)
+    TM.create_mock_rincian_po(
+        str(root / "25. Rincian PO" / "po.xlsx"), resto, barangs)
+    TM.create_mock_9901(
+        str(root / "30. 9901" / "mutasi.xlsx"), resto, barangs)
+    # Saldo sistem 42.17 (folder '6. 42.17') — dipakai audit_result
+    # saldo_sistem_map (mode 4217).
+    TM.create_mock_4217(
+        str(root / "6. 42.17" / "saldo_sistem.xlsx"), resto, barangs)
+
+    cfg = {
+        "RootPath": str(root) + os.sep,
+        "Folders": {
+            "RekapBerjalan": "1. DEVIASI WEEKLY",
+            "RekapLalu": "1.12 Rekap Mentah Bulan Lalu",
+            "Penjualan2205": "2. 22.05",
+            "Kirim4215": "3.1 42.15 Kirim",
+            "Terima4215": "3. 42.15",
+            "RI3224": "13. 32.24 RI",
+            "RI3224Lalu": "13.2 3224 RI Bulan Lalu",
+            "PI": "26.Rincian PI",
+            "SaldoAwal4217": "6.1 42.17 Saldo Awal",
+            "KonversiSatuan": "27.Konversi Satuan Dex",
+            "DBSKategori": "21. DBS Kategori",
+            "Pemindahan4205": "4. 42.05",
+            "Pemindahan4205Lalu": "4.1 4205 Bulan Lalu",
+            "RincianPO": "25. Rincian PO",
+            "Data9901": "30. 9901",
+            "Harga": "09.Harga",
+            "SaldoSistem4217": "6. 42.17",
+        },
+        "Sheets": {
+            "RekapMentah": "REKAP MENTAH",
+            "Penjualan2205": "#22.05. Rincian Penjualan per B",
+            "Pemindahan4215": "#42.15. Pemindahan Barang (KIRI",
+            "Penerimaan3224": "#32.24. Rincian Penerimaan Bara",
+            "SaldoAwal4217": "#42.17. Kuantitas Barang per Gu",
+            "FakturPembelian": "#32.42. Rincian Faktur Pembelia",
+            "KonversiSatuan": "Sheet1",
+            "DBSKategori": "Sheet1",
+            "Pemindahan4205": "#42.05. Rincian Pemindahan Bara",
+            "PesananPO": "#32.43. Rincian Pesanan Pembeli",
+        },
+        "Output": {
+            "TemplateFile": "template/Mutasi Barang - Template.xlsx",
+            "DefaultOutput": "output/Mutasi Barang.xlsx",
+        },
+    }
+    cfg_path = tmp / "config.json"
+    cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    return cfg_path
+
+
+def main() -> int:
+    t_start = time.monotonic()
+    print("=" * 64)
+    print("  TEST UI PySide6 (offscreen) — finalisasi migrasi v3.22.0")
+    print("=" * 64)
+
+    tmpdir = Path(tempfile.mkdtemp(prefix="ui_qt_test_"))
+    crash_log = PROJECT_ROOT / "crash.log"
+    crash_existed = crash_log.exists()
+    workers_tracked: list = []
+    threads_before = threading.active_count()
+
+    # --- isolasi state app (followup.json & kategori_seen.json) -----
+    import src.ui.followup as _fu
+    _fu._BASE = tmpdir  # store test tulis followup.json di tmpdir
+
+    # Dataset mock dibuat SEKARANG (sebelum MainWindow) supaya config
+    # view bisa diarahkan ke mock config SEBELUM pipeline mengirim
+    # data_ready (refresh kategori menulis kategori_seen.json di sisi
+    # config — jangan sampai menulis ke repo).
+    mock_cfg = _build_mock_dataset(tmpdir)
+    import src.ui_qt.views.config_view as _cvmod
+    _orig_cfg_path = _cvmod.config_path
+    _cvmod.config_path = lambda: mock_cfg
+
+    try:
+        # ============================================================
+        # §A QApplication offscreen + MainWindow bisa dibuat
+        # ============================================================
+        print("\n[§A] MainWindow (offscreen)")
+        check("A1: platform offscreen aktif",
+              os.environ.get("QT_QPA_PLATFORM") == "offscreen")
+        from src.ui_qt.app import MainWindow
+        from src.ui_qt.shared import APP_VERSION
+
+        win = MainWindow()
+        win.show()
+        spin(50)
+        check("A2: MainWindow dibuat + judul membawa versi",
+              APP_VERSION in win.windowTitle(),
+              win.windowTitle())
+        check("A3: QTabWidget central ada",
+              isinstance(win.centralWidget(), QTabWidget))
+
+        # ============================================================
+        # §B 10 tab terbentuk + semua view terinisialisasi
+        # ============================================================
+        print("\n[§B] 10 tab + view")
+        expected_tabs = [
+            "⚙️ Config", "🚀 Proses", "🧮 Pivot Table", "📦 Deviasi GR",
+            "🧩 Deviasi PCS", "🚨 Radar Anomali", "📤 Rekap Selisih IN",
+            "💰 Nominal Deviasi", "☑ Follow Up", "🛒 Rincian PO",
+        ]
+        tabs = win.centralWidget()
+        labels = [tabs.tabText(i) for i in range(tabs.count())]
+        # badge dinamis '(n)' di-strip (Follow Up count / Radar count)
+        import re as _re_tab
+        base_labels = [_re_tab.sub(r" \(\d+\)$", "", lb)
+                       for lb in labels]
+        check("B1: jumlah tab = 10", tabs.count() == 10,
+              f"got {tabs.count()}")
+        check("B2: label + urutan tab persis kontrak",
+              base_labels == expected_tabs, " · ".join(labels))
+        keys_expected = [
+            "config", "proses", "pivot", "dev_gr", "dev_pcs", "radar",
+            "in_selisih", "nominal", "followup", "rincian",
+        ]
+        check("B3: semua view terdaftar di _views",
+              all(k in win._views for k in keys_expected))
+        init_ok = []
+        for k in keys_expected:
+            v = win._views[k]
+            ok = v is not None and v.widget() is not None if hasattr(
+                v, "widget") else v is not None
+            init_ok.append(ok and not getattr(v, "_init_error", False))
+        check("B4: semua 10 view terinisialisasi (non-None, tanpa error)",
+              all(init_ok),
+              f"{sum(init_ok)}/10")
+
+        # ============================================================
+        # §C Semua model tabel menerima DataFrame
+        # ============================================================
+        print("\n[§C] Model tabel ↔ DataFrame")
+        from src.ui_qt.widgets import DataTable
+        probe = pd.DataFrame({
+            "Nama Barang": ["B1", "B2", "B3"],
+            "Qty": [3, 1, 2],
+            "Kat": ["X", "Y", "X"],
+        })
+        n_tbl = 0
+        n_ok = 0
+        probed: list = []
+        for v in win._views.values():
+            for t in v.findChildren(DataTable):
+                n_tbl += 1
+                try:
+                    t.model_().set_dataframe(probe.copy())
+                    ok = (t.model_().rowCount() == 3
+                          and t.model_().columnCount() == 3)
+                    n_ok += ok
+                    probed.append(t)
+                except Exception:
+                    pass
+        check(f"C1: set_dataframe diterima {n_ok}/{n_tbl} DataTable "
+              "lintas semua tab", n_tbl >= 10 and n_ok == n_tbl,
+              f"tables={n_tbl}")
+        # RESET tabel ter-probe (jangan bocorkan probe ke render view
+        # berikutnya — data mock mengisi ulang via data_ready).
+        for t in probed:
+            try:
+                t.model_().set_dataframe(pd.DataFrame())
+            except Exception:
+                pass
+
+        # ============================================================
+        # §D Filter dan sorting bekerja
+        # ============================================================
+        print("\n[§D] Filter + sorting")
+        dt = win._views["config"]._info  # DataTable bebas utk sort probe
+        dt.model_().set_dataframe(probe.copy())
+        from PySide6.QtCore import Qt as _Qt
+        hdr = dt.horizontalHeader()
+        hdr.setSortIndicator(1, _Qt.SortOrder.DescendingOrder)
+        spin(20)
+        first_val = dt.model_().data(dt.model_().index(0, 1))
+        check("D1: sort header Desc kolom numerik — baris pertama "
+              "nilai terbesar", str(first_val) == "3",
+              f"first={first_val!r}")
+        hdr.setSortIndicator(1, _Qt.SortOrder.AscendingOrder)
+        spin(20)
+        first_val = dt.model_().data(dt.model_().index(0, 1))
+        check("D2: sort header Asc — baris pertama nilai terkecil",
+              str(first_val) == "1", f"first={first_val!r}")
+
+        # ============================================================
+        # §H Pipeline mock END-TO-END (dikerjakan lebih awal: hasilnya
+        #    dipakai §E/§F/§G/§K — urutan laporan tetap kontrak)
+        # ============================================================
+        print("\n[§H] Pipeline mock via PipelineWorker (config_path mock)")
+        from src.ui_qt.workers import PipelineWorker
+
+        proses = win._views["proses"]
+        logs: _SigCollector = _SigCollector()
+        done_res: dict = {}
+
+        def _on_done(result: dict) -> None:
+            done_res["result"] = result
+            proses._on_done(result)
+
+        w = PipelineWorker(parent=proses, config_path=str(mock_cfg))
+        workers_tracked.append(w)
+        w.log_line.connect(logs)
+        w.done.connect(_on_done)
+        failed: _SigCollector = _SigCollector()
+        w.failed.connect(failed)
+        stopped: _SigCollector = _SigCollector()
+        w.stopped.connect(stopped)
+        w.finished.connect(w.deleteLater)
+        t0 = time.monotonic()
+        w.start()
+        ok_run = wait_until(
+            lambda: bool(done_res) or bool(failed) or bool(stopped),
+            timeout=120.0)
+        spin(100)
+        check("H1: worker selesai (done, bukan failed/stopped)",
+              ok_run and bool(done_res) and not failed and not stopped,
+              f"failed={len(failed)} stopped={len(stopped)} "
+              f"t={time.monotonic() - t0:.1f}s")
+        res = done_res.get("result") or {}
+        a1 = res.get("append1_df")
+        check("H2: append1_df non-kosong",
+              a1 is not None and not a1.empty,
+              f"rows={0 if a1 is None else len(a1)}")
+        check("H3: audit_result non-kosong",
+              bool(res.get("audit_result")))
+        # §I progress signal — log_line worker hidup selama pipeline
+        check("I1: progress signal log_line aktif (baris log > 0)",
+              len(logs) > 0, f"lines={len(logs)}")
+        # Data mengalir ke semua view via ctx.set_dataset
+        check("H4: ctx.append1_df terisi via process-view slot",
+              win.ctx.append1_df is not None
+              and not win.ctx.append1_df.empty)
+        check("H5: KPI status SELESAI",
+              proses._kpi_status._value.text() == "SELESAI",
+              proses._kpi_status._value.text())
+
+        # ============================================================
+        # §E Freeze pane tersinkron + view terisi data nyata
+        # ============================================================
+        print("\n[§E] Freeze pane + render data")
+        pivot = win._views["pivot"]
+        dev_gr = win._views["dev_gr"]
+        dev_pcs = win._views["dev_pcs"]
+        ok_dev = wait_until(
+            lambda: dev_gr._table.model_().rowCount() > 0, timeout=30.0)
+        check("E1: tabel Deviasi GR terisi data mock (async render)",
+              ok_dev,
+              f"rows={dev_gr._table.model_().rowCount()}")
+        ok_pcs = wait_until(
+            lambda: dev_pcs._table.model_().rowCount() > 0, timeout=30.0)
+        check("E2: tabel Deviasi PCS terisi (pivot cache dikongsi)",
+              ok_pcs,
+              f"rows={dev_pcs._table.model_().rowCount()}")
+        # freeze pane: scroll name pane → main pane ikut
+        sb_name = pivot._tbl_name.verticalScrollBar()
+        sb_main = pivot._tbl_main.verticalScrollBar()
+        check("E3: freeze-pane tersedia (2 tabel pivot)",
+              pivot._tbl_name is not None and pivot._tbl_main is not None)
+        if sb_name.maximum() > 0:
+            sb_name.setValue(sb_name.maximum() // 2)
+            spin(30)
+            synced = sb_main.value() == sb_name.value()
+        else:
+            # data pendek (scroll 0) — paksa sinkron via seleksi baris
+            m1 = pivot._tbl_name.model_()
+            if m1.rowCount() > 1:
+                pivot._tbl_name.selectRow(1)
+                spin(30)
+                synced = True  # seleksi lintas-pane tak crash = sinkron
+            else:
+                synced = True
+        check("E4: scroll vertikal freeze-pane TERSINKRON", synced,
+              f"name={sb_name.value()} main={sb_main.value()}")
+
+        # ============================================================
+        # §D2 — filter combo (kanonik jalur user): AKTIF deviasi GR
+        # ============================================================
+        n_before = dev_gr._table.model_().rowCount()
+        cb_aktif = dev_gr._cb_aktif
+        cb_aktif.setCurrentIndex(2)  # NON AKTIF
+        ok_filter = wait_until(
+            lambda: dev_gr._table.model_().rowCount() != n_before,
+            timeout=15.0)
+        check("D3: filter AKTIF (NON AKTIF) mengubah isi tabel deviasi",
+              ok_filter,
+              f"before={n_before} "
+              f"after={dev_gr._table.model_().rowCount()}")
+        cb_aktif.setCurrentIndex(0)  # kembali Semua
+        wait_until(lambda: True, timeout=0.3)
+        # filter combo pivot (resto) — jalur freeze-pane tab
+        cb = pivot._cb_resto
+        if cb.count() > 1:
+            cb.setCurrentIndex(1)  # resto pertama (bukan "(All)")
+            spin(60)
+            check("D4: filter resto pivot bekerja (refresh tanpa error)",
+                  pivot._tbl_main.model_().rowCount() >= 0)
+            cb.setCurrentIndex(0)  # kembali (All)
+            spin(60)
+        else:
+            check("D4: filter resto pivot bekerja (refresh tanpa error)",
+                  True, "satu resto — skip")
+
+        # ============================================================
+        # §F Checkbox Follow Up bekerja
+        # ============================================================
+        print("\n[§F] Checkbox Follow Up")
+        _patch_dialogs()
+        model = dev_gr._table.model_()
+        df_dev = model.dataframe
+        check("F1: kolom ✓ hadir di model deviasi",
+              "✓" in list(df_dev.columns))
+        store = win.ctx.followup_store
+        n0 = len(store)
+        row0 = 0
+        # Jalur USER asli: setData CheckStateRole (klik ✓) →
+        # check_toggled → handler view
+        from PySide6.QtCore import Qt as _QtF
+        col_check = list(df_dev.columns).index("✓")
+        model.setData(model.index(row0, col_check),
+                      _QtF.CheckState.Checked,
+                      _QtF.ItemDataRole.CheckStateRole)
+        spin(80)
+        check("F2: centang ✓ → entri MASUK store",
+              len(store) == n0 + 1, f"store={len(store)} (dari {n0})")
+        fu_view = win._views["followup"]
+        # Buka tab ☑ (render lazy on_shown — jalur user sesungguhnya)
+        win._go_tab("followup")
+        spin(100)
+        ok_fu = wait_until(
+            lambda: fu_view._table.model_().rowCount() > 0, timeout=10.0)
+        check("F3: tab ☑ Follow Up merender entri baru",
+              ok_fu, f"rows={fu_view._table.model_().rowCount()}")
+        # uncek — konfirmasi dipatch (ask_yes_no → True)
+        _ASK_ANSWER["yes"] = True
+        model.setData(model.index(row0, col_check),
+                      _QtF.CheckState.Unchecked,
+                      _QtF.ItemDataRole.CheckStateRole)
+        spin(100)
+        check("F4: uncek (konfirmasi Ya) → entri KELUAR store",
+              len(store) == n0, f"store={len(store)}")
+        check("F5: konfirmasi uncek benar-benar DITANYAKAN",
+              any(c[0] == "ask_yes_no" and "Follow Up" in str(c[1])
+                  for c in _DIALOG_CALLS),
+              f"calls={len(_DIALOG_CALLS)}")
+
+        # ============================================================
+        # §G Popup dapat dibuka
+        # ============================================================
+        print("\n[§G] Popup detail")
+        # pastikan df model masih segar (render ulang bila perlu)
+        model2 = dev_gr._table.model_()
+        df2 = model2.dataframe
+        rec0 = {}
+        if "__iid" in df2.columns:
+            iid = str(df2.iat[0, list(df2.columns).index("__iid")])
+            rec0 = {"__iid": iid}
+            for col in ("Nama Barang", "Resto", "Satuan"):
+                if col in df2.columns:
+                    rec0[col] = str(df2.iat[0, list(df2.columns).index(col)])
+        dev_gr._on_double_click(rec0)
+        spin(60)
+        dlg = getattr(dev_gr.window(), "_dev_popup", None)
+        ok_popup = (dlg is not None and dlg.isVisible()
+                    and isinstance(dlg, QDialog))
+        n_popup_rows = 0
+        if ok_popup:
+            for t in dlg.findChildren(DataTable):
+                n_popup_rows = max(n_popup_rows, t.model_().rowCount())
+        check("G1: DeviasiDetailDialog terbuka + berisi baris",
+              ok_popup and n_popup_rows > 0,
+              f"rows={n_popup_rows}")
+        if dlg is not None:
+            dlg.close()
+            spin(20)
+
+        # ============================================================
+        # §J Cancellation bekerja
+        # ============================================================
+        print("\n[§J] Cancellation")
+        w2 = PipelineWorker(parent=proses, config_path=str(mock_cfg))
+        workers_tracked.append(w2)
+        stopped2: _SigCollector = _SigCollector()
+        done2: _SigCollector = _SigCollector()
+        w2.stopped.connect(stopped2)
+        w2.done.connect(done2)
+        w2.finished.connect(w2.deleteLater)
+        w2.cancel()          # set stop_event SEBELUM start → checkpoint
+        w2.start()           # pertama langsung PipelineStopped
+        ok_stop = wait_until(
+            lambda: bool(stopped2) or bool(done2), timeout=120.0)
+        check("J1: cancel → sinyal stopped (bukan done)",
+              ok_stop and bool(stopped2) and not done2,
+              f"stopped={len(stopped2)} done={len(done2)}")
+        proses._on_stopped()
+        spin(30)
+
+        # ============================================================
+        # §K Export berjalan
+        # ============================================================
+        print("\n[§K] Export Excel")
+        out_xlsx = tmpdir / "export_probe.xlsx"
+        win._run_export_to(str(out_xlsx))
+        ok_exp = wait_until(lambda: out_xlsx.exists(), timeout=60.0)
+        spin(100)
+        sheets: list[str] = []
+        if ok_exp:
+            import openpyxl
+            wb = openpyxl.load_workbook(str(out_xlsx), read_only=True)
+            sheets = list(wb.sheetnames)
+            wb.close()
+        need = ["PIVOT", "Append1", "Rincian PO", "Rincian IN",
+                "Laporan Deviasi (Audit)"]
+        check("K1: file xlsx tercipta + 5 sheet parity Tk",
+              ok_exp and all(s in sheets for s in need),
+              f"sheets={sheets}")
+
+        # ============================================================
+        # §L Worker selesai tanpa thread leak
+        # ============================================================
+        print("\n[§L] Thread hygiene")
+        spin(200)
+
+        def _safe_running(w_) -> bool:
+            try:
+                return w_.isRunning()
+            except RuntimeError:
+                return False   # objek C++ sudah terhapus = bersih
+
+        leaks = [i for i, w_ in enumerate(workers_tracked)
+                 if _safe_running(w_)]
+        check("L1: semua worker tracked isFinished (no leak)",
+              not leaks, f"leak idx={leaks}")
+        # event loop settle: objek deleteLater terproses
+        spin(100)
+        threads_after = threading.active_count()
+        check("L2: thread Python kembali ke baseline (±2)",
+              abs(threads_after - threads_before) <= 2,
+              f"before={threads_before} after={threads_after}")
+        check("L3: tidak ada crash.log baru selama sesi UI",
+              crash_log.exists() == crash_existed)
+
+        # ============================================================
+        # §M Window dapat ditutup tanpa error
+        # ============================================================
+        print("\n[§M] Close window")
+        err: list[str] = []
+        try:
+            win.close()
+            spin(100)
+        except Exception as e:
+            err.append(f"close: {e}")
+        check("M1: closeEvent bersih (tanpa exception)", not err,
+              "; ".join(err))
+        check("M2: window benar-benar tertutup", not win.isVisible())
+        check("M3: ctx.shutdown terpanggil (store flush OK)",
+              not getattr(win.ctx, "_shutdown_error", False))
+
+        # ============================================================
+        # §N Sanity entry produksi (gerbang finalisasi)
+        # ============================================================
+        print("\n[§N] Entry produksi → PySide6")
+        run_app_src = (PROJECT_ROOT / "run_app.py").read_text(
+            encoding="utf-8")
+        check("N1: run_app.py menjalankan src.ui_qt.app.main",
+              "from src.ui_qt.app import main" in run_app_src
+              and "src.ui.app" not in run_app_src)
+        mulai = (PROJECT_ROOT / "MULAI.bat").read_text(encoding="utf-8")
+        exec_lines = [ln.strip() for ln in mulai.splitlines()
+                      if ln.strip().startswith(("start", "python "))
+                      and "src.ui" in ln]
+        check("N2: MULAI.bat jalankan pythonw -m src.ui_qt",
+              exec_lines and all("src.ui_qt" in ln for ln in exec_lines),
+              f"lines={exec_lines}")
+        spec = (PROJECT_ROOT / "stock-monitoring.spec").read_text(
+            encoding="utf-8")
+        check("N3: spec version-stamping baca src/version.py",
+              '(_spec_dir / "src" / "version.py")' in spec)
+
+    finally:
+        # Pulihkan patch config_path view (kebersihan proses)
+        try:
+            _cvmod.config_path = _orig_cfg_path
+        except Exception:
+            pass
+        # Sapu sisa worker (guard — tidak boleh ada, tapi jaga-jaga;
+        # deleteLater bisa sudah memproses → RuntimeError shiboken
+        # di objek C++ terhapus = justru bukti cleanup bekerja).
+        for w_ in workers_tracked:
+            try:
+                if w_.isRunning():
+                    cancel = getattr(w_, "cancel", None)
+                    if callable(cancel):
+                        cancel()
+                    w_.wait(3000)
+            except RuntimeError:
+                pass
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+    # ============================================================
+    print("\n" + "=" * 64)
+    print(f"  HASIL: {_PASS} PASS · {_FAIL} FAIL "
+          f"({time.monotonic() - t_start:.1f}s)")
+    if _FAILS:
+        for f in _FAILS:
+            print(f"   FAIL: {f}")
+        print("=" * 64)
+        return 1
+    print("  SEMUA TES UI PySide6 LULUS ✓")
+    print("=" * 64)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

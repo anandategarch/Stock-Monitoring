@@ -1,7 +1,23 @@
 # Changelog
 
-Versi kanonik: `APP_VERSION` di `src/ui/app.py`.
+Versi kanonik: `APP_VERSION` di `src/version.py` (v3.22.0 — dipindah dari `src/ui/app.py`; sumber tunggal netral yang dibaca UI Qt, banner pipeline, dan version-stamping EXE).
 Riwayat lengkap per-commit: `git log --oneline`.
+
+## v3.22.0 — FINALISASI MIGRASI PySide6: SELURUH ENTRY PRODUKSI DIALIHKAN KE UI Qt + `test_ui_qt.py` DI CI
+
+User: *"FOLLOW-UP MASTER TASK — FINALISASI MIGRASI STOCK MONITORING KE PySide6 … validasi dan double cek dan kerjakan dan push bertahap"*.
+
+**(1) PRIORITAS P0 — ENTRY PRODUKSI = PySide6** (tidak ada lagi entry produksi ke `src.ui` Tk; Tk tetap hidup HANYA sebagai referensi pengujian regresi): `MULAI.bat` menjalankan `pythonw -m src.ui_qt` (fallback `python -m src.ui_qt`); `run_app.py` (entry PyInstaller frozen) meng-import `src.ui_qt.app.main` + dialog kegagalan-import kini PySide6 QMessageBox best-effort (tkinter tidak dibundel di EXE Qt — dialog Tk akan senyap gagal) + crash.log append ber-timestamp utuh; `stock-monitoring.spec` version-stamping membaca `src/version.py`; `build_exe.py` tidak berubah perilaku (spec yang menentukan). Qt platform plugins (qwindows.dll) + seluruh dependensi Qt dikumpulkan hook resmi PyInstaller (spec tanpa `excludes` + hiddenimports eksplisit `src.ui_qt.app`/`src.ui_qt.__main__`). Konfigurasi pengguna tetap di lokasi yang sama (`app_base_dir()` frozen-aware — config.json tersalin BERSAMA .exe oleh build_exe.py).
+
+**(2) VERSI SUMBER TUNGGAL NETRAL — `src/version.py` BARU**: `APP_TITLE`/`APP_VERSION` dipindah dari `src/ui/app.py` ke modul netral bebas-import-Tk (langkah decoupling P1: UI Qt [`src/ui_qt/shared.py`], banner pipeline [`src/main.py`], dan version-stamping PyInstaller membaca file yang SAMA — properti file .exe dijamin = versi yang tampil di UI). `src/ui/app.py` me-re-export supaya seluruh pemanggil lama (`from src.ui.app import APP_VERSION` — test_ui_redesign §6a-07, screenshot_ui) tetap hidup tanpa perubahan; substitusi docstring `vX.Y.Z` utuh.
+
+**(3) PRIORITAS P0 — `test_ui_qt.py` BARU (39 cek, offscreen)**: QApplication `QT_QPA_PLATFORM=offscreen` (tanpa Xvfb — aman CI headless): MainWindow dibuat + 10 tab persis kontrak · semua view terinisialisasi · 13 DataTable lintas tab menerima DataFrame · sort header numerik Desc/Asc · filter AKTIF deviasi + combo resto pivot · freeze-pane pivot tersinkron (scroll vertikal) · checkbox ✓ Follow Up jalur user asli `setData(CheckStateRole)` → store → tab ☑ render (lazy on_shown) → uncek ber-KONFIRMASI · popup DeviasiDetailDialog double-click berisi baris · **pipeline mock end-to-end via `PipelineWorker`** (+`config_path` param baru opsional — default None perilaku lama utuh) → 923 baris append1 dimuat ke semua view + KPI SELESAI · progress signal `log_line` (76 baris) · **cancellation**: cancel pra-start → `PipelineStopped` → sinyal `stopped` (bukan done/failed) · export `_run_export_to` (dipisah dari `_on_export` — QFileDialog tetap identik) → 5 sheet parity Tk (PIVOT · Append1 · Rincian PO · Rincian IN · Laporan Deviasi (Audit)) · thread hygiene (semua worker isFinished, thread Python baseline, tanpa crash.log) · window close bersih · sanity guard entry produksi (run_app/MULAI.bat → src.ui_qt).
+
+**(4) CI + harness lokal + launcher headless-safe**: `run_tests.sh` (harness lokal) kini menjalankan `test_ui_qt.py` (offscreen) BERDAMPINGAN suite Tk + mock (regresi lama tetap hijau — tidak ada test lama yang diganti); **fallback offscreen `CI=true`** di kedua launcher Qt (run_app.py + src/ui_qt/__main__.py): runner GitHub Actions headless tidak punya display/GUI-stack nyata (xcb butuh libEGL sistem) — smoke gerbang CI lama TETAP HIJAU dengan entry Qt (app hidup offscreen; desktop user tak tersentuh, QT_QPA_PLATFORM eksplisit dihormati). Workflow GHA update (test_ui_qt di setiap push/PR + guard entry-produksi + smoke 3 entry + apt libQt) DISIAPKAN PENUH di `WORKFLOW-QT-PENDING.md` — AKTIVASI MANUAL via web GitHub / token ber-scope `workflow` (token push saat ini hanya `repo` — GitHub menolak perubahan file workflow tanpa scope tsb; 2 opsi 1-menit ada di file itu).
+
+**(5) Decoupling P1 (langkah pertama)**: `src/ui_qt/shared.py` tidak lagi meng-import `src.ui.app` hanya demi versi (dulu satu-satunya alasan UI Qt menyentuh modul Tk). Engine-adapter bisnis TETAP utuh (tanpa ubah formula — suite 1775 cek Tk tetap hijau).
+
+Verifikasi: ruff 197 ≤ baseline 201 · py_compile semua · test_mock ALL PASS · test_ui_qt 39 PASS 0 FAIL · smoke entry produksi exit 124 (hidup) tanpa crash.log · suite Tk PENUH 1775 PASS 0 FAIL · headline README root = v3.22.0 (§76l).
 
 ## v3.21.1 — WAVE 6B: DEEP AUDIT MIGRASI UI PySide6 — 5 TAB FATAL DIPERBAIKI + 30+ BUG PARITAS
 

@@ -1,14 +1,20 @@
 """__main__.py — entry ``python -m src.ui_qt`` (UI PySide6).
 
-Masa transisi migrasi: entry Tk ``python -m src.ui`` tetap hidup
-sebagai referensi pengujian. Setelah validasi penuh (Wave 6), entry
-produksi (run_app.py / MULAI.bat / PyInstaller) diarahkan ke sini.
+v3.22.0 — ENTRY PRODUKSI (finalisasi migrasi): MULAI.bat menjalankan
+``pythonw -m src.ui_qt``; entry Tk ``python -m src.ui`` tetap hidup
+HANYA sebagai referensi pengujian regresi (suite test_ui_redesign),
+bukan jalur produksi.
 """
 import os
 import sys
 import traceback
 from datetime import datetime
 from pathlib import Path
+
+# v3.22.0 — CI headless fallback (mirror run_app.py; detail di sana).
+if (os.environ.get("CI") and not os.environ.get("QT_QPA_PLATFORM")
+        and sys.platform != "win32"):
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 
 def _base_dir() -> Path:

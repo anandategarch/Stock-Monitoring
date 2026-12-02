@@ -15,3 +15,10 @@
 # Pengecualian ini SCOPED hanya ke src/ui_qt/** — pipeline & engine tetap
 # ketat (business logic tidak boleh menelan error senyap).
 "src/ui_qt/**" = ["BLE001", "S110"]
+
+# test_ui_qt.py (suite UI PySide6 v3.22.0) — gaya defensif SENGAJA:
+#  - BLE001: harness test menangkap Exception lebar utk melaporkan cek
+#    FAIL dgn detail (bukan crash di tengah suite 39 cek);
+#  - S110: guard senyap di jalur cleanup event-loop (paritas
+#    contextlib.suppress pada cleanup best-effort).
+"test_ui_qt.py" = ["BLE001", "S110"]

@@ -1,4 +1,7 @@
-"""build_exe.py — build aplikasi jadi folder .exe portabel (v3.9.62).
+"""build_exe.py — build aplikasi jadi folder .exe portabel (UI PySide6
+sejak v3.22.0 — entry run_app.py meng-import src.ui_qt.app; spec
+menentukan seluruh bundling termasuk plugin platform Qt via hook
+resmi PyInstaller).
 
 Pemakaian (dev, dari folder stock-monitoring-python):
     python build_exe.py

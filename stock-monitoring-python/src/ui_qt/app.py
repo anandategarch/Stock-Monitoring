@@ -271,6 +271,12 @@ class MainWindow(QMainWindow):
             "Excel Workbook (*.xlsx)")
         if not path:
             return
+        self._run_export_to(path)
+
+    def _run_export_to(self, path: str) -> None:
+        """Jalankan export ke ``path`` (dipisah dari _on_export supaya
+        test_ui_qt bisa memverifikasi export TANPA modal QFileDialog —
+        perilaku identik)."""
         import os
 
         from .workers import FunctionWorker

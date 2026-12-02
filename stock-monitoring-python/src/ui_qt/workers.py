@@ -64,6 +64,10 @@ class PipelineWorker(QThread):
     - Hasil: dict {append1_df, rincian_po_df, in_detail_df,
       audit_result} di signal ``done``.
     - PipelineStopped → ``stopped()`` (DIHENTIKAN — bukan error).
+    - ``config_path`` (v3.22.0) opsional — diteruskan ke run_pipeline
+      (default None = config.json app_base_dir, perilaku lama utuh;
+      dipakai test_ui_qt.py utk mock pipeline tanpa menyentuh config
+      produksi).
     """
 
     log_line = Signal(str)
@@ -71,10 +75,12 @@ class PipelineWorker(QThread):
     failed = Signal(str, str)   # (pesan, traceback)
     stopped = Signal()
 
-    def __init__(self, refresh_files: Any = False, parent=None) -> None:
+    def __init__(self, refresh_files: Any = False, parent=None,
+                 config_path: Any = None) -> None:
         super().__init__(parent)
         self._refresh_files = refresh_files
         self._stop_event = threading.Event()
+        self._config_path = config_path
 
     def cancel(self) -> None:
         self._stop_event.set()
@@ -94,7 +100,8 @@ class PipelineWorker(QThread):
         sys.stderr = tap_out  # type: ignore[assignment]
         try:
             append1_df, rincian_po_df, in_detail_df, audit_result = \
-                run_pipeline(verbose=True, stop_event=self._stop_event)
+                run_pipeline(config_path=self._config_path, verbose=True,
+                             stop_event=self._stop_event)
             self.done.emit({
                 "append1_df": append1_df,
                 "rincian_po_df": rincian_po_df,

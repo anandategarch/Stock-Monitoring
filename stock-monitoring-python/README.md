@@ -105,7 +105,7 @@ src/
     ├── export_sheets.py       # Export Excel multi-sheet
     ├── com_analisa.py         # segmen CEK COM
     ├── doc_codes.py           # kode dokumen
-    └── __main__.py            # entry `python -m src.ui`
+    └── __main__.py            # entry `python -m src.ui_qt` (produksi)
 ```
 
 ## Testing & CI
@@ -161,7 +161,7 @@ python build_exe.py         # PyInstaller → dist/
 
 ## Versi & Changelog
 
-Versi kanonik: `APP_VERSION` di `src/ui/app.py`. Riwayat lengkap per-commit: `git log --oneline` atau [CHANGELOG.md](CHANGELOG.md).
+Versi kanonik: `APP_VERSION` di `src/version.py` (netral — dibaca UI Qt, pipeline, dan stamping EXE). Riwayat lengkap per-commit: `git log --oneline` atau [CHANGELOG.md](CHANGELOG.md).
 
 ## Lisensi
 

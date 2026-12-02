@@ -1,4 +1,13 @@
 # -*- mode: python ; coding: utf-8 -*-
+# v3.22.0 — ENTRY PRODUKSI = UI PySide6: Analysis entry run_app.py
+# kini meng-import src.ui_qt.app (UI Qt — lihat run_app.py). UI Tk
+# (src.ui) TIDAK lagi berada di jalur produksi (tetap hidup sbg
+# referensi regresi lokal; modul Tk TIDAK dibundel ke EXE — kecuali
+# modul bisnis yang di-share engine-adapter, lihat catatan di bawah).
+# Qt: plugin platform (qwindows.dll) + seluruh dependensi Qt
+# dikumpulkan OTOMATIS oleh hook resmi PyInstaller
+# (pyinstaller-hooks-contrib 'PySide6') — spec TIDAK memakai excludes
+# sehingga tidak ada yang terbuang.
 # v3.9.62 — PyInstaller spec ONEDIR (build_exe.py / GitHub Actions
 # .github/workflows/release-windows.yml).
 #
@@ -18,7 +27,7 @@
 # v3.15 — VERSION STAMPING + IKON (audit gap-analysis packaging):
 # - Properti file .exe dulu KOSONG (0.0.0.0) — user tak bisa cek versi
 #   build tanpa menjalankan app (akar kasus "tetap sama aja" v3.11.45).
-#   Kini resource versi dibaca OTOMATIS dari APP_VERSION src/ui/app.py
+#   Kini resource versi dibaca OTOMATIS dari APP_VERSION src/version.py
 #   (sumber tunggal — tanpa sinkron manual) → filevers/prodvers +
 #   StringTable FileVersion/ProductVersion; ditulis ke
 #   build/version_info.txt (build/ di-gitignore, dibuat ulang tiap
@@ -36,12 +45,15 @@ _spec_dir = _Path(SPECPATH)
 
 
 def _app_version() -> str:
-    """Baca APP_VERSION dari src/ui/app.py — sumber tunggal versi."""
-    _src = (_spec_dir / "src" / "ui" / "app.py").read_text(encoding="utf-8")
+    """Baca APP_VERSION dari src/version.py — sumber tunggal versi
+    (v3.22.0: dipindah dari src/ui/app.py; modul NETRAL bebas-import-Tk
+    — dibaca UI Qt [src/ui_qt/shared.py] DAN stamping EXE dari file yang
+    SAMA persis: properti file .exe dijamin = versi yang tampil di UI)."""
+    _src = (_spec_dir / "src" / "version.py").read_text(encoding="utf-8")
     _m = _re.search(r'APP_VERSION\s*=\s*"(\d+)\.(\d+)\.(\d+)"', _src)
     if _m is None:
         raise SystemExit(
-            "[spec] APP_VERSION tidak ditemukan di src/ui/app.py — "
+            "[spec] APP_VERSION tidak ditemukan di src/version.py — "
             "version stamping butuh format APP_VERSION = \"X.Y.Z\"")
     return _m.group(0).split('"')[1]
 
@@ -105,6 +117,11 @@ a = Analysis(
     hiddenimports=[
         "python_calamine",   # engine "calamine" (Rust) — lazy di pandas
         "pyxlsb",            # engine ".xlsb" — lazy di pandas
+        # UI Qt (v3.22.0): PySide6 + plugin platform dikumpulkan hook
+        # resmi PyInstaller; entry eksplisit di bawah menjaga analisis
+        # tetap menemukan modul ui_qt walau grafik import berubah.
+        "src.ui_qt.app",
+        "src.ui_qt.__main__",
     ],
     hookspath=[],
     hooksconfig={},

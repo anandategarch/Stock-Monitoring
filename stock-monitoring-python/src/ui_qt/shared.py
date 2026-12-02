@@ -2,8 +2,9 @@
 
 Versi Qt dari kontrak yang sama dgn Waste/ui/shared.py. Path config /
 settings diambil dari src.config (modul murni); APP_VERSION / APP_TITLE
-dikongsi dari src.ui.app (satu sumber kebenaran versi — jangan
-mendefinisikan ulang di sini).
+dibaca dari src/version.py — modul NETRAL bebas-import-Tk (v3.22.0
+decoupling: UI Qt tidak lagi mengimpor src.ui.app hanya demi versi;
+version-stamping PyInstaller membaca file yang sama).
 """
 from __future__ import annotations
 
@@ -12,33 +13,9 @@ import math
 from pathlib import Path
 
 from src.config import app_base_dir as _app_base_dir
+from src.version import APP_TITLE, APP_VERSION  # noqa: F401 — re-export
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt")
-
-
-def _import_app_meta() -> dict:
-    """APP_VERSION/APP_TITLE dari src.ui.app (pemilik tunggal versi).
-
-    Import src.ui.app aman tanpa display (module-level tidak membuat
-    widget Tk — diaudit). Bila gagal, fallback statis supaya UI Qt
-    tetap hidup."""
-    try:
-        from src.ui import app as _tk_app
-        return {
-            "APP_VERSION": getattr(_tk_app, "APP_VERSION", "3.20.2"),
-            "APP_TITLE": getattr(_tk_app, "APP_TITLE", "Stock Monitoring"),
-        }
-    except Exception:  # pragma: no cover — jalur pertahanan
-        _LOG.warning("meta src.ui.app gagal di-import — fallback statis",
-                     exc_info=True)
-        return {"APP_VERSION": "3.20.2",
-                "APP_TITLE": "Stock Monitoring"}
-
-
-_META = _import_app_meta()
-
-APP_VERSION: str = _META["APP_VERSION"]
-APP_TITLE: str = _META["APP_TITLE"]
 
 
 def app_base_dir() -> Path:
