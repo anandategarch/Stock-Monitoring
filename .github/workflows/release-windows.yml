@@ -169,7 +169,11 @@ jobs:
           # NOTE: working-directory sudah stock-monitoring-python — JANGAN
           # cd lagi (bug rancangan lama: cd ganda → path tak ditemukan).
           fail=0
-          if grep -nE "(pythonw? +-m +src\.ui)([^_]|$)" MULAI.bat; then
+          if grep -nE "(pythonw? +-m +src\.ui)([^_]|$)" MULAI.bat \
+              | grep -viE "^[0-9]+: *(rem|::)" ; then
+            # baris KOMENTAR (rem/::) dikecualikan — hanya KODE produksi
+            # yang di-guard (bug v1: komentar history "python -m src.ui"
+            # di MULAI.bat match grep → false positive GHA run 46854060576)
             echo "::error::MULAI.bat masih menjalankan src.ui (harus src.ui_qt)"
             fail=1
           fi

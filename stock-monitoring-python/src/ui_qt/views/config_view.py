@@ -450,6 +450,14 @@ class ConfigViewQt(QWidget):
         self._kat_tbl.model_().set_row_key_column("__iid")
         self._kat_tbl.model_().set_dataframe(
             df if not df.empty else pd.DataFrame(columns=_KAT_COLS))
+        # v3.23.0 — __iid = kunci internal baris (row-key), BUKAN kolom
+        # tampil: sembunyikan supaya tak tampak di UI (screenshot audit).
+        try:
+            self._kat_tbl.setColumnHidden(
+                df.columns.get_loc("__iid") if "__iid" in df.columns else -1,
+                True)
+        except Exception:  # noqa: BLE001 — best-effort visual saja
+            pass
 
     def _kat_selected_rows(self) -> list[dict]:
         """Baris data terpilih di daftar kiri (via __iid)."""
