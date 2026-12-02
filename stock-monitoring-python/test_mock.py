@@ -458,7 +458,7 @@ def _v20_mock_rekap(filepath, sheet, rows, days):
 
 def _v20_config(root, sheets=None, folders=None):
     """Config utk cek 35-d (key dedikasi Sheets['Pemindahan4205Lalu'])."""
-    import json as _json  # noqa: F401 — konsisten pola seksi lain
+    import json as _json
     cfg = {
         "RootPath": root + os.sep,
         "Folders": {
@@ -525,21 +525,6 @@ _V20_REKAP_LALU = [
     {"barang": "BRG-POS", "src": "input promix 04 dine in",
      "jenis": "SO", "d28": 9},
 ]
-
-
-def _v20_pair_source(final, barang, resto="MLGPAR"):
-    """Nilai SOURCE DATA pasangan dari output append1 final (semua nilai
-    unik — v3.9.21 per-tanggal: satu pasangan bisa punya >1 sumber utk
-    tanggal berbeda)."""
-    import pandas as _pd
-    sub = final[(final["Nama Barang"] == barang)
-                & (final["NAMA RESTO"] == resto)]
-    if "SOURCE DATA" not in sub.columns:
-        return None
-    s = sub["SOURCE DATA"]
-    assert not isinstance(s, _pd.DataFrame), "duplicate SOURCE DATA columns"
-    vals = s.dropna().unique().tolist()
-    return vals if vals else None
 
 
 def _v20_source_at(final, barang, tanggal, resto="MLGPAR"):
@@ -981,7 +966,6 @@ def run_test_v3949_rekap_kategori():
     wb.save(os.path.join(root, "6.1 42.17 Saldo Awal", "saldo.xlsx"))
     wb.close()
 
-    import json as _json
     cfg_path = _v20_config(root, sheets={
         "RekapMentah": "REKAP MENTAH",
         "SaldoAwal4217": "#42.17. Kuantitas Barang per Gu",

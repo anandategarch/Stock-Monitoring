@@ -44,15 +44,15 @@ def pump(app, n: int = 60, ms: int = 20) -> None:
 def main() -> int:
     from PySide6.QtWidgets import QApplication
 
-    from src.ui_qt.app import MainWindow, _TABS
+    from src.ui_qt.app import _TABS, MainWindow
     from src.ui_qt.theme import QSS
 
     app = QApplication(sys.argv[:1])
     app.setStyleSheet(QSS)
 
     # dataset mock (reuse generator test_ui_qt — tanpa data bisnis)
-    from test_ui_qt import _build_mock_dataset
     from src.main import run_pipeline
+    from test_ui_qt import _build_mock_dataset
 
     win = MainWindow()
     win._zoom.set_level(80)

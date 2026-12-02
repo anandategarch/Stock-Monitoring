@@ -2096,9 +2096,7 @@ MAX_LOG_LINES = 3000            # max baris di Text widget (truncate ke 2000)
 LOG_POLL_INTERVAL_MS = 100      # interval poll
 
 # Warna status pipeline
-_ST_SIAP = ("SIAP — menunggu perintah", C_GREEN)
 _ST_RUN = ("Pipeline berjalan…", C_ORANGE)
-_ST_DONE = ("SELESAI", C_GREEN)
 _ST_STOP = ("DIHENTIKAN oleh user", C_AMBER)
 _ST_ERR = ("ERROR — lihat log", C_RED)
 
@@ -3887,7 +3885,6 @@ class StockMonitorApp:
     # =====================================================================
     # v3.11.7 — IDENTIFIKASI KATEGORI MANUAL (tab ⚙️ Config)
     # =====================================================================
-    _KAT_BLANK_TOKENS = _katman.KAT_BLANK_TOKENS
 
     # v3.11.9 — filter dropdown kategori 42.17 (Identifikasi Kategori
     # Manual): entry pertama = tanpa filter; entry khusus = baris ber-
@@ -3904,19 +3901,6 @@ class StockMonitorApp:
     # mereka — whitelist = scope filter).
     _KAT_4217_FILTER_WL = _katman.KAT_4217_FILTER_WL
     _KAT_4217_FILTER_BLANK = _katman.KAT_4217_FILTER_BLANK
-
-    # v3.11.29 — KATEGORI 42.17 NON-STOK yang DIBUANG dari daftar
-    # Identifikasi Kategori Manual (user: "kolom kategori 42.17 nya
-    # take out kategori: SUPPLIES [OTHERS], 00.COST, 21.COST.ASSET,
-    # 20.ASSET.ASSET- TIDAK BOLEH — buang aja langsung di awal"):
-    # kategori supplies/beban/aset = bukan stok opname resto — barang
-    # ber-kategori ini TIDAK PERNAH tampil di daftar (mode filter apa
-    # pun, termasuk 'Semua') dan keluar dari dropdown. Murni UI:
-    # pipeline 42.17 TETAP membaca saldo utuh (saldo ini dipakai
-    # pasangan kolom Sistem di tab Deviasi — membuangnya dari
-    # pipeline = merusak perhitungan SO). Match versi-toleran
-    # (prefix + family — drift 'V.2'/'V.3 BARU' tetap kena).
-    _KAT_4217_EXCLUDE = _katman.KAT_4217_EXCLUDE
 
     # v3.11.9 — default folder auto file deviasi bulan lalu (config.json
     # tanpa key DeviasiBulananFolder → default in-memory; mirror pola
@@ -3945,9 +3929,6 @@ class StockMonitorApp:
     # yang pertama kali muncul di 42.17 otomatis ditandai tiap run).
     _KAT_SEEN_FILE = _katman._KAT_SEEN_FILE
 
-    def _kategori_seen_path(self):
-        return _katman.seen_path(CONFIG_PATH)
-
     def _kategori_seen_load(self):
         """Delegasi kategori_manual.seen_load (v3.22.1): → None bila file
         BELUM ADA (run pertama) · set nama ter-normalisasi bila terbaca ·
@@ -3969,8 +3950,7 @@ class StockMonitorApp:
         fn_audit sejak v3.11.35)."""
         return _katman.kat_norm(s)
 
-    # regex versi-toleran IDENTIK fn_4217._VERSI_UJUNG — alias modul.
-    _KAT_VERSI_UJUNG = _katman.KAT_VERSI_UJUNG
+    # =====================================================================
 
     @classmethod
     def _kat_4217_whitelist_match(cls, kat4217: str) -> bool:
@@ -3979,13 +3959,6 @@ class StockMonitorApp:
         persis ATAU family — whitelist config tidak "kedaluwarsa" saat
         Accurate menaikkan versi kategori)."""
         return _katman.whitelist_match(kat4217, cls._kat_4217_whitelist())
-
-    @classmethod
-    def _kat_4217_exclude_match(cls, kat4217: str) -> bool:
-        """v3.11.29 — kategori 42.17 masuk daftar BUANG (non-stok)?
-        Delegasi kategori_manual.exclude_match (v3.22.1; versi-toleran
-        prefix persis ATAU family)."""
-        return _katman.exclude_match(kat4217)
 
     @classmethod
     def _kat_4217_whitelist(cls) -> list:

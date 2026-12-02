@@ -88,6 +88,11 @@ from typing import ClassVar
 
 import pandas as pd
 
+# FIX 6d1-06 — logger modul: kegagalan pivot_table tidak lagi ditelan
+# senyap (kelas pola berulang #5) — penyebab di-log sebelum re-raise ke
+# jalur on_error run_async.
+from ..business import shared_state as _shared_state
+
 # v3.17.0 — load_kronis_threshold/save_kronis_threshold DIHAPUS bersama
 # anak tab 'Analisa Kronis' (user: "hapus aja tab analisa kronis dan dead
 # code nya hapus") — konsumen satu-satunya adalah app.py pra-pipeline.
@@ -98,13 +103,8 @@ from ..business.deviasi_engine import (
     _cek_label_hit,
     _fmt_selisih_gap,
 )
-
-# FIX 6d1-06 — logger modul: kegagalan pivot_table tidak lagi ditelan
-# senyap (kelas pola berulang #5) — penyebab di-log sebelum re-raise ke
-# jalur on_error run_async.
-from ..business import shared_state as _shared_state
 from ..business.shared_state import (
-    _SETTINGS_BASE,  # noqa: F401 — re-export jalur lama
+    _SETTINGS_BASE,
     SharedACRThreshold,
     SharedCekRingkas,
     SharedComAmbang,
@@ -303,12 +303,6 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
     # Nama Barang), pewarnaan afektif tersisa hanya teks fg (minus
     # merah/nol abu/label CEK) + highlight kolom Deviasi/SO_H. Konstanta
     # GRP_TAG_COLORS/_GRP_TAGS dan mesin _reapply_group_merge dihapus.
-
-    # v3.11.56 — nilai historis (dokumentasi): ambang Hitung Manual kini
-    # instance attr manual_ratio (SharedManualAmbang — spinbox kartu
-    # Filter + kartu pra-pipeline tab Proses; default 1.3 = ambang sel
-    # Y1 sheet user). Konstanta dipertahankan sbg penanda era pra-U6.
-    CEK_THRESHOLD = 1.3
 
     # v3.12.3 — KONFIRMASI UNCHECK ✓ (user: "ada keterangan di tab deviasi
     # pcs dan deviasi gr kalau row ini sudah masuk follow up gak? buat aja

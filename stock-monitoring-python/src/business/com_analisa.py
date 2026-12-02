@@ -317,20 +317,3 @@ def com_rendah_map(data: pd.DataFrame, h, min_pct: float = 0.0) -> dict:
     diteruskan)."""
     return {p: d for p, (s, d) in com_gap_map(data, h, min_pct).items()
             if s == "rendah"}
-
-
-def com_tinggi_segment(data: pd.DataFrame, h, nama_barang: str,
-                       nama_resto: str, satuan: str | None = None) -> str:
-    """Label segmen utk SATU (pasangan, H) — dipakai popup/debug:
-    'COM Tinggi' bila terpicu arah tinggi, '' lainnya (lookup tipis di
-    atas com_tinggi_map — tidak menghitung ulang). v3.13.0 — kunci
-    ber-satuan: satuan None → dicoba TANPA normalisasi dulu lalu ""
-    (frame test tanpa kolom SATUAN); satuan diberikan → normalisasi
-    strip+upper (konvensi modul)."""
-    m = com_tinggi_map(data, h)
-    _keys = ((str(nama_barang), str(nama_resto),
-              str(satuan).strip().upper()) if satuan is not None else
-             ((str(nama_barang), str(nama_resto), ""),))
-    if any(k in m for k in _keys):
-        return COM_TINGGI_LABEL
-    return ""

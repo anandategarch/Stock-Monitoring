@@ -230,7 +230,7 @@ class DeviasiDetailDialog(QDialog):
                 chip = QLabel(seg)
                 chip.setStyleSheet(
                     f"color: {col}; font-weight: 600; background: "
-                    f"{HIGHLIGHT_BG if False else '#f8fafc'}; border-radius:"
+                    f"#f8fafc; border-radius:"
                     " 4px; padding: 2px 8px; border: none;")
                 chip.setWordWrap(True)
                 self._cek_card.add(chip)
@@ -377,9 +377,6 @@ class CekFilterButton(QPushButton):
         self._on_change = on_change
         self._sel: set[str] | None = None
         self.clicked.connect(self._open)
-
-    def current_selection(self) -> set[str] | None:
-        return self._sel
 
     def _open(self) -> None:
         menu = CekFilterMenu(self._commit, self)
@@ -1303,10 +1300,6 @@ class DeviasiViewQt(QWidget):
     # ============================================================
     # Sort (parity _sort_by / _sort_analisa Tk)
     # ============================================================
-    NUMERIC_LIKE = ("SO_H-2", "SO_H-1", "In_H-1", "SO_H", "In_H",
-                    "SO_H+1", "In_H+1", "Rank", "Sistem", "Deviasi",
-                    "Nominal", "Dev to BOM%", "Dev. Bulan Lalu")
-
     def _sort_by(self, col: str, reverse: bool = True, parse=None):
         df = self._table.model_().dataframe
         if col not in list(df.columns) or df.empty:

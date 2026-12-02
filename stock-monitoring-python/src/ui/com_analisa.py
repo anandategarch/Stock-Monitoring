@@ -15,5 +15,4 @@ from src.business.com_analisa import (
     com_gap_map,
     com_rendah_map,
     com_tinggi_map,
-    com_tinggi_segment,
 )

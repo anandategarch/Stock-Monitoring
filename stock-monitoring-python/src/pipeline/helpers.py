@@ -751,13 +751,6 @@ def promote_headers(df: pd.DataFrame) -> pd.DataFrame:
     return result
 
 
-def table_skip(df: pd.DataFrame, n: int) -> pd.DataFrame:
-    """Mirror M: Table.Skip(table, n). Skip first n rows."""
-    if df.empty or n <= 0:
-        return df
-    return df.iloc[n:].reset_index(drop=True)
-
-
 # =============================================================================
 # v3.9.33 — PRE-FLIGHT FOLDER DATA (kontrak — dipanggil app.py agent 49-c)
 # =============================================================================
@@ -798,18 +791,6 @@ def preflight_folders(cfg) -> tuple[list[tuple[str, str]], list[tuple[str, int]]
 # =============================================================================
 # COLUMN OPERATIONS (mirror M Table functions)
 # =============================================================================
-
-def table_select_columns(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
-    """Mirror M: Table.SelectColumns(table, columns, MissingField.Ignore)."""
-    available = [c for c in columns if c in df.columns]
-    return df[available].copy()
-
-
-def table_rename_columns(df: pd.DataFrame, rename_map: dict) -> pd.DataFrame:
-    """Mirror M: Table.RenameColumns(table, {{old, new}, ...}, MissingField.Ignore)."""
-    valid = {old: new for old, new in rename_map.items() if old in df.columns}
-    return df.rename(columns=valid)
-
 
 def safe_to_numeric(series: pd.Series) -> pd.Series:
     """Convert series ke numeric, null untuk yang gagal. Mirror Table.TransformColumnTypes ke number."""

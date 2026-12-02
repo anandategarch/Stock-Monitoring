@@ -25,23 +25,3 @@ def payload_to_df(items: list, col_ids: list[str],
         df = df.reindex(range(len(iids)))
     df["__iid"] = iids
     return df, iids
-
-
-def cells_to_hl(payload: dict, maps: list[tuple[str, str | None,
-                                                str | None, bool]],
-                merge: bool = True) -> dict[tuple[str, str], tuple]:
-    """Gabung daftar sel payload [(iid, col)] → dict highlight
-    {(iid,col): (bg, fg, bold)} — maps = [(key_payload, bg, fg, bold)]."""
-    out: dict[tuple[str, str], tuple] = {}
-
-    def _m(iid: str, col: str, bg, fg, bold) -> None:
-        old = out.get((iid, col)) or (None, None, False)
-        out[(iid, col)] = (bg or old[0], fg or old[1], bool(bold or old[2]))
-
-    for key, bg, fg, bold in maps:
-        for iid, col in payload.get(key, []) or []:
-            if merge:
-                _m(str(iid), str(col), bg, fg, bold)
-            else:
-                out[(str(iid), str(col))] = (bg, fg, bold)
-    return out

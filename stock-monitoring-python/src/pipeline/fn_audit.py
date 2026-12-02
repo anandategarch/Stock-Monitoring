@@ -361,7 +361,6 @@ ST_VALID = "VALID (Sistem Masuk)"
 ST_CUTOFF = "CUT-OFF RESOLVED"
 ST_IN_CUTOFF = "OK (Dalam Cut-off)"
 ST_DEV_MURNI = "DEVIASI MURNI"
-ST_OK = "OK"
 
 # v3.14 — ENGINE AUDIT V2 (adaptasi macro modRekapSelisihIN RULE ENGINE
 # V2): status baru + batas cut-off. PENDING CUT-OFF = rentang masih

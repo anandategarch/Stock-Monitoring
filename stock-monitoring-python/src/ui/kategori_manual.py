@@ -6,15 +6,15 @@ mengambil langsung dari src.business — modul ini menjaga pemanggil
 lama ``src.ui.kategori_manual`` [suite Tk regresi, test, tools] tetap hidup tanpa
 perubahan: satu sumber kebenaran, dua jalur import).
 """
-from src.business.kategori_manual import (  # noqa: F401
+from src.business.kategori_manual import (
+    _KAT_SEEN_FILE,
+    _KAT_WL_CACHE,
     KAT_4217_EXCLUDE,
     KAT_4217_FILTER_ALL,
     KAT_4217_FILTER_BLANK,
     KAT_4217_FILTER_WL,
     KAT_BLANK_TOKENS,
     KAT_VERSI_UJUNG,
-    _KAT_SEEN_FILE,
-    _KAT_WL_CACHE,
     apply_live,
     exclude_match,
     fmt_int_id,

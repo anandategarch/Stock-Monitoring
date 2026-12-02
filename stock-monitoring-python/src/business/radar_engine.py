@@ -11,11 +11,16 @@ v3.21.0; daftar lengkap di laporan ekstraksi tools/).
 from __future__ import annotations
 
 __all__ = ["RadarEngineMixin"]
-from .widgets_base import (fmt_int_id)  # noqa: F401
-from .followup import (row_fingerprint)  # noqa: F401
-from .nominal_common import (fmt_rp_cell)  # noqa: F401
-from ..pipeline.helpers import (norm_nama_barang_key, norm_nama_resto_key)  # noqa: F401
 import pandas as pd
+
+from ..pipeline.helpers import (
+    norm_nama_barang_key,
+    norm_nama_resto_key,
+)
+from .followup import row_fingerprint
+from .nominal_common import fmt_rp_cell
+from .widgets_base import fmt_int_id
+
 # ==================== helper module-level (verbatim) ====================
 
 # Kolom (id, lebar, anchor) — GR+PCS SATU tabel (pasangan GR/PCS = 2

@@ -6,21 +6,25 @@ mengambil langsung dari src.business — modul ini menjaga pemanggil
 lama ``src.ui.followup`` [suite Tk regresi, test, tools] tetap hidup tanpa
 perubahan: satu sumber kebenaran, dua jalur import).
 """
-from src.business.followup import (  # noqa: F401
-    CHECK_OFF,
-    CHECK_ON,
-    DATE_COL_IDS,
-    DATE_COL_OFFSETS,
-    EXPORT_COLS,
-    FollowUpStore,
-    HANDOVER_COLS,
-    SNAPSHOT_FIELDS,
+# v3.23.0 — WRAPPER jalur-lama: path dibaca dari NAMESPACE modul ini
+# (kontrak test: pemanggil mempatch ``src.ui.followup.followup_path`` /
+# ``resolved_path`` utk isolasi tmp — test_ui_redesign §45/§68/§69).
+# Perilaku default (tanpa patch) IDENTIK dengan business.
+from src.business import followup as _biz_followup
+from src.business.followup import (
     _ANALISA_PREFIXES,
     _BASE,
     _CEK_CANONICAL_LABELS,
     _INT_NUMFMT,
     _LOG,
     _PCT_NUMFMT,
+    CHECK_OFF,
+    CHECK_ON,
+    DATE_COL_IDS,
+    DATE_COL_OFFSETS,
+    EXPORT_COLS,
+    SNAPSHOT_FIELDS,
+    FollowUpStore,
     _atomic_save,
     _backup_corrupt,
     _cek_display_text,
@@ -36,13 +40,6 @@ from src.business.followup import (  # noqa: F401
     resolved_path,
     row_fingerprint,
 )
-
-
-# v3.23.0 — WRAPPER jalur-lama: path dibaca dari NAMESPACE modul ini
-# (kontrak test: pemanggil mempatch ``src.ui.followup.followup_path`` /
-# ``resolved_path`` utk isolasi tmp — test_ui_redesign §45/§68/§69).
-# Perilaku default (tanpa patch) IDENTIK dengan business.
-from src.business import followup as _biz_followup  # noqa: E402
 
 
 class FollowUpStore(_biz_followup.FollowUpStore):

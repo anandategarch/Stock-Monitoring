@@ -2,14 +2,7 @@
 
 Implementasi NETRAL PINDAH ke ``src/business/anomali_shift.py``.
 """
-from src.business.anomali_shift import (  # noqa: F401
-    IN_MATCH_TOL,
-    JUMP_FRAC,
-    MIN_ABS_DELTA,
-    MIN_BASELINE_DAYS,
-    MIN_DAYS_AT_LEVEL,
-    RATIO_CUT,
-    STABLE_FRAC,
+from src.business.anomali_shift import (
     _JENIS_BM,
     _JENIS_DEV,
     _JENIS_IN,
@@ -17,6 +10,13 @@ from src.business.anomali_shift import (  # noqa: F401
     _MEMO,
     _RECORD_COLUMNS,
     _SS_MODE_4217,
+    IN_MATCH_TOL,
+    JUMP_FRAC,
+    MIN_ABS_DELTA,
+    MIN_BASELINE_DAYS,
+    MIN_DAYS_AT_LEVEL,
+    RATIO_CUT,
+    STABLE_FRAC,
     _detect_impl,
     _detect_one,
     _mad,

@@ -126,13 +126,6 @@ class StockDataFrameModel(QAbstractTableModel):
         (parity tag cell Tk: minus-merah / zero-abu / amber / COM)."""
         self._hl = dict(mapping)
 
-    def add_highlight(self, key, col: str, bg: str | None = HIGHLIGHT_BG,
-                      fg: str | None = None, bold: bool = False) -> None:
-        self._hl[(key, col)] = (bg, fg, bold)
-
-    def clear_highlights(self) -> None:
-        self._hl = {}
-
     def set_row_colors(self, fn: Callable[[dict], tuple[Any, Any]] | None) -> None:
         """fn(record) → (fg_hex, bg_hex) ATAU (fg_hex, bg_hex, bold) —
         warna baris (parity tag Tk; bold opsional utk header grup /
@@ -155,9 +148,6 @@ class StockDataFrameModel(QAbstractTableModel):
     def set_value_formatter(
             self, fn: Callable[[Any, str], str] | None) -> None:
         self._fmt_fn = fn
-
-    def set_alignment(self, col: str, alignment: int) -> None:
-        self._align_map[col] = int(alignment)
 
     def set_sort_parser(self, col: str, fn: Callable[[Any], Any]) -> None:
         """Parser sort KHUSUS per kolom (mis. '25\u2022' kronologis,
@@ -280,10 +270,6 @@ class StockDataFrameModel(QAbstractTableModel):
         self._key_idx = None
         self._rebuild_snapshot()
         self.endResetModel()
-
-    def keep_as_source(self) -> None:
-        """Simpan urutan saat ini sbg urutan default (pra-sort)."""
-        self._src_df = self._df.copy(deep=False)
 
     def apply_default_order(self) -> None:
         """Kembalikan urutan default (pola apply_default_order Waste)."""

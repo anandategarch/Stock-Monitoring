@@ -29,7 +29,7 @@ LOG_RUN_LINES = 2000
 
 # Shared singletons murni — DIKONGSI dgn view Tk (satu sumber kebenaran;
 # tanpa duplikasi logika; aman tanpa display).
-from src.business.followup import FollowUpStore, followup_path
+from src.business.followup import FollowUpStore
 from src.business.shared_state import (
     SharedACRThreshold,
     SharedCekRingkas,

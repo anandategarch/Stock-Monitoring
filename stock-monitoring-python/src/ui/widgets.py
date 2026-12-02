@@ -495,7 +495,7 @@ class KpiRow(tk.Frame):
 class Toolbar(tk.Frame):
     """Bar gelap slate-900 paling atas: ikon+judul aplikasi, versi, aksi kanan.
 
-    add_action(text, command, danger=False, accent=False) → tombol.
+    add_action(text, command, accent=False) → tombol.
 
     v3.9.59 — fix 2a-03 (audit 2-a): tinggi bar mengikuti ZOOM aktif
     (``max(48, 48 × ui_scale)``). Dulu fixed 48px + pack_propagate(False)
@@ -542,8 +542,8 @@ class Toolbar(tk.Frame):
             if int(self.cget("height")) != h:
                 self.configure(height=h)
 
-    def add_action(self, text: str, command=None, accent: bool = False,
-                   danger: bool = False) -> tk.Button:
+    def add_action(self, text: str, command=None,
+                   accent: bool = False) -> tk.Button:
         """v3.11.39 — PARITY WASTE (QToolBar QToolButton v2.15.0):
         tombol biasa IDLE MENYATU dgn bar gelap (latar C_HEADER — look
         'transparan' ala Waste), hover #1e293b, pressed #334155, teks
@@ -1700,12 +1700,6 @@ class TableExpander:
             except tk.TclError:
                 pass
         self._update_text()
-
-    def is_hidden(self, widget) -> bool:
-        """FIX 6b-05 — helper publik: apakah widget target sedang
-        disembunyikan expander (mode ⤢ aktif). View bisa memakainya utk
-        guard pack() sendiri (pola _render_resto_scores in_selisih)."""
-        return self.expanded and widget in self._targets
 
     # ---------------------------------------------------------------- state --
     def _update_text(self):

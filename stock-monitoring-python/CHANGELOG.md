@@ -3,6 +3,31 @@
 Versi kanonik: `APP_VERSION` di `src/version.py` (v3.22.0 — dipindah dari `src/ui/app.py`; sumber tunggal netral yang dibaca UI Qt, banner pipeline, dan version-stamping EXE).
 Riwayat lengkap per-commit: `git log --oneline`.
 
+## v3.23.3 — DEAD CODE CLEANUP: 36 simbol nol-konsumen dihapus + tools/dead_code_scan.py + ruff 140→113
+
+User: *"Cari dead code dan hapus dan rapikan repo"*.
+
+**METODE** — `tools/dead_code_scan.py` BARU (hygiene permanen): kumpulkan SEMUA definisi simbol (fungsi/class/method/konstanta) via AST dari src/ + tools/ + skrip root, lalu hitung kemunculan nama di SELURUH teks repo (127 file — source + test + workflow + spec + bat + md; referensi via string/getattr ikut terhitung). Kandidat mati = kemunculan ≤ jumlah definisi (hanya baris def, tanpa konsumen) → **review manual satu per satu** sebelum dihapus (BUKAN penghapusan otomatis). Pembanding: vulture 2.16 (confidence 60/80/100). Hasil scan pra-pembersihan: 36 kandidat; pasca-pembersihan: 2 tersisa = keduanya false-positive terdokumentasi.
+
+**(1) DIHAPUS — nol konsumen terverifikasi (36 simbol, 19 file):**
+- `src/pipeline/helpers.py`: `table_skip` · `table_select_columns` · `table_rename_columns` (mirror M tak pernah dipanggil — `safe_to_numeric` & `preflight_folders` yang dipakai tetap hidup)
+- `src/pipeline/fn_audit.py`: konstanta `ST_OK` (adiknya `ST_OK_MATCH` dipakai — ST_OK sendiri tak pernah)
+- `src/business/com_analisa.py` + shim: `com_tinggi_segment` (keluarga COM lain — `com_gap_map`/`com_rendah_map`/`com_tinggi_map` — dikonsumsi test/engine)
+- `src/business/followup.py` + shim: `HANDOVER_COLS` (kolom serah-terima FU era v3.11.4 — UI tabel pun tak lagi memakainya)
+- `src/ui/app.py`: `_ST_SIAP` · `_ST_DONE` (konstanta warna status tak terpakai) + **5 leftover ekstraksi kategori v3.22.1**: alias `_KAT_BLANK_TOKENS`/`_KAT_4217_EXCLUDE`/`_KAT_VERSI_UJUNG` + wrapper `_kategori_seen_path`/`_kat_4217_exclude_match` (implementasi hidup di `src/business/kategori_manual.py`; alias class Tk tak dikonsumsi siapa pun)
+- `src/ui/deviasi_view.py`: `CEK_THRESHOLD` (marker historis pra-U6 — nilai 1.3 kini `manual_ratio`; penjelasan tersimpan di riwayat changelog)
+- `src/ui/widgets.py`: method `is_hidden` + parameter `add_action(danger=)` (tak pernah dipakai body/pemanggil)
+- `src/ui_qt/__init__.py`: `APP_PACKAGE`; `src/ui_qt/icons.py`: `Icon.set_name`/`set_color` + peta `EMOJI_TO_ICON`; `src/ui_qt/models.py`: `add_highlight`/`clear_highlights`/`set_alignment`/`keep_as_source` (setter API tak pernah dipanggil — `_src_df` tetap hidup via jalur sort); `src/ui_qt/theme.py`: `ZEBRA_ODD`/`MARK_BG`; `src/ui_qt/views/common.py`: `cells_to_hl`; `src/ui_qt/views/deviasi_view.py`: `current_selection` + `NUMERIC_LIKE` + ternary mati `HIGHLIGHT_BG if False else '#f8fafc'` → `'#f8fafc'`; `src/ui_qt/widgets.py`: `add_stretch`/`hint_label`/`muted_label`/`set_column_visible`/`selected_record`/`set_context` (label `_ctx` KpiCard dipertahankan — bagian struktur kartu); `src/ui_qt/workers.py`: `run_in_background`/`scan_refresh_sources_job`
+- `test_mock.py`: helper `_v20_pair_source`; `src/ui_qt/state.py`: import `followup_path`; import `json` tak terpakai; `tools/dead_code_scan.py` import `subprocess`
+
+**(2) DIPERTAHANKAN secara sengaja (false-positive — bukti per item):** `Icon.paintEvent` (override framework Qt — dipanggil Qt, bukan kode app) · `_QAPP` test_ui_qt (assignment efek-samping menciptakan QApplication saat import) · seluruh shim re-export `src/ui/*` yang dikonsumsi suite Tk (`_doc_month`/`_doc_period`/`com_rendah_map` dst — bukti: `test_ui_redesign` mengimpor via jalur lama) · `btn_refresh_tb`/`_tab_tooltips` app.py (konvensi referensi widget; `_tab_tooltips` juga jangkar anti-GC) · import ketersediaan `PyInstaller`/`python_calamine`/`pyxlsb` (idiom try-import) · `DeviasiBulananFolder`/`Jumlah` (config attr dikonsumsi parser+test).
+
+**(3) RAPIKAN ruff 140→113 (-27, gate CI ≤201):** 15 `RUF100` noqa genuinely-unused + import-sort `I001` + 2 `F401` nyata — SISANYA dikembalikan/pulihkan (lihat §4). Statistik kini: BLE001 38 · ISC004 13 · PLC0414 13 · RUF012 6 · EXE002 6 · S110 5 (semua kembali angka baseline — tidak ada suppress baru).
+
+**(4) PELAJARAN OPERASIONAL — jebakan `--select` terbatas:** menjalankan `ruff --select RUF100,I001 --fix` dengan seleksi TERBATAS membuat noqa aturan lain (F401/BLE001/S110) "terlihat" tak diperlukan → fix memangkas noqa yang justru menyangkut (F401 3→19 seketika). Dipulihkan penuh manual (noqa re-export `state.py` 13 nama, `shared.py`, `radar_engine.py` 4, helpers/screenshot/benchmark availability-check) → verifikasi via `--statistics` full-config: BLE001/S110/F401 kembali baseline. **Aturan: auto-fix ruff hanya dengan konfigurasi penuh aktif.**
+
+Verifikasi: py_compile SEMUA file (src/tools/benchmarks/test/build/screenshot) OK · ruff 113 ≤ 201 · test_ui_qt **47 PASS** · parity engine **23 PASS** · test_mock ALL PASS · suite Tk penuh (lihat pesan commit).
+
 ## v3.23.2 — DEEP AUDIT: integritas gerbang smoke (exit-code propagation + uji delta crash.log)
 
 User: *"Deep audit dan fix dan push to github repo stock monitoring"*.

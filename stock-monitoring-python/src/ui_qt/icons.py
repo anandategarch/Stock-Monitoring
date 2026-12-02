@@ -512,15 +512,6 @@ class Icon(QWidget):
         self._size = size
         self.setFixedSize(size, size)
 
-    def set_name(self, name: str) -> None:
-        if name != self._name:
-            self._name = name
-            self.update()
-
-    def set_color(self, color: str | None) -> None:
-        self._color = color
-        self.update()
-
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -533,15 +524,3 @@ class Icon(QWidget):
             except Exception:
                 pass
         p.end()
-
-
-# Emoji lama (label tab Tk) → nama ikon baru (migrasi tampilan)
-EMOJI_TO_ICON = {
-    "⚙️": "gear", "🚀": "play", "🧮": "table", "📦": "package",
-    "🧩": "puzzle", "🚨": "radar", "📤": "export", "💰": "coins",
-    "☑": "check_circle", "🛒": "cart", "📊": "table", "💾": "save",
-    "📂": "folder", "↻": "refresh", "⤢": "expand", "⛶": "fullscreen",
-    "◱": "columns", "↔": "fit", "⧩": "funnel", "🔍": "search",
-    "⚠": "warning", "ℹ": "info", "✕": "close", "📋": "copy",
-    "🧹": "broom",
-}

@@ -74,9 +74,6 @@ class Card(QFrame):
     def add_layout(self, l) -> None:
         self._lay.addLayout(l)
 
-    def add_stretch(self, stretch: int = 1) -> None:
-        self._lay.addStretch(stretch)
-
 
 class WLabel(QLabel):
     """Label word-wrap + selectable (pola Waste WLabel)."""
@@ -123,20 +120,6 @@ class StatusChip(QFrame):
         lay.addWidget(lbl)
         self.setStyleSheet(
             f"background: {bg}; border-radius: 11px; border: none;")
-
-
-def hint_label(text: str, parent=None) -> QLabel:
-    lbl = QLabel(text, parent)
-    lbl.setObjectName("hint")
-    lbl.setWordWrap(True)
-    return lbl
-
-
-def muted_label(text: str, parent=None) -> QLabel:
-    lbl = QLabel(text, parent)
-    lbl.setObjectName("muted")
-    lbl.setWordWrap(True)
-    return lbl
 
 
 class EmptyState(QWidget):
@@ -602,22 +585,10 @@ class DataTable(QTableView):
                                                  Qt.SortOrder.AscendingOrder)
         self._model.apply_default_order()
 
-    def set_column_visible(self, name: str, visible: bool) -> None:
-        df = self._model.dataframe
-        if name in list(df.columns):
-            idx = list(df.columns).index(name)
-            self.setColumnHidden(idx, not visible)
-
     def visible_column_names(self) -> list[str]:
         df = self._model.dataframe
         return [str(c) for i, c in enumerate(df.columns)
                 if not self.isColumnHidden(i)]
-
-    def selected_record(self) -> dict | None:
-        idx = self.currentIndex()
-        if not idx.isValid():
-            return None
-        return self._model.record(idx.row())
 
     # ------------------------------------------------------------
     # Interaksi
@@ -878,9 +849,6 @@ class KpiCard(QFrame):
 
     def set_value(self, text: str) -> None:
         self._value.setText(text)
-
-    def set_context(self, text: str) -> None:
-        self._ctx.setText(text)
 
 
 class SortControl(QWidget):

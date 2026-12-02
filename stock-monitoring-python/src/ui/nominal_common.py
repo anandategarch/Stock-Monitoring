@@ -6,13 +6,13 @@ mengambil langsung dari src.business — modul ini menjaga pemanggil
 lama ``src.ui.nominal_common`` [suite Tk regresi, test, tools] tetap hidup tanpa
 perubahan: satu sumber kebenaran, dua jalur import).
 """
-from src.business.nominal_common import (  # noqa: F401
-    HARGA_41_KOSONG_LABEL,
+from src.business.nominal_common import (
     _BULAN_NAMA,
     _KAT_COM_RE,
     _KAT_PKG_RE,
     _LALU_COLS,
     _SRC_EKSTERNAL_MINUS,
+    HARGA_41_KOSONG_LABEL,
     _attach_kategori_pairs,
     _bulan_label_multi,
     _h_to_week_target,

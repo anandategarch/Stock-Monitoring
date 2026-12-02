@@ -6,10 +6,10 @@ mengambil langsung dari src.business — modul ini menjaga pemanggil
 lama ``src.ui.deviasi_file`` [suite Tk regresi, test, tools] tetap hidup tanpa
 perubahan: satu sumber kebenaran, dua jalur import).
 """
-from src.business.deviasi_file import (  # noqa: F401
-    WEEK_TO_H,
+from src.business.deviasi_file import (
     _BULAN_NAME,
     _BULAN_NUM,
+    WEEK_TO_H,
     _bulan_num,
     _find_col,
     _missing_required_columns,

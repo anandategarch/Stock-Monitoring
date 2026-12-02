@@ -56,6 +56,14 @@ from tkinter import messagebox, ttk
 
 import pandas as pd
 
+# Kolom numerik (sort/filter numeric-aware) vs teks.
+from ..business.radar_engine import (
+    COLUMNS,
+    RadarEngineMixin,  # v3.23.0 — engine murni (DECOUPLING P1)
+    _pair_kategori_map,
+    _pair_series_maps,
+    _tooltip_text,
+)
 from ..pipeline.helpers import (  # v3.18.2 — kunci pasangan kanonik
     KATEGORI_BLANK_LABEL,  # v3.18.6 — filter kategori radar (mirror 📦)
     KATEGORI_DEFAULT_LABEL,  # v3.18.6 — entry gabungan default rekap
@@ -105,15 +113,6 @@ from .widgets import (
     run_async,
 )
 
-
-# Kolom numerik (sort/filter numeric-aware) vs teks.
-from ..business.radar_engine import RadarEngineMixin  # v3.23.0 — engine murni (DECOUPLING P1)
-from ..business.radar_engine import (  # noqa: F401 — v3.23.0 DECOUPLING P1
-    COLUMNS,
-    _pair_kategori_map,
-    _pair_series_maps,
-    _tooltip_text,
-)
 _NUM_COLS = {"Tanggal Kejadian", "Durasi", "Rasio", "Deviasi"}
 
 # v3.18 — pewarnaan sel Rasio (heat 3 bucket: ×2 merah muda → ×8 kuat)

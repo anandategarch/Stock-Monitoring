@@ -32,9 +32,9 @@ SELECT_FG = "#134e4a"
 # ============================================================
 # TOKEN TABEL STOCK MONITORING (parity tema Tk lama)
 # ============================================================
-# Zebra baris (parity widgets.py Tk: evenrow #f8fafc / oddrow #ffffff)
+# Zebra baris (parity widgets.py Tk: evenrow #f8fafc / oddrow #ffffff
+# — odd putih = latar default tabel, tak perlu token tersendiri)
 ZEBRA_EVEN = "#f8fafc"
-ZEBRA_ODD = "#ffffff"
 
 # Highlight latar lembut kolom Deviasi & SO_H (permintaan user v3.9.18 —
 # parity tag hl_cells deviasi_view.py)
@@ -44,9 +44,6 @@ HIGHLIGHT_BG = "#fef3c7"
 NEG_FG = "#dc2626"
 # Sel deviasi nol abu (parity zero_cells)
 ZERO_FG = "#94a3b8"
-
-# Baris amber resto khusus / baris H popup (parity Tk #FDE68A)
-MARK_BG = "#FDE68A"
 
 # Heatmap growth deviasi (pivot — parity GROWTH_HEAT_BG pivot_view.py):
 # 4 bucket × pos/neg, edge 5/25/100%.

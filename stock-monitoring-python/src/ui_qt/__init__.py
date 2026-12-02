@@ -22,4 +22,3 @@ Entry point: ``python -m src.ui_qt`` (produksi setelah validasi penuh;
 entry Tk ``python -m src.ui`` tetap hidup selama masa transisi sebagai
 referensi pengujian — kontrak migrasi Wave 0–6).
 """
-APP_PACKAGE = "ui_qt"

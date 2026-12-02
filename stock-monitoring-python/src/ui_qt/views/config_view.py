@@ -456,7 +456,7 @@ class ConfigViewQt(QWidget):
             self._kat_tbl.setColumnHidden(
                 df.columns.get_loc("__iid") if "__iid" in df.columns else -1,
                 True)
-        except Exception:  # noqa: BLE001 — best-effort visual saja
+        except Exception:
             pass
 
     def _kat_selected_rows(self) -> list[dict]:

@@ -83,10 +83,8 @@ DATE_COL_IDS = ["T-2", "T-1", "T", "T+1", "T+2"]
 # mengikuti sheet Follow UP file sample: SO · DEVIASI · Selisih ·
 # Selisih Deviasi · Cek FU (+ PIC utk pelacakan app).
 # v3.11.4 — TIDAK lagi ikut EXPORT (user: "Setelah kolom keterangan
-# kapus aja" — export berhenti di Keterangan); tetap dipakai UI tabel
-# (dokumentasi kolom kerja FU — nilai resolved tetap tersimpan).
-HANDOVER_COLS = ["SO", "DEVIASI", "Selisih", "Selisih Deviasi",
-                  "Cek FU", "PIC"]
+# kapus aja" — export berhenti di Keterangan); v3.23.3 — dead code
+# dihapus (kolom kerja FU tabel pun sudah tak memakainya).
 
 # Nama kolom sheet FOLLOW UP (export) — urutan PERSIS sheet Follow UP
 # file sample user: Resto · Nama Barang · [SO tgl H-2..H+2] · Sistem ·

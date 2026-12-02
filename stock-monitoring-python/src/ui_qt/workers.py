@@ -148,21 +148,6 @@ class FunctionWorker(QThread):
             self.failed.emit(str(exc), traceback.format_exc())
 
 
-def run_in_background(parent, fn: Callable, on_done: Callable,
-                      on_fail: Callable[[str, str], None] | None = None,
-                      on_log: Callable[[str], None] | None = None) -> FunctionWorker:
-    """Peluncur serbaguna (pola Waste: finished → deleteLater)."""
-    w = FunctionWorker(fn, parent=parent)
-    if on_log is not None:
-        w.log_line.connect(on_log)
-    w.done.connect(on_done)
-    if on_fail is not None:
-        w.failed.connect(on_fail)
-    w.finished.connect(w.deleteLater)
-    w.start()
-    return w
-
-
 # ------------------------------------------------------------
 # Worker spesifik (dibungkus FunctionWorker di view — definisi kelas
 # eksplisit utk kontrak closeEvent MainWindow)
@@ -172,28 +157,3 @@ def parse_deviasi_file_job(path: str) -> dict:
     """Baca file deviasi bulan lalu (pure — deviasi_file.parse_deviasi_file)."""
     from src.business.deviasi_file import parse_deviasi_file
     return parse_deviasi_file(path)
-
-
-def scan_refresh_sources_job(cfg) -> list:
-    """Scan file sumber utk dialog Refresh (parity RefreshSourcesDialog
-    _scan_sources — murni data, tanpa Tk)."""
-    from pathlib import Path
-    root = Path(cfg.get("RootPath", ""))
-    rows: list[dict] = []
-    if not root or not root.exists():
-        return rows
-    for key, sub in (cfg.get("Folders") or {}).items():
-        folder = root / sub
-        if not folder.exists():
-            rows.append({"key": key, "folder": sub, "path": str(folder),
-                         "exists": False})
-            continue
-        for f in sorted(folder.glob("*.xls*")):
-            try:
-                st = f.stat()
-            except OSError:
-                continue
-            rows.append({"key": key, "folder": sub, "path": str(f),
-                         "name": f.name, "mtime": st.st_mtime,
-                         "size": st.st_size, "exists": True})
-    return rows
