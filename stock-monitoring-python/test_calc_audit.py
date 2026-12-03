@@ -702,6 +702,93 @@ def sec_nominal_misc() -> None:
           b3 and b3[0] == "Selisih IN -3 (IN 13 > BM 10)", f"b3={b3}")
 
 
+# ============================================================
+# §O data-safety: followup race + settings (audit 1-h#1,2,5,6,7)
+# ============================================================
+def sec_data_safety() -> None:
+    section("O. followup/settings — keamanan data (v3.23.5)")
+    import json as _json
+    import threading as _threading
+
+    from src.business import followup as FU
+    from src.business.followup import FollowUpStore, _pyval
+
+    with tempfile.TemporaryDirectory(prefix="tasafe_") as td:
+        # arahkan _BASE modul ke folder tes (followup_path() baca dinamis)
+        FU._BASE = Path(td)
+        fp = Path(td) / "followup.json"
+        store = FollowUpStore()
+        # O1 — race tulis 2-thread × 60 ronde (dulu mayoritas ronde
+        # meninggalkan file korup — repro audit 227/300)
+        def _hammer(seed: int) -> None:
+            for i in range(60):
+                store.toggle(f"fp{seed}-{i}", {
+                    "asal": "DEVIASI GR", "resto": "R", "barang": "B",
+                    "satuan": "GR", "cek": "Turun Drastis", "h": 25,
+                    "so": 1.0, "sistem": 2.0, "deviasi": -1.0})
+        ts = [_threading.Thread(target=_hammer, args=(s,)) for s in (1, 2)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        ok_read = True
+        try:
+            _json.loads(fp.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            ok_read = False
+        check("O1: 2-thread × 60 toggle → followup.json utuh terbaca",
+              ok_read and len(store.rows) > 0,
+              f"rows={len(store.rows)}")
+
+        # O2 — load 'rows' salah-bentuk (list) → backup .bad + pulihan
+        fp2 = Path(tempfile.mkdtemp(prefix="tasafe2_")) / "followup.json"
+        fp2.write_text(_json.dumps({"version": 1, "rows": [1, 2, 3]}),
+                       encoding="utf-8")
+        st2 = FollowUpStore()
+        st2.load(fp2)
+        check("O2: rows salah-bentuk → .bad backup + mulai kosong",
+              len(st2.rows) == 0 and fp2.with_suffix(".json.bad").exists(),
+              f"rows={len(st2.rows)}")
+
+    # O3 — _pyval NaN → "" (token NaN bukan JSON valid)
+    check("O3: _pyval(nan) → '' (bukan NaN telanjang)",
+          _pyval(float("nan")) == "" and _pyval(float("inf")) == ""
+          and _pyval(5) == 5 and _pyval("x") == "x")
+
+    # O4 — settings: baca gagal → save ABORT (key saudara tak hilang)
+    from src.business import shared_state as SS
+    with tempfile.TemporaryDirectory(prefix="taset_") as td:
+        sp = Path(td) / "settings.json"
+        sp.write_text(_json.dumps({"acr_threshold_pct": 120.0,
+                                   "com_ambang_pct": 60.0,
+                                   "saldo_sistem_mode": "pivot"}),
+                      encoding="utf-8")
+        # simulasi file ADA tapi tak terbaca: buat JSON korup
+        sp.write_text("{korup!!", encoding="utf-8")
+        SS.save_cek_ringkas(False, sp)
+        try:
+            after = _json.loads(sp.read_text(encoding="utf-8"))
+        except ValueError:
+            after = None
+        check("O4: settings korup → save ABORT (file tak tertimpa 1-key)",
+              after is None or "cek_ringkas" not in (after or {}),
+              f"after={after}")
+        # O5 — normal round-trip + merge key saudara
+        sp.write_text(_json.dumps({"acr_threshold_pct": 120.0}),
+                      encoding="utf-8")
+        SS.save_cek_ringkas(False, sp)
+        after2 = _json.loads(sp.read_text(encoding="utf-8"))
+        check("O5: save normal → key baru + key saudara utuh",
+              after2.get("cek_ringkas") is False
+              and after2.get("acr_threshold_pct") == 120.0)
+        # O6 — load_cek_ringkas strict bool
+        sp.write_text(_json.dumps({"cek_ringkas": "false"}),
+                      encoding="utf-8")
+        check("O6: 'false' string → default True (dulu bool('false')=True "
+              "secara kebetulan — kini ketat by-design)",
+              SS.load_cek_ringkas(sp) is True)
+
+
 def main() -> int:
     print("=" * 64)
     print("  REGRESSION SUITE — DEEP AUDIT v3.23.5 (STAGE 1-2: PIPELINE + DEVIASI/RADAR)")
@@ -710,7 +797,7 @@ def main() -> int:
     for fn in (sec_fn_4205, sec_fn_dbs, sec_fn_4217, sec_fn_4109,
                sec_fn_9901, sec_fn_rekap, sec_value_text, sec_kategori,
                sec_period, sec_saldo_keys, sec_radar_guards, sec_cek_split,
-               sec_pivot_engine, sec_nominal_misc):
+               sec_pivot_engine, sec_nominal_misc, sec_data_safety):
         try:
             fn()
         except Exception:
