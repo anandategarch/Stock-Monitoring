@@ -86,3 +86,9 @@
 # terpangkas saat reorganisasi — perilaku kode tidak berubah).
 "src/ui/**" = ["BLE001", "S110"]
 "src/business/**" = ["BLE001", "S110"]
+
+# tools/audit_ui_layout.py (audit harness v3.23.6) — gaya sama dengan
+# tools/profile_*: guard best-effort (bootstrap glvnd / widget C++ mati
+# saat walk geometry) TIDAK boleh menghentikan audit; laporan JSON tetap
+# jujur per-temuan.
+"tools/audit_ui_layout.py" = ["BLE001", "S110"]
