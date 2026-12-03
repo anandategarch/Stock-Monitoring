@@ -118,8 +118,13 @@ def main() -> int:
         loop.exec()
 
     def wait_settled(dev, timeout: float = 180.0) -> bool:
+        # v3.23.6 — slot data_ready kini DIFER (antrean 1ms ctx.defer_heavy;
+        # dulu sinkron): tunggu juga antrean kosong + load_data view
+        # benar-benar jalan (engine.data terpasang) sebelum cek _busy.
         t0 = time.perf_counter()
-        while dev._busy or getattr(dev, "_pending", False):
+        while (dev._busy or getattr(dev, "_pending", False)
+               or dev.engine.data is not df
+               or bool(getattr(win.ctx, "_deferred", None))):
             pump(15)
             if time.perf_counter() - t0 > timeout:
                 return False

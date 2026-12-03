@@ -322,9 +322,19 @@ class ConfigViewQt(QWidget):
         """Isi ulang daftar 42.17 + mapping + status (parity Tk
         _refresh_kategori_manual_card — termasuk baseline seen per-run
         v3.11.58: seen PRA-perluasan di-cache per frame; perluasan file
-        hanya saat data 42.17 berganti)."""
+        hanya saat data 42.17 berganti).
+
+        v3.23.6 — AUDIT RESPONSIVENESS (task §4): ``rows_4217`` adalah
+        pandas murni (profil 120k: 745ms — normalisasi nama 120k baris +
+        dedup kategori) dan dulu berjalan SINKRON di slot data_ready →
+        kini dihitung di FunctionWorker (background); penerapan widget
+        (populate tree/filter/tabel/status) tetap di GUI thread via
+        slot ``done``. Guard generasi: hasil worker basi (data baru /
+        aksi identifikasi men-trigger refresh lain) DIBUANG — refresh
+        terbaru selalu menang (parity pola _gen view lain)."""
         try:
-            seen = _katman.seen_load(config_path())
+            cfg_path = config_path()
+            seen = _katman.seen_load(cfg_path)
             frame = self.ctx.kategori_4217_df
             run_baru = (frame is not None
                         and frame is not self._kat_seen_frame)
@@ -332,42 +342,79 @@ class ConfigViewQt(QWidget):
                 self._kat_seen_frame = frame
                 self._kat_seen_at_run = seen
             seen_ref = self._kat_seen_at_run
-            rows, n_buang = _katman.rows_4217(
-                frame, self.ctx.append1_df,
-                _katman.manual_map(config_path()), seen_ref,
-                self.ctx.rekap_barangs)
-            self._kat_rows = rows
-            self._kat_n_buang = n_buang
-            if run_baru and rows:
-                cur = {_katman.kat_norm(r["barang"]) for r in rows}
-                if seen is None:
-                    _katman.seen_save(config_path(), cur)
-                elif not cur <= seen:
-                    _katman.seen_save(config_path(), seen | cur)
-            self._kat_4217_refresh_filter_values(rows)
-            self._kat_populate_4217_tree()
-            km = _katman.manual_map(config_path())
-            self._kat_map_rows = [(k, km[k]) for k in sorted(km)]
-            map_df = pd.DataFrame(
-                self._kat_map_rows, columns=["Nama Barang",
-                                             "Kategori manual"])
-            self._kat_map_tbl.model_().set_dataframe(
-                map_df if not map_df.empty
-                else pd.DataFrame(columns=["Nama Barang",
-                                           "Kategori manual"]))
-            n_blank = sum(1 for r in rows if r["blank"])
-            n_baru = sum(1 for r in rows if r["baru"])
-            n_nowk = sum(1 for r in rows if not r["inweekly"])
-            buang = (f" · {n_buang} non-stok dibuang" if n_buang
-                     else "")
-            self._kat_status.setText(
-                f"{len(rows)} barang bersaldo 42.17 · {n_nowk} belum "
-                f"di deviasi weekly · {n_blank} tanpa kategori (perlu "
-                f"identifikasi) · {n_baru} BARU{buang} · {len(km)} "
-                "mapping manual tersimpan — mapping/edit/hapus LANGSUNG "
-                "diterapkan ke tab aktif (deviasi GR/PCS · pivot · "
-                "nominal · rekap selisih IN) dan permanen di run "
-                "pipeline berikutnya.")
+            append1_df = self.ctx.append1_df
+            rekap_barangs = self.ctx.rekap_barangs
+            self._kat_gen = getattr(self, "_kat_gen", 0) + 1
+            gen = self._kat_gen
+
+            def work():
+                manual = _katman.manual_map(cfg_path)
+                rows, n_buang = _katman.rows_4217(
+                    frame, append1_df, manual, seen_ref, rekap_barangs)
+                km = _katman.manual_map(cfg_path)
+                return {"rows": rows, "n_buang": n_buang,
+                        "km": km, "run_baru": run_baru, "seen": seen}
+
+            def done(res: dict):
+                if gen != getattr(self, "_kat_gen", 0):
+                    return   # refresh lebih baru menang — buang hasil basi
+                try:
+                    rows = res["rows"]
+                    n_buang = res["n_buang"]
+                    km = res["km"]
+                    run_baru = res["run_baru"]
+                    seen = res["seen"]
+                    self._kat_rows = rows
+                    self._kat_n_buang = n_buang
+                    if run_baru and rows:
+                        cur = {_katman.kat_norm(r["barang"])
+                               for r in rows}
+                        if seen is None:
+                            _katman.seen_save(config_path(), cur)
+                        elif not cur <= seen:
+                            _katman.seen_save(config_path(),
+                                              seen | cur)
+                    self._kat_4217_refresh_filter_values(rows)
+                    self._kat_populate_4217_tree()
+                    self._kat_map_rows = [(k, km[k]) for k in sorted(km)]
+                    map_df = pd.DataFrame(
+                        self._kat_map_rows, columns=["Nama Barang",
+                                                     "Kategori manual"])
+                    self._kat_map_tbl.model_().set_dataframe(
+                        map_df if not map_df.empty
+                        else pd.DataFrame(columns=["Nama Barang",
+                                                   "Kategori manual"]))
+                    n_blank = sum(1 for r in rows if r["blank"])
+                    n_baru = sum(1 for r in rows if r["baru"])
+                    n_nowk = sum(1 for r in rows if not r["inweekly"])
+                    buang = (f" · {n_buang} non-stok dibuang"
+                             if n_buang else "")
+                    self._kat_status.setText(
+                        f"{len(rows)} barang bersaldo 42.17 · {n_nowk} "
+                        f"belum di deviasi weekly · {n_blank} tanpa "
+                        f"kategori (perlu identifikasi) · {n_baru} BARU"
+                        f"{buang} · {len(km)} mapping manual tersimpan "
+                        "— mapping/edit/hapus LANGSUNG diterapkan ke "
+                        "tab aktif (deviasi GR/PCS · pivot · nominal · "
+                        "rekap selisih IN) dan permanen di run pipeline "
+                        "berikutnya.")
+                except Exception:
+                    _LOG.exception("refresh kategori manual card gagal")
+                    self._kat_status.setText(
+                        "⚠ Gagal menyegarkan daftar kategori (lihat log).")
+
+            def on_fail(msg: str, _tb: str) -> None:
+                if gen != getattr(self, "_kat_gen", 0):
+                    return
+                _LOG.error("rows_4217 worker gagal: %s", msg)
+                self._kat_status.setText(
+                    "⚠ Gagal menyegarkan daftar kategori (lihat log).")
+
+            self._kat_worker = FunctionWorker(work, parent=self)
+            self._kat_worker.done.connect(done)
+            self._kat_worker.failed.connect(on_fail)
+            self._kat_worker.finished.connect(self._kat_worker.deleteLater)
+            self._kat_worker.start()
         except Exception:
             _LOG.exception("refresh kategori manual card gagal")
             self._kat_status.setText("⚠ Gagal menyegarkan daftar "

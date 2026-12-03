@@ -151,6 +151,18 @@ class RincianPoViewQt(QWidget):
         self._refresh()
 
     def _on_data_ready(self) -> None:
+        # v3.23.6 — AUDIT RESPONSIVENESS (task §4): jangan kerjakan
+        # load berat di rantai emisi SINKRON data_ready (semua slot
+        # view berantai = SATU blok event-loop → GUI beku; profil
+        # 120k: Σ load 7 view + config card ≈ 1,8s SATU blok).
+        # Antre ke event loop (FIFO, satu view per iterasi → loop
+        # bisa memproses input/paint ANTAR view) — body membaca ulang
+        # ctx saat dieksekusi sehingga selalu dataset TERBARU (bukan
+        # snapshot saat dijadwalkan; antrean FIFO = hasil lama tak
+        # pernah menimpa dataset baru).
+        self.ctx.defer_heavy(self._on_data_ready_now)
+
+    def _on_data_ready_now(self) -> None:
         if self.ctx.rincian_po_df is not None:
             self.load_data(self.ctx.rincian_po_df)
 

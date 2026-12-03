@@ -441,6 +441,37 @@ class CekFilterButton(QPushButton):
 # ============================================================
 # VIEW UTAMA
 # ============================================================
+# v3.23.6 — AUDIT RESPONSIVENESS: cache combo DIBAGI antar view GR & PCS
+# (keduanya menghitung dari append1 yang SAMA — string ops SATUAN+
+# KATEGORI 120k-900k baris dulu dihitung 2× terpisah, profil 120k:
+# GR 139ms + PCS 377ms). Simpan 2 dataset terakhir (id+len sebagai
+# kunci — guard objek baru tak sengaja reuse id).
+_KATVAL_CACHE: dict = {}   # (id(data), len(data)) -> (sat_norm, kat_norm, kat_raw)
+_KATVAL_KEEP = 2
+
+
+def _katval_shared(data):
+    """SATUAN ternormalisasi + KATEGORI (ternormalisasi & mentah) dari
+    ``data`` — dihitung SEKALI per dataset, dipakai bersama GR & PCS
+    (hasil identik dengan perhitungan per-view lama: dropna/strip
+    sebelum/sesudah mask satuan menghasilkan himpunan nilai sama)."""
+    if data is None:
+        return None, None, None
+    key = (id(data), len(data))
+    hit = _KATVAL_CACHE.get(key)
+    if hit is not None:
+        return hit
+    sat = (data["SATUAN"].astype(str).str.strip().str.upper()
+           if "SATUAN" in data.columns else None)
+    kat_raw = data["KATEGORI"] if "KATEGORI" in data.columns else None
+    kat_norm = (kat_raw.dropna().astype(str).str.strip()
+                if kat_raw is not None else None)
+    _KATVAL_CACHE[key] = (sat, kat_norm, kat_raw)
+    if len(_KATVAL_CACHE) > _KATVAL_KEEP:
+        _KATVAL_CACHE.pop(next(iter(_KATVAL_CACHE)))
+    return sat, kat_norm, kat_raw
+
+
 class DeviasiViewQt(QWidget):
     """Tab 📦 Deviasi GR / 🧩 Deviasi PCS — render Qt, compute Tk-shared."""
 
@@ -768,12 +799,27 @@ class DeviasiViewQt(QWidget):
 
         v3.23.4 — cache combo WAJIB di-invalidasi dulu: apply_live
         memutasi kolom KATEGORI ctx.append1_df IN-PLACE (objek sama),
-        sehingga cache identitas-objek tidak otomatis miss."""
+        sehingga cache identitas-objek tidak otomatis miss.
+        v3.23.6 — cache DIBAGI _KATVAL_CACHE (GR↔PCS) ikut
+        di-invalidasi (mutasi in-place menembus kunci id+len)."""
         self._kat_cache_df = None
         self._kat_cache_mode = None
+        _KATVAL_CACHE.clear()
         self._repopulate_kategori_combo()
 
     def _on_data_ready(self) -> None:
+        # v3.23.6 — AUDIT RESPONSIVENESS (task §4): jangan kerjakan
+        # load berat di rantai emisi SINKRON data_ready (semua slot
+        # view berantai = SATU blok event-loop → GUI beku; profil
+        # 120k: Σ load 7 view + config card ≈ 1,8s SATU blok).
+        # Antre ke event loop (FIFO, satu view per iterasi → loop
+        # bisa memproses input/paint ANTAR view) — body membaca ulang
+        # ctx saat dieksekusi sehingga selalu dataset TERBARU (bukan
+        # snapshot saat dijadwalkan; antrean FIFO = hasil lama tak
+        # pernah menimpa dataset baru).
+        self.ctx.defer_heavy(self._on_data_ready_now)
+
+    def _on_data_ready_now(self) -> None:
         # Dataset via context (jalur alternatif load_data eksplisit)
         if self.ctx.append1_df is not None and (
                 self.engine.data is None
@@ -1120,17 +1166,22 @@ class DeviasiViewQt(QWidget):
                 and self._kat_cache_mode == self.satuan_mode):
             kategori_vals, has_default = self._kat_cache_vals
         else:
-            if (eng.data is not None and "SATUAN" in eng.data.columns
-                    and "KATEGORI" in eng.data.columns):
-                _sat = eng.data["SATUAN"].astype(str).str.strip().str.upper()
-                _kdf = (eng.data[_sat == "GR"] if self.satuan_mode == "GR"
-                        else eng.data[_sat != "GR"])
-            if _kdf is not None and "KATEGORI" in getattr(
-                    _kdf, "columns", []):
-                _kv = _kdf["KATEGORI"].dropna().astype(str).str.strip()
-                kategori_vals = sorted(v for v in _kv.unique() if v)
+            # v3.23.6 — string ops mahal via cache DIBAGI GR↔PCS (lihat
+            # _katval_shared); mask satuan + unique di atas hasil shared.
+            _sat, _kat_norm, _kat_raw = _katval_shared(eng.data)
+            _mask = None
+            if _sat is not None:
+                _mask = (_sat == "GR" if self.satuan_mode == "GR"
+                         else _sat != "GR")
+            if _kat_norm is not None and _mask is not None:
+                kategori_vals = sorted(
+                    v for v in _kat_norm[_mask].dropna().unique() if v)
+            elif _kat_norm is not None:
+                kategori_vals = sorted(
+                    v for v in _kat_norm.dropna().unique() if v)
             has_default = kategori_has_default_values(
-                _kdf.get("KATEGORI") if _kdf is not None else None)
+                _kat_raw[_mask] if (_kat_raw is not None
+                                    and _mask is not None) else _kat_raw)
             # Key cache = identitas DATA SUMBER (eng.data), BUKAN _kdf
             # hasil filter (objek baru tiap hitung — tidak pernah match).
             self._kat_cache_df = eng.data

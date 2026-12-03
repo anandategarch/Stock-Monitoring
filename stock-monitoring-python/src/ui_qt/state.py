@@ -18,10 +18,12 @@ Signal kinds status: "running" | "done" | "error" | "info".
 from __future__ import annotations
 
 import logging
+import time
+from collections import deque
 from datetime import datetime
 
 import pandas as pd
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt")
 
@@ -135,6 +137,25 @@ class AppContext(QObject):
         # --- status pipeline --------------------------------------
         self.is_running = False
 
+        # --- v3.23.6 antrean beban data_ready (AUDIT RESPONSIVENESS) --
+        # Slot data_ready yang berat dijadwalkan SATU per pass event
+        # loop (timer 1ms single-shot) supaya GUI bisa memproses
+        # input/paint ANTAR beban — profil 120k: rantai sinkron lama =
+        # SATU blok 2,6s beku. FIFO; handler membaca ulang state ctx
+        # saat dieksekusi → dataset terbaru selalu menang.
+        self._deferred: deque = deque()
+        self._defer_timer = QTimer(self)
+        self._defer_timer.setSingleShot(True)
+        self._defer_timer.setInterval(1)
+        self._defer_timer.timeout.connect(self._defer_drain)
+        # v3.23.6 — probe "ada view yang sedang compute?" (dipasang
+        # MainWindow): antrean menunggu worker compute selesai dulu
+        # sebelum memuat view BERIKUTNYA — mencegah beberapa worker
+        # pandas berebut GIL bersamaan sementara GUI berusaha render
+        # (profil 120k: gap 0,5-1s). Guard kelaparan 15s tetap jalan.
+        self.defer_busy_probe = None
+        self._defer_wait_since = 0.0
+
     # ------------------------------------------------------------
     # Bridge shared singleton → signal Qt
     # ------------------------------------------------------------
@@ -155,6 +176,47 @@ class AppContext(QObject):
 
     def set_status(self, text: str, kind: str = "running") -> None:
         self.status.emit(str(text), kind)
+
+    # ------------------------------------------------------------
+    # v3.23.6 — antrean beban data_ready (AUDIT RESPONSIVENESS §4)
+    # ------------------------------------------------------------
+    def defer_heavy(self, fn) -> None:
+        """Antre ``fn`` dieksekusi SATU per pass event loop (1 ms).
+
+        Dipakai slot ``data_ready`` view (load_data pandas berat):
+        QTimer.singleShot(0, ...) berantai dieksekusi DALAM SATU batch
+        sendPostedEvents (tetap satu blok beku) — antrean ini menjalankan
+        satu handler lalu RE-ARM timer → loop kembali idle (input/paint
+        diproses) sebelum handler berikutnya."""
+        self._deferred.append(fn)
+        if not self._defer_timer.isActive():
+            self._defer_timer.start(1)
+
+    def _defer_drain(self) -> None:
+        if not self._deferred:
+            return
+        # Busy-gate: bila ada view yang sedang compute (worker hidup),
+        # tunda handler berikutnya 30ms — worker selesai dulu → GIL tak
+        # direbut 3 pihak (worker lama + worker baru + GUI). Kelaparan-
+        # guard 15s: worker macet tak boleh memblokir antrean selamanya.
+        probe = self.defer_busy_probe
+        if probe is not None:
+            try:
+                busy = bool(probe())
+            except Exception:
+                busy = False
+            now = time.monotonic()
+            if busy and now - self._defer_wait_since < 15.0:
+                self._defer_timer.start(30)
+                return
+            self._defer_wait_since = now
+        fn = self._deferred.popleft()
+        try:
+            fn()
+        except Exception:
+            _LOG.exception("defer_heavy: handler gagal")
+        if self._deferred:
+            self._defer_timer.start(1)
 
     # ------------------------------------------------------------
     # Dataset
@@ -203,6 +265,11 @@ class AppContext(QObject):
     # Cleanup
     # ------------------------------------------------------------
     def shutdown(self) -> None:
+        try:
+            self._defer_timer.stop()
+            self._deferred.clear()
+        except Exception:
+            pass
         try:
             self.followup_store.flush_saves()
         except Exception:

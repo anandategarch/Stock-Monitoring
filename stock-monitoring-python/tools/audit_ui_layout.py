@@ -241,6 +241,27 @@ def _btn_text(w: QWidget) -> str:
     return ""
 
 
+def wait_settle(win, app, timeout: float = 120.0) -> None:
+    """Tunggu antrean defer + seluruh worker view selesai (v3.23.6:
+    slot data_ready kini DIFER + busy-gate — lifecycle check 'stuck'
+    baru adil setelah semua pekerjaan benar-benar selesai)."""
+    t0 = time.perf_counter()
+    while time.perf_counter() - t0 < timeout:
+        app.processEvents()
+        time.sleep(0.002)
+        ctx = getattr(win, "ctx", None)
+        queue_busy = bool(getattr(ctx, "_deferred", None))
+        views_busy = any(getattr(v, "_busy", False)
+                         for v in win._views.values())
+        if not queue_busy and not views_busy:
+            app.processEvents()
+            time.sleep(0.05)
+            if not any(getattr(v, "_busy", False)
+                       for v in win._views.values()) \
+                    and not bool(getattr(ctx, "_deferred", None)):
+                return
+
+
 def lifecycle_findings(win) -> list[dict]:
     """Cek indikator loading yang tak pernah selesai (setelah pump)."""
     out: list[dict] = []
@@ -273,8 +294,13 @@ def lifecycle_findings(win) -> list[dict]:
 
 
 def build_big_append1(base_df, n_rows: int):
-    """Append1 sintetis besar (duplikasi + suffix resto) — layout/latency
-    mode big-table (>3000 baris → wrap mati), TANPA jalur pipeline."""
+    """Append1 sintetis besar — KARDINALITAS REALISTIS (v3.23.6: resto
+    TETAP seperti data dasar, duplikasi menggeser Tanggal 1..31; varian
+    awal memberi suffix resto unik per salinan → 30.000 resto unik =
+    kardinalitas groupby patologis yang TIDAK pernah ada di produksi
+    (±100-200 resto) dan menstarvasi GIL main-thread → angka latency
+    menyesatkan). Layout/latency mode big-table (>3000 baris), TANPA
+    jalur pipeline."""
     import pandas as pd
     if base_df is None or base_df.empty:
         return None
@@ -282,8 +308,9 @@ def build_big_append1(base_df, n_rows: int):
     parts = []
     for i in range(reps):
         d = base_df.copy()
-        if "NAMA RESTO" in d.columns:
-            d["NAMA RESTO"] = d["NAMA RESTO"].astype(str) + f" R{i:04d}"
+        if "Tanggal" in d.columns:
+            d["Tanggal"] = ((pd.to_numeric(d["Tanggal"], errors="coerce")
+                             .fillna(1) + i) % 31) + 1
         parts.append(d)
     big = pd.concat(parts, ignore_index=True)
     return big.iloc[:n_rows].copy()
@@ -406,6 +433,7 @@ def main() -> int:
         st = probe.stats()
         latency.append({"ctx": "set_dataset+first-visit-all(1366x768,z80)",
                         "total_s": round(setdur, 2), **st})
+        wait_settle(win, app)
         findings.extend(lifecycle_findings(win))
         # pass loaded penuh (semua reso×zoom)
         for w, h in resos:
@@ -429,6 +457,16 @@ def main() -> int:
             win.resize(1366, 768)
             win._zoom.set_level(80)
             pump(app, 30)
+            # v3.23.6 — parity jalur PRODUKSI: PipelineWorker precompute
+            # cache combo kategori (_katval_shared) DI THREAD WORKER
+            # sebelum done → ukur perilaku yang sama di sini (tanpa ini
+            # pass BIG mengukur jalur cache-miss yang di produksi tak
+            # pernah terjadi pasca pipeline).
+            try:
+                from src.ui_qt.views.deviasi_view import _katval_shared
+                _katval_shared(big)
+            except Exception:
+                pass
             probe = LatencyProbe()
             probe.start()
             t0 = time.perf_counter()
@@ -440,6 +478,7 @@ def main() -> int:
             latency.append({
                 "ctx": f"set_dataset BIG {args.big_rows} baris (1366x768,z80)",
                 "total_s": round(setdur, 2), **st})
+            wait_settle(win, app)
             findings.extend(lifecycle_findings(win))
             for _label, key in _TABS:
                 win._go_tab(key)

@@ -288,6 +288,18 @@ class NominalViewQt(QWidget):
         self._kpi_minus.setText("")
 
     def _on_data_ready(self) -> None:
+        # v3.23.6 — AUDIT RESPONSIVENESS (task §4): jangan kerjakan
+        # load berat di rantai emisi SINKRON data_ready (semua slot
+        # view berantai = SATU blok event-loop → GUI beku; profil
+        # 120k: Σ load 7 view + config card ≈ 1,8s SATU blok).
+        # Antre ke event loop (FIFO, satu view per iterasi → loop
+        # bisa memproses input/paint ANTAR view) — body membaca ulang
+        # ctx saat dieksekusi sehingga selalu dataset TERBARU (bukan
+        # snapshot saat dijadwalkan; antrean FIFO = hasil lama tak
+        # pernah menimpa dataset baru).
+        self.ctx.defer_heavy(self._on_data_ready_now)
+
+    def _on_data_ready_now(self) -> None:
         if self.ctx.append1_df is not None:
             self.load_data(self.ctx.append1_df,
                            self.ctx.harga_map,
@@ -346,7 +358,12 @@ class NominalViewQt(QWidget):
             self._cb_kategori.addItem(KATEGORI_DEFAULT_LABEL,
                                       KATEGORI_DEFAULT_LABEL)
         if df is not None and "KATEGORI" in df.columns:
+            # v3.23.6 — AUDIT RESPONSIVENESS: iterasi UNIQUE dulu (vektor)
+            # — dulu set-comprehension Python atas SELURUH baris data
+            # (profil 120k: ±100-200ms per load). Hasil identik: set dari
+            # nilai unik = set dari semua nilai (duplikat tak menambah).
             for v in sorted({str(x) for x in df["KATEGORI"].dropna()
+                             .unique()
                              if str(x).strip()
                              and str(x) != KATEGORI_DEFAULT_LABEL}):
                 if self._cb_kategori.findData(v) < 0:

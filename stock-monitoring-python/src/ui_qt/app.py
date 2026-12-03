@@ -213,6 +213,11 @@ class MainWindow(QMainWindow):
         self.ctx.status.connect(self._on_status)
         self.ctx.data_ready.connect(self._on_data_ready)
         self.ctx.followup_changed.connect(self._update_followup_badge)
+        # v3.23.6 — busy-gate antrean defer_heavy: view yang sedang
+        # compute (worker _busy) menahan pemuatan view berikutnya supaya
+        # worker pandas tidak berebut GIL beramai-ramai (lihat state.py).
+        self.ctx.defer_busy_probe = lambda: any(
+            getattr(v, "_busy", False) for v in self._views.values())
 
     # ------------------------------------------------------------
     def _on_tab_changed(self, _idx: int) -> None:
@@ -246,6 +251,18 @@ class MainWindow(QMainWindow):
         self._lbl_status.setText(text)
 
     def _on_data_ready(self) -> None:
+        # v3.23.6 — AUDIT RESPONSIVENESS (task §4): jangan kerjakan
+        # load berat di rantai emisi SINKRON data_ready (semua slot
+        # view berantai = SATU blok event-loop → GUI beku; profil
+        # 120k: Σ load 7 view + config card ≈ 1,8s SATU blok).
+        # Antre ke event loop (FIFO, satu view per iterasi → loop
+        # bisa memproses input/paint ANTAR view) — body membaca ulang
+        # ctx saat dieksekusi sehingga selalu dataset TERBARU (bukan
+        # snapshot saat dijadwalkan; antrean FIFO = hasil lama tak
+        # pernah menimpa dataset baru).
+        self.ctx.defer_heavy(self._on_data_ready_now)
+
+    def _on_data_ready_now(self) -> None:
         df = self.ctx.append1_df
         self._act_export.setEnabled(self._any_export_data())
         # auto-resolve follow up pasca pipeline (parity Tk)
@@ -454,7 +471,8 @@ class MainWindow(QMainWindow):
 
         busy = []
         for key, view in self._views.items():
-            for attr in ("_worker", "_export_worker"):
+            # v3.23.6 — _kat_worker: rows_4217 background (config card)
+            for attr in ("_worker", "_export_worker", "_kat_worker"):
                 w = getattr(view, attr, None)
                 if w is not None and _alive(w):
                     busy.append((key, w))
