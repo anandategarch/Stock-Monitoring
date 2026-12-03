@@ -226,3 +226,11 @@ Artefak run: `ui-zoom-fit-v3.23.7` (6,5 MB — 99 screenshot bukti zoom 70/80/10
 | Loading berhenti saat selesai | ✅ (L1-L4; semua jalur akhir) |
 | Progress palsu | ❌ TIDAK ADA — indeterminate jujur + nama tahap aktual |
 | Fungsi bisnis berubah | ❌ TIDAK — parity 23/23 + calc 71/71 + mock + Tk 1775/1775 |
+
+## 12. ADDENDUM v3.23.7-g — DEEP AUDIT LANJUTAN: ISOLASI FollowUpStore SEBENARNYA (3 suite)
+
+**Temuan (direproduksi penuh):** patch `_fu._BASE = tmpdir` (namespace `src.ui.followup`) TIDAK mengisolasi store followup yang DIPAKAI AppContext — `state.py` mengimpor `FollowUpStore` dari `src.business.followup` yang membaca `_BASE` modul BUSINESS (app_base_dir = folder repo). Akibat: `test_ui_qt.py` §F (centang ✓) menulis `followup.json` + `followup_resolved.json` ke REPO setiap run (terbukti: file muncul pasca run; gitignored jadi tak terlihat) — dan suite mana pun yang meninggalkan entri NON-KOSONG memecahkan `test_ui_qt` F2 run berikutnya (`store=1 (dari 1)` — toggle ✓ row yang sudah terdaftar tidak menambah entri).
+
+**Fix (aditif — hanya file test):** `test_ui_qt.py` · `test_ui_layout.py` · `test_zoom_fit.py` kini juga mem-patch `src.business.followup._BASE = tmpdir` (+ pulihkan di cleanup) — path load/save store bisnis benar-benar mengarah ke tmpdir per-proses.
+
+**Verifikasi:** battery `test_zoom_fit 32/32 → test_ui_qt 58/58 → test_ui_layout 22/22` beruntun HIJAU + `followup.json` TIDAK lagi tertulis di repo (dicek langsung pasca battery) · ruff 113 (baseline persis) · py_compile OK.

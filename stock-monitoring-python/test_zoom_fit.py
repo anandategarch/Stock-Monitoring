@@ -81,6 +81,14 @@ def main() -> int:
     tmpdir = Path(tempfile.mkdtemp(prefix="zoom_fit_test_"))
     import src.ui.followup as _fu
     _fu._BASE = tmpdir
+    # v3.23.7-g — ISOLASI SEBENARNYA: AppContext memakai FollowUpStore
+    # BUSINESS (path dari _BASE modul src.business.followup — patch
+    # _fu._BASE namespace-ui TIDAK menyentuhnya; tanpa ini suite yang
+    # meninggalkan entri followup menulis followup.json ke REPO dan
+    # memecahkan test_ui_qt F2 run berikutnya).
+    import src.business.followup as _bfu
+    _orig_bfu_base = _bfu._BASE
+    _bfu._BASE = tmpdir  # v3.23.7-g — store BUSINESS (dipakai AppContext)
     import src.ui_qt.views.config_view as _cvmod
     _orig_cfg_path = _cvmod.config_path
 
@@ -536,6 +544,7 @@ def main() -> int:
     # ============================================================
     # cleanup
     # ============================================================
+    _bfu._BASE = _orig_bfu_base  # v3.23.7-g — pulihkan path store bisnis
     _cvmod.config_path = _orig_cfg_path
     win.close()
     spin(app, 40)
