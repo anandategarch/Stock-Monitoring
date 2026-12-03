@@ -98,7 +98,11 @@ class WLabel(QLabel):
 def icon_header(text: str, icon_name: str = "info", parent=None,
                 size: int = 16, object_name: str = "cardTitle",
                 tooltip: str | None = None) -> QWidget:
-    """Baris ikon + judul seksi (pola Waste icon_header)."""
+    """Baris ikon + judul seksi (pola Waste icon_header).
+
+    v3.23.7 — konsistensi visual zoom: Icon kini menskala dirinya
+    dari ukuran dasar (``size`` = 100%) mengikuti level zoom aktif
+    (lihat icons.Icon.zoom_refresh)."""
     row = QWidget(parent)
     h = QHBoxLayout(row)
     h.setContentsMargins(0, 0, 0, 0)
@@ -1094,13 +1098,27 @@ class KpiCard(QFrame):
         t.setObjectName("hint")
         lay.addWidget(t)
         self._value = QLabel("—")
-        self._value.setStyleSheet(
-            f"color: {color}; font-size: 18px; font-weight: 700;"
-            " background: transparent; border: none;")
+        # v3.23.7 — konsistensi visual zoom: nilai KPI 18px @100%
+        # diskalakan proporsional (1,5× font aktif) — dulu tetap 18px
+        # di SEMUA level (angka besar "nyasar" saat UI 70%/200%).
+        # zoom_refresh() dipanggil ZoomManager tiap level berubah.
+        self._value_color = color
+        self._apply_zoom_style()
         lay.addWidget(self._value)
         self._ctx = QLabel("")
         self._ctx.setObjectName("hint")
         lay.addWidget(self._ctx)
+
+    def _apply_zoom_style(self) -> None:
+        from .theme import UI_FONT_PX
+        big_px = max(11, round(current_font_px() * 18 / UI_FONT_PX))
+        self._value.setStyleSheet(
+            f"color: {self._value_color}; font-size: {big_px}px; "
+            "font-weight: 700; background: transparent; border: none;")
+
+    def zoom_refresh(self) -> None:
+        """Diskalakan ulang saat level zoom berubah (ZoomManager)."""
+        self._apply_zoom_style()
 
     def set_value(self, text: str) -> None:
         self._value.setText(text)

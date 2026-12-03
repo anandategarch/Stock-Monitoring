@@ -502,15 +502,36 @@ def make_qicon(name: str, size: int = 16, color: str | None = None) -> QIcon:
 
 
 class Icon(QWidget):
-    """Widget ikon layout-able (pola Waste Icon)."""
+    """Widget ikon layout-able (pola Waste Icon).
+
+    v3.23.7 — konsistensi visual zoom: ukuran ikon diskalakan dari
+    ukuran dasar (``size`` = 100%) mengikuti font aktif (current_font_px)
+    — dibuat SAAT zoom 70% pun langsung benar; ``zoom_refresh()``
+    dipanggil ZoomManager tiap level berubah (ikon live mengikuti zoom,
+    bukan hanya saat konstruksi)."""
 
     def __init__(self, name: str, size: int = 16,
                  color: str | None = None, parent=None) -> None:
         super().__init__(parent)
         self._name = name
         self._color = color
-        self._size = size
-        self.setFixedSize(size, size)
+        self._base_size = int(size)
+        self._size = int(size)
+        self._apply_zoom_size()
+
+    def _apply_zoom_size(self) -> None:
+        from .theme import UI_FONT_PX, current_font_px
+        z = max(11, round(self._base_size * current_font_px()
+                          / UI_FONT_PX))
+        if z != self._size:
+            self._size = z
+            self.setFixedSize(z, z)
+            self.updateGeometry()
+
+    def zoom_refresh(self) -> None:
+        """Diskalakan ulang saat level zoom berubah (ZoomManager)."""
+        self._apply_zoom_size()
+        self.update()
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)

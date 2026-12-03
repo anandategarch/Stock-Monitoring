@@ -218,7 +218,20 @@ QToolBar QToolButton {{
 }}
 QToolBar QToolButton:hover {{ background: #1e293b; }}
 QToolBar QToolButton:pressed {{ background: #334155; }}
+QToolBar QToolButton:disabled {{ color: #475569; }}
 QToolBar::separator {{ background: #334155; width: 1px; margin: 6px 4px; }}
+
+/* v3.23.7 — badge level zoom di toolbar: chip teal di latar gelap,
+   monospace-ish angka stabil (min-width widget 46px — tak lompat
+   70%↔100%). */
+QLabel#zoomBadge {{
+    color: #5eead4;
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 3px 6px;
+    font-weight: 600;
+}}
 
 QStatusBar {{ background: {C_CARD}; border-top: 1px solid {C_BORDER}; color: {C_TEXT_MUTED}; }}
 QSplitter::handle {{ background: {C_BORDER}; }}
@@ -262,6 +275,11 @@ QToolTip {{
 # QSS diskalakan utk zoom (pola Waste v2.19.4): token font-size di QSS
 # diganti proporsional. Substitusi MINOR (11px) DULU baru DASAR — urutan
 # penting saat px baru = 11.
+#
+# v3.23.7 — KONSISTENSI VISUAL ZOOM (task §6): selain font dasar +
+# minor 11px, judul EmptyState (15px) & font konsol log (11px mono)
+# ikut diskalakan proporsional — elemen besar halaman kosong & konsol
+# tidak "nyasar" berukuran sama saat seluruh UI 70%/200%.
 def build_qss(base_px: int | None = None) -> str:
     """Bangun QSS dgn font dasar diskalakan (zoom Ctrl+scroll)."""
     if base_px is None:
@@ -270,6 +288,9 @@ def build_qss(base_px: int | None = None) -> str:
     if px == UI_FONT_PX:
         return QSS
     minor = max(9, round(px * 11 / 12))
+    empty_title = max(10, round(px * 15 / 12))
     return (QSS
             .replace("font-size: 11px;", f"font-size: {minor}px;")
-            .replace(f"font-size: {UI_FONT_PX}px;", f"font-size: {px}px;"))
+            .replace("font-size: 15px;", f"font-size: {empty_title}px;")
+            .replace(f"font-size: {UI_FONT_PX}px;",
+                     f"font-size: {px}px;"))

@@ -23,18 +23,20 @@ from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
+    QHBoxLayout,
     QLabel,
     QMainWindow,
     QMessageBox,
     QStatusBar,
     QTabWidget,
+    QToolButton,
     QWidget,
 )
 
 from .icons import make_qicon
 from .shared import APP_TITLE, APP_VERSION
 from .state import AppContext, load_config_or_none
-from .theme import QSS
+from .theme import QSS, UI_FONT_PX, current_font_px
 from .views.anomali_radar_view import AnomaliRadarViewQt
 from .views.config_view import ConfigViewQt
 from .views.deviasi_view import DeviasiViewQt
@@ -44,7 +46,7 @@ from .views.nominal_view import NominalViewQt
 from .views.pivot_view import PivotViewQt
 from .views.process_view import ProcessViewQt
 from .views.rincian_po_view import RincianPoViewQt
-from .zoom import ZoomManager
+from .zoom import DEFAULT_PCT, MAX_PCT, MIN_PCT, ZoomManager
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt")
 
@@ -53,6 +55,12 @@ _LOG = logging.getLogger("stock_monitoring.ui_qt")
 # smoke test build_exe.py + CI Windows — quality gate P0 "EXE harus
 # diuji, bukan sekadar ter-build"). Detail: _smoke_test_mode().
 _SMOKE = bool(os.environ.get("SM_SMOKE_TEST"))
+
+
+def _zicon_px() -> int:
+    """v3.23.7 — ukuran ikon toolbar mengikuti zoom (konsistensi
+    visual: ikon tidak tetap 16px saat font 8px @70% / 24px @200%)."""
+    return max(11, round(16 * current_font_px() / UI_FONT_PX))
 
 _TABS = [
     ("⚙️ Config", "config"),
@@ -107,6 +115,15 @@ class MainWindow(QMainWindow):
                         ("Ctrl+0", self._zoom_reset)):
             sc = QShortcut(QKeySequence(seq), self)
             sc.activated.connect(fn)
+        # v3.23.7 — ZOOM DEFAULT COLD START 70% (task §2): diterapkan di
+        # sini (bukan hanya di main()) supaya SEMUA jalur pembuatan
+        # window (main(), smoke test, suite regresi) mendapat level awal
+        # yang sama. Penerapan SILENT (statusbar "Siap." tak tertimpa —
+        # lihat zoom._apply guard isVisible).
+        self._zoom.set_level(DEFAULT_PCT)
+        # Sinkron label/tombol zoom toolbar tiap level berubah (signal
+        # changed dipancarkan oleh _apply — termasuk penerapan awal).
+        self._zoom.changed.connect(self._sync_zoom_ui)
 
     # ------------------------------------------------------------
     # v3.23.6 — AUDIT DPI/window: area kerja layar aktual
@@ -155,15 +172,61 @@ class MainWindow(QMainWindow):
                          sp.sizePolicy().Policy.Preferred)
         bar.addWidget(sp)
         self._act_refresh = QAction(
-            make_qicon("refresh", 16, "#f1f5f9"), "↻ Refresh Sumber", self)
+            make_qicon("refresh", _zicon_px(), "#f1f5f9"),
+            "↻ Refresh Sumber", self)
         self._act_refresh.triggered.connect(self._on_refresh_sources)
         bar.addAction(self._act_refresh)
         self._act_export = QAction(
-            make_qicon("save", 16, "#f1f5f9"), "💾 Export Excel", self)
+            make_qicon("save", _zicon_px(), "#f1f5f9"),
+            "💾 Export Excel", self)
         self._act_export.setEnabled(False)
         self._act_export.setShortcut(QKeySequence("Ctrl+E"))
         self._act_export.triggered.connect(self._on_export)
         bar.addAction(self._act_export)
+        # ------------------------------------------------------------
+        # v3.23.7 — ZOOM CONTROL TOOLBAR (task §2): [ − ] [ NN% ] [ + ]
+        # [ Reset ] — kontrol zoom SELALU terlihat & terjangkau tanpa
+        # menu; label menampilkan nilai AKTUAL (bukan "100%" statis);
+        # tombol −/＋ otomatis dinonaktifkan di batas 70/200%; Reset
+        # kembali ke default 70% (bukan 100%). Shortcut lama tetap:
+        # Ctrl+scroll / Ctrl+= / Ctrl+- / Ctrl+0.
+        # ------------------------------------------------------------
+        zoom_box = QWidget()
+        zl = QHBoxLayout(zoom_box)
+        zl.setContentsMargins(4, 0, 4, 0)
+        zl.setSpacing(2)
+        self._btn_zoom_out = QToolButton()
+        self._btn_zoom_out.setText("−")
+        self._btn_zoom_out.setFixedSize(30, 26)
+        self._btn_zoom_out.setToolTip(
+            "Perkecil tampilan (Ctrl + scroll bawah / Ctrl+-) — batas "
+            f"bawah {MIN_PCT}%")
+        self._btn_zoom_out.clicked.connect(self._zoom_out)
+        zl.addWidget(self._btn_zoom_out)
+        self._lbl_zoom = QLabel(f"{DEFAULT_PCT}%")
+        self._lbl_zoom.setObjectName("zoomBadge")
+        self._lbl_zoom.setMinimumWidth(46)
+        self._lbl_zoom.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._lbl_zoom.setToolTip(
+            "Level zoom aktif — ubah via Ctrl+scroll, tombol −/＋, atau "
+            f"Reset (default {DEFAULT_PCT}%)")
+        zl.addWidget(self._lbl_zoom)
+        self._btn_zoom_in = QToolButton()
+        self._btn_zoom_in.setText("＋")
+        self._btn_zoom_in.setFixedSize(30, 26)
+        self._btn_zoom_in.setToolTip(
+            "Perbesar tampilan (Ctrl + scroll atas / Ctrl+=) — batas "
+            f"atas {MAX_PCT}%")
+        self._btn_zoom_in.clicked.connect(self._zoom_in)
+        zl.addWidget(self._btn_zoom_in)
+        self._btn_zoom_reset = QToolButton()
+        self._btn_zoom_reset.setText("Reset")
+        self._btn_zoom_reset.setToolTip(
+            f"Kembalikan zoom ke {DEFAULT_PCT}% (Ctrl+0)")
+        self._btn_zoom_reset.clicked.connect(self._zoom_reset)
+        zl.addWidget(self._btn_zoom_reset)
+        bar.addWidget(zoom_box)
+        self._sync_zoom_ui()
 
     def _build_tabs(self) -> None:
         self._tabs = QTabWidget(self)
@@ -458,6 +521,26 @@ class MainWindow(QMainWindow):
     def _zoom_reset(self) -> None:
         self._zoom.reset()
 
+    def _sync_zoom_ui(self, pct: int | None = None) -> None:
+        """v3.23.7 — sinkron label NN% + status enable −/＋ + ikon aksi
+        toolbar dari level zoom aktif (dipanggil awal + tiap signal
+        ``changed``).
+
+        Dipanggil juga dari ``_build_toolbar`` SEBELUM ZoomManager
+        terpasang — saat itu pakai DEFAULT_PCT (label awal jujur)."""
+        if pct is None:
+            zm = getattr(self, "_zoom", None)
+            pct = zm.pct() if zm is not None else DEFAULT_PCT
+        pct = int(pct)
+        self._lbl_zoom.setText(f"{pct}%")
+        self._btn_zoom_out.setEnabled(pct > MIN_PCT)
+        self._btn_zoom_in.setEnabled(pct < MAX_PCT)
+        # Ikon aksi toolbar ikut zoom (QAction pixmap tak bisa
+        # diskalakan QSS — di-render ulang per level; 2 ikon = murah).
+        zpx = _zicon_px()
+        self._act_refresh.setIcon(make_qicon("refresh", zpx, "#f1f5f9"))
+        self._act_export.setIcon(make_qicon("save", zpx, "#f1f5f9"))
+
     def closeEvent(self, event) -> None:
         # Sapu worker hidup (kontrak no-thread-leak — pola Waste).
         # v3.23.0: worker yang sudah finished+deleteLater bisa SUDAH
@@ -712,7 +795,9 @@ def main() -> int:
     app.setStyleSheet(QSS)
     app.setApplicationName(APP_TITLE)
     win = MainWindow()
-    win._zoom.set_level(80)   # default 80% (parity UI_ZOOM lama)
+    # v3.23.7 — default cold-start 70% kini diterapkan DI DALAM
+    # MainWindow.__init__ (semua jalur entry); dulu set_level(80) di
+    # sini (parity UI_ZOOM lama 0.8) — lihat zoom.DEFAULT_PCT.
     if _SMOKE:
         return _smoke_test_mode(app, win)
     win.show()
