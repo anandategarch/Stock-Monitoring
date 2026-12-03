@@ -1184,6 +1184,10 @@ class DataTable(QTableView):
                     w = max(w, tw)
             cap_c = self._width_caps.get(str(df.columns[c]), cap)
             floors[c] = min(max(min_w_eff, hw), cap_c)
+            # v3.23.7 — kolom funnel ⧩ floor minimal 60px (ambang
+            # hit-test klik funnel — seksi < 60 = funnel tak bisa diklik)
+            if str(df.columns[c]) in self._hf_cols:
+                floors[c] = max(floors[c], 60)
             widths[c] = min(w, cap_c)
         # Basis visibilitas responsive:
         # - override USER (menu Kolom) dihormati penuh (tak ada auto-hide)
@@ -1200,17 +1204,19 @@ class DataTable(QTableView):
                     hidden_now.add(c)
         vis2 = [c for c in visible if c not in hidden_now]
         # v3.23.7 — LOOP sembunyikan-sekunder → fit → ulang: sembunyikan
-        # kolom narrow_hide SATU-SATU (urutan list) HINGGA hasil fit final
-        # benar-benar muat viewport. Dulu pemicu sembunyi = Σfloor awal
-        # sehingga kasus "Σfloor ≤ avail tapi Σfinal > avail" (sisa 1-15px
-        # setelah pass-2 tanpa slack) lolos → scrollbar tipis menjijikkan;
-        # dan daftar narrow_hide lama deviasi berisi kolom yang memang
-        # sudah tidak tampak → tak ada yg bisa disembunyikan di 1024px.
+        # kolom narrow_hide SATU-SATU (urutan list) HINGGA (a) hasil fit
+        # final muat viewport DAN (b) TIDAK ada header ter-elide (lebih
+        # baik menyembunyikan kolom sekunder lagi daripada memotong
+        # judul kolom — task §3 "kolom sekunder lebar compact tetap
+        # terbaca"). Bila kandidat sekunder habis (semua kolom tinggal
+        # inti) elision diterima sebagai jalan terakhir (matrix ekstrem).
         # Override user (menu Kolom) mem-break loop — pilihan user final.
         while self._user_cols is None:
             widths_f = self._fit_widths(vis2, widths, floors, avail,
                                         prio, min_w_eff)
-            if sum(widths_f.values()) <= avail or not self._narrow_hide:
+            elided = [c for c in vis2 if widths_f[c] < floors[c]]
+            if (sum(widths_f.values()) <= avail and not elided) \
+                    or not self._narrow_hide:
                 break
             cand = None
             for nh in self._narrow_hide:
@@ -1230,8 +1236,15 @@ class DataTable(QTableView):
         self._in_fit = True
         try:
             for c in visible:
+                # v3.23.7 — kolom internal '__*' TIDAK pernah di-unhide
+                # oleh Pasang (jalur data-kosong→berisi bisa meninggalkan
+                # __iid ikut ter-restore visible dari state basi).
+                if str(df.columns[c]).startswith("__"):
+                    continue
                 self.setColumnHidden(c, c in hidden_now)
             for c in vis2:
+                if str(df.columns[c]).startswith("__"):
+                    continue
                 self.setColumnWidth(c, widths[c])
         finally:
             self._in_fit = False
@@ -1253,10 +1266,16 @@ class DataTable(QTableView):
         terlebar non-prioritas supaya scrollbar 1-15px hilang.
         """
         if not vis2 or avail <= 0:
-            return {c: widths[c] for c in vis2}
+            return {c: max(widths[c], floors[c]) for c in vis2}
+        # v3.23.7 FIX: floor diterapkan SEBELUM cek muat — dulu jalur
+        # tanpa-scale mengembalikan lebar konten mentah (kolom 'IN'
+        # rekap 49px → funnel ⧩ di bawah ambang hit-test 60px). Bila
+        # Σfloor-an MASIH > avail, jatuh ke jalur scale (pass-2/3 cukur).
+        floored = {c: max(widths[c], floors[c]) for c in vis2}
+        if sum(floored.values()) <= avail:
+            return floored
+        widths = floored
         total_w = sum(widths[c] for c in vis2)
-        if total_w <= avail:
-            return {c: widths[c] for c in vis2}
         scale = avail / total_w
         raw: dict[int, float] = {}
         for c in vis2:
@@ -1299,20 +1318,31 @@ class DataTable(QTableView):
                 break
         # pass-3: sisa kelebihan (semua di floor) → cukur dari kolom
         # terlebar NON-PRIORITAS dulu (kolom prioritas dijaga terbaca),
-        # lantai elision ~72% floor (header boleh ter-elide — tooltip
-        # menampilkan teks utuh; task §3: "elision dan tooltip").
-        # Terjadi hanya di kombinasi ekstrem (1024px @zoom ≥100% dgn 12
-        # kolom inti — mathematically tak muat tanpa elision).
+        # preferensi kolom TANPA funnel ⧩ (zona funnel + judul layak
+        # dibaca penuh; kolom funnel dicukur terakhir), lantai elision
+        # ~72% floor (header boleh ter-elide — tooltip menampilkan teks
+        # utuh; task §3: "elision dan tooltip"). Terjadi hanya bila
+        # kandidat sekunder sudah habis (matrix/kombinasi ekstrem).
         over = sum(final.values()) - avail
         guard = 0
         floor3 = max(48, round(min_w_eff * 0.72))
+        funnel_cols = self._hf_cols
         while over > 0 and guard < 4096:
             guard += 1
+            nm = {c: str(self._model.dataframe.columns[c]) for c in vis2}
+            # lantai per-kolom: kolom funnel ⧩ TIDAK boleh turun di bawah
+            # 60px (ambang hit-test klik funnel — FilterHeader._hit_funnel
+            # mengabaikan seksi < 60 → funnel mati).
+            f3 = {c: (60 if nm[c] in funnel_cols else floor3)
+                  for c in vis2}
             cands = [c for c in vis2
-                     if final[c] > floor3
-                     and str(self._model.dataframe.columns[c]) not in prio]
+                     if final[c] > f3[c]
+                     and nm[c] not in prio and nm[c] not in funnel_cols]
             if not cands:
-                cands = [c for c in vis2 if final[c] > floor3]
+                cands = [c for c in vis2
+                         if final[c] > f3[c] and nm[c] not in prio]
+            if not cands:
+                cands = [c for c in vis2 if final[c] > f3[c]]
             if not cands:
                 break
             c = max(cands, key=lambda x: final[x])
