@@ -42,6 +42,12 @@
 # detail; guard best-effort (geometry walk widget C++ mati) senyap.
 "test_ui_layout.py" = ["BLE001", "S110"]
 
+# test_zoom_fit.py (regression zoom/fit-to-width/loading v3.23.7) — gaya
+# sama dengan suite UI lain: harness defensif melaporkan cek FAIL dgn
+# detail; guard best-effort (bootstrap glvnd / wheel-event sintetis)
+# senyap.
+"test_zoom_fit.py" = ["BLE001", "S110"]
+
 # tools/profile_*.py (profiling memori/filter v3.23.4) — harness pengukur:
 # guard best-effort (RSS/deep-size bisa gagal pada objek parsial) TIDAK
 # boleh menghentikan pengukuran fase berikutnya.
@@ -97,3 +103,8 @@
 # saat walk geometry) TIDAK boleh menghentikan audit; laporan JSON tetap
 # jujur per-temuan.
 "tools/audit_ui_layout.py" = ["BLE001", "S110"]
+
+# tools/screenshot_zoom_fit.py (bukti visual v3.23.7) — gaya sama:
+# guard best-effort (bootstrap glvnd / wait kondisi) senyap supaya
+# harness shot tetap menghasilkan bukti sebanyak mungkin.
+"tools/screenshot_zoom_fit.py" = ["BLE001", "S110"]

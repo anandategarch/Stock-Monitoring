@@ -43,7 +43,14 @@ from src.business.saldo_minus_engine import (
 )
 
 from ..theme import NEG_FG
-from ..widgets import Card, DataTable, EmptyState, FlowLayout, icon_header
+from ..widgets import (
+    Card,
+    DataTable,
+    EmptyState,
+    FlowLayout,
+    icon_header,
+    make_column_menu_button,
+)
 from .common import payload_to_df
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt.nominal")
@@ -155,6 +162,7 @@ class NominalViewQt(QWidget):
         btn_kat_reset.clicked.connect(self._reset_kategori)
         r1.addWidget(btn_kat_reset)
         r1.addStretch(1)
+        r1.addWidget(make_column_menu_button(lambda: self._tbl1))
         btn1 = QPushButton("↔ Auto-Fit")
         btn1.clicked.connect(lambda: self._autofit(self._tbl1))
         r1.addWidget(btn1)
@@ -183,6 +191,15 @@ class NominalViewQt(QWidget):
             tooltip="Pasangan ber-deviasi tanpa harga di 41.09 — tidak "
                     "ikut nominal (GLOBAL — tak terikat filter kategori "
                     "tab Per Resto)"))
+        # v3.23.7 — task §3: toolbar kecil utk tabel tanpa-harga
+        # (menu Kolom + Auto-Fit — konsisten dgn kartu Per Resto).
+        r2 = FlowLayout()
+        r2.addStretch(1)
+        r2.addWidget(make_column_menu_button(lambda: self._tbl2))
+        btn2 = QPushButton("↔ Auto-Fit")
+        btn2.clicked.connect(lambda: self._autofit(self._tbl2))
+        r2.addWidget(btn2)
+        cl2.addLayout(r2)
         self._tbl2 = DataTable()
         self._tbl2.setup_header_filters(
             [c[0] if isinstance(c, tuple) else c for c in NOHARGA_COLUMNS],
@@ -208,6 +225,13 @@ class NominalViewQt(QWidget):
         self._kpi_minus.setObjectName("hint")
         self._kpi_minus.setWordWrap(True)
         cl3.addWidget(self._kpi_minus)
+        r3 = FlowLayout()
+        r3.addStretch(1)
+        r3.addWidget(make_column_menu_button(lambda: self._tbl3))
+        btn3 = QPushButton("↔ Auto-Fit")
+        btn3.clicked.connect(lambda: self._autofit(self._tbl3))
+        r3.addWidget(btn3)
+        cl3.addLayout(r3)
         self._tbl3 = DataTable()
         self._tbl3.double_clicked.connect(self._on_double_minus)
         self._tbl3.setup_header_filters(
@@ -517,7 +541,9 @@ class NominalViewQt(QWidget):
         model.set_row_colors(_row_colors)
         model.set_numeric_columns(
             [c for c in col_ids if c not in ("Resto",)])
-        self._tbl1.set_dataframe(df, narrow_hide=["Biaya Packaging"])
+        self._tbl1.set_dataframe(
+            df, narrow_hide=["Biaya Packaging"],
+            priority_cols=["Resto", "Nominal Deviasi", "COM Deviasi"])
         self._foot1.setText(payload.get("status", ""))
 
     def _render_noharga(self, nh_df) -> None:
@@ -607,7 +633,9 @@ class NominalViewQt(QWidget):
         model.set_numeric_columns(
             ["Qty Mulai Minus", "Mulai Minus", "Durasi", "Min Qty",
              "Max Qty"])
-        self._tbl3.set_dataframe(df, narrow_hide=["Keterangan"])
+        self._tbl3.set_dataframe(
+            df, narrow_hide=["Keterangan"],
+            priority_cols=["Resto", "Nama Barang", "Mulai Minus"])
         self._foot3.setText((payload or {}).get("status", ""))
         self._kpi_minus.setText((payload or {}).get("kpi", ""))
 
@@ -742,7 +770,9 @@ class NominalViewQt(QWidget):
             saldo_sistem_mode=self.ctx.shared_saldo_mode.mode)
 
     def _autofit(self, tbl: DataTable) -> None:
-        tbl._fit_cache.clear()
+        # v3.23.7 — FIX BUG LATEN: _fit_cache dihapus audit v3.23.5
+        # tapi .clear() tersisa → '↔ Auto-Fit' AttributeError.
+        tbl._pending_fit = True
         tbl._auto_columns()
 
 

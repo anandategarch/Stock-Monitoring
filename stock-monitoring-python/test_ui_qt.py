@@ -288,6 +288,16 @@ def main() -> int:
     # --- isolasi state app (followup.json & kategori_seen.json) -----
     import src.ui.followup as _fu
     _fu._BASE = tmpdir  # store test tulis followup.json di tmpdir
+    # v3.23.7-g — ISOLASI SEBENARNYA: AppContext memakai FollowUpStore
+    # BUSINESS (state.py import dari src.business.followup) — path-nya
+    # dibaca dari _BASE modul BUSINESS saat load/save. Patch _fu._BASE
+    # (namespace ui) TIDAK menyentuhnya → tanpa patch ini, centang ✓ §F
+    # menulis followup.json ke REPO (terbukti: file muncul di repo pasca
+    # run) dan suite lain yang meninggalkan entri NON-KOSONG memecahkan
+    # F2 run berikutnya ('dari 1' — store berisi entri sisa).
+    import src.business.followup as _bfu
+    _orig_bfu_base = _bfu._BASE
+    _bfu._BASE = tmpdir  # v3.23.7-g — store BUSINESS (dipakai AppContext)
 
     # Dataset mock dibuat SEKARANG (sebelum MainWindow) supaya config
     # view bisa diarahkan ke mock config SEBELUM pipeline mengirim
@@ -911,6 +921,7 @@ def main() -> int:
     finally:
         # Pulihkan patch config_path view (kebersihan proses)
         try:
+            _bfu._BASE = _orig_bfu_base  # v3.23.7-g — pulihkan path store bisnis
             _cvmod.config_path = _orig_cfg_path
         except Exception:
             pass

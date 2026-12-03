@@ -48,6 +48,7 @@ from ..widgets import (
     WLabel,
     icon_header,
     info_box,
+    make_column_menu_button,
     warn_box,
 )
 from .common import payload_to_df
@@ -183,6 +184,15 @@ class InSelisihViewQt(QWidget):
         btn_reset = QPushButton("✕ Reset Filter")
         btn_reset.clicked.connect(self._reset)
         row.addWidget(btn_reset)
+        self._btn_cols = make_column_menu_button(lambda: self._table)
+        self._btn_fit = QPushButton("↔ Auto-Fit")
+        self._btn_fit.setToolTip(
+            "Hitung ulang lebar kolom agar pas viewport")
+        self._btn_fit.clicked.connect(
+            lambda: (setattr(self._table, '_pending_fit', True),
+                     self._table._auto_columns()))
+        row.addWidget(self._btn_cols)
+        row.addWidget(self._btn_fit)
         self._btn_export = QPushButton("💾 Export Excel")
         self._btn_export.clicked.connect(self._on_export)
         row.addWidget(self._btn_export)
@@ -526,7 +536,11 @@ class InSelisihViewQt(QWidget):
         # Tanggal sort KRONOLOGIS ('25•' dulu — parity _parse_tgl_chrono)
         model.set_sort_parser("Tanggal", _tgl_chrono_key)
         self._table.set_dataframe(
-            df, narrow_hide=["Kode IT/RI", "Catatan Audit"])
+            df,
+            narrow_hide=["Kode IT/RI", "Catatan Audit", "Satuan",
+                         "KATEGORI", "PO Menunggu", "Saldo", "COM"],
+            priority_cols=["Resto", "Tanggal", "Nama Barang",
+                           "Selisih IN", "Hasil Audit"])
         self._footer.setText(payload.get("status", ""))
         self._render_scores(payload.get("resto_scores") or [])
 

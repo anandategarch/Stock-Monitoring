@@ -50,6 +50,7 @@ from ..widgets import (
     ask_yes_no,
     icon_header,
     info_box,
+    make_column_menu_button,
     warn_box,
 )
 from .common import payload_to_df
@@ -109,6 +110,7 @@ class FollowUpViewQt(QWidget):
         self._btn_clear.setObjectName("danger")
         self._btn_clear.clicked.connect(self._on_clear)
         row.addWidget(self._btn_clear)
+        row.addWidget(make_column_menu_button(lambda: self._table))
         cl.addLayout(row)
         self._table = DataTable()
         model = self._table.model_()
@@ -219,7 +221,11 @@ class FollowUpViewQt(QWidget):
             [c for c in col_ids if c not in
              ("✓", "Resto", "Nama Barang", "Keterangan", "Asal",
               "Status TL", "PIC", "Ditambahkan", "Cek FU")])
-        self._table.set_dataframe(df, narrow_hide=["SO", "DEVIASI"])
+        self._table.set_dataframe(
+            df, narrow_hide=["SO", "DEVIASI", "Satuan", "KATEGORI",
+                             "Ditambahkan", "PIC"],
+            priority_cols=["✓", "Resto", "Nama Barang", "Status TL",
+                           "Asal"])
         # heading tanggal dinamis ('23'..'27' / '31•' — parity v3.9.6)
         self._refresh_date_headings(rows)
         n_res = sum(1 for v in resolved_iid.values() if v)

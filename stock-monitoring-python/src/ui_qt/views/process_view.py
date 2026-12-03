@@ -109,6 +109,15 @@ class ProcessViewQt(QWidget):
         self._lbl_status = QLabel("Siap.")
         self._lbl_status.setObjectName("muted")
         row.addWidget(self._lbl_status, 1)
+        # v3.23.7 — task §5: TAHAP pipeline saat ini — baris log
+        # TERAKHIR saat worker berjalan (nama tahap aktual: 'Loading
+        # master data…', 'Pivot + running stock…', dll). Persentase
+        # TIDAK dipalsukan — pembacaan file besar tak terdefinisi
+        # bobotnya; yang jujur: nama tahap + waktu berjalan (KPI).
+        self._lbl_stage = QLabel("")
+        self._lbl_stage.setObjectName("hint")
+        self._lbl_stage.hide()
+        row.addWidget(self._lbl_stage, 2)
         c1.add_layout(row)
         root_v.addWidget(c1)
 
@@ -272,6 +281,7 @@ class ProcessViewQt(QWidget):
         self.ctx.is_running = True
         self._worker = PipelineWorker(parent=self)
         self._worker.log_line.connect(self.ctx.log)
+        self._worker.log_line.connect(self._on_stage_log)
         self._worker.done.connect(self._on_done)
         self._worker.failed.connect(self._on_failed)
         self._worker.stopped.connect(self._on_stopped)
@@ -289,8 +299,25 @@ class ProcessViewQt(QWidget):
         self._btn_run.setEnabled(True)
         self._btn_stop.setEnabled(False)
         self._prog.hide()          # v3.23.6 — loading indeterminate OFF
+        self._lbl_stage.hide()     # v3.23.7 — tahap terakhir tak relevan
         self._timer.stop()
         self.ctx.is_running = False
+
+    def _on_stage_log(self, line: str) -> None:
+        """v3.23.7 — task §5: baris log terbaru = nama tahap aktual
+        (tampil HANYA saat pipeline berjalan; dibersihkan di _finish
+        supaya tak ada 'tahap' nyangkut saat idle)."""
+        if self._worker is None:
+            return
+        text = str(line).strip()
+        if not text:
+            return
+        # elide manual: potong baris log panjang (stack/path) supaya
+        # kartu kontrol tak melar
+        if len(text) > 96:
+            text = text[:93] + "…"
+        self._lbl_stage.setText(f"⚙ {text}")
+        self._lbl_stage.show()
 
     def _on_done(self, result: dict) -> None:
         self._finish()

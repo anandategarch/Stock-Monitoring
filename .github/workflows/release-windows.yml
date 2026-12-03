@@ -115,7 +115,9 @@ jobs:
         run: |
           .venv/bin/python -m compileall -q src run_app.py build_exe.py \
             test_ui_redesign.py test_mock.py test_ui_qt.py test_ui_layout.py \
-            test_engine_parity.py test_calc_audit.py screenshot_ui.py
+            test_zoom_fit.py \
+            test_engine_parity.py test_calc_audit.py screenshot_ui.py \
+            tools/screenshot_zoom_fit.py
           echo "py_compile OK"
 
       - name: Validasi config.json
@@ -143,7 +145,12 @@ jobs:
         run: |
           QT_QPA_PLATFORM=offscreen .venv/bin/python test_ui_layout.py
 
-      - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 3 zoom × kosong/termuat + dataset besar)
+      - name: Regression zoom+fit+loading (v3.23.7 — default 70% + toolbar −/70%/+/Reset + fit-to-width 12 kombinasi + loading UX)
+        timeout-minutes: 10
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python test_zoom_fit.py
+
+      - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15
         run: |
           QT_QPA_PLATFORM=offscreen .venv/bin/python tools/audit_ui_layout.py \
@@ -155,6 +162,20 @@ jobs:
         with:
           name: ui-audit-v3.23.6
           path: ${{ runner.temp }}/ui-audit-v3.23.6/**
+          retention-days: 30
+
+      - name: Screenshot zoom-fit v3.23.7 (bukti visual zoom 70% + fit-to-width — 10 tab × 3 resolusi × 70/80/100/120 + state kosong)
+        timeout-minutes: 15
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python tools/screenshot_zoom_fit.py \
+            --out "$RUNNER_TEMP/ui-zoom-fit-v3.23.7"
+
+      - name: Upload screenshot zoom-fit (artifact ui-zoom-fit-v3.23.7)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-zoom-fit-v3.23.7
+          path: ${{ runner.temp }}/ui-zoom-fit-v3.23.7/**
           retention-days: 30
 
       - name: Parity engine Tk↔Qt (src/business — satu definisi + identik nilai-per-nilai)

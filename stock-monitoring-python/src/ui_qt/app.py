@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QStatusBar,
     QTabWidget,
+    QToolButton,
     QWidget,
 )
 
@@ -44,7 +45,7 @@ from .views.nominal_view import NominalViewQt
 from .views.pivot_view import PivotViewQt
 from .views.process_view import ProcessViewQt
 from .views.rincian_po_view import RincianPoViewQt
-from .zoom import ZoomManager
+from .zoom import DEFAULT_PCT, MAX_PCT, MIN_PCT, ZoomManager
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt")
 
@@ -100,6 +101,11 @@ class MainWindow(QMainWindow):
         self._wire_ctx()
 
         self._zoom = ZoomManager(QApplication.instance(), self)
+        # v3.23.7 — task §2: kontrol zoom TOOLBAR [−][70%][+][Reset];
+        # label & status enable disinkronkan dari signal ``changed``
+        # (dipancarkan setiap level berubah, termasuk apply startup 70%).
+        self._zoom.changed.connect(self._on_zoom_changed)
+        self._on_zoom_changed(self._zoom.pct())
         from PySide6.QtGui import QShortcut
         for seq, fn in (("Ctrl++", self._zoom_in),
                         ("Ctrl+=", self._zoom_in),
@@ -164,6 +170,49 @@ class MainWindow(QMainWindow):
         self._act_export.setShortcut(QKeySequence("Ctrl+E"))
         self._act_export.triggered.connect(self._on_export)
         bar.addAction(self._act_export)
+        # v3.23.7 — task §2: kontrol zoom ringkas [−][70%][+][Reset]
+        # (Ctrl+wheel / Ctrl± / Ctrl+0 tetap berlaku). Desain ringkas:
+        # tombol −/+ fixed sempit, label persen chip gelap tetap 52px
+        # supaya angka tidak melompat; − disabled @70%, + disabled @200%.
+        bar.addSeparator()
+        self._btn_zoom_out = QToolButton(bar)
+        self._btn_zoom_out.setText("−")
+        self._btn_zoom_out.setFixedWidth(30)
+        self._btn_zoom_out.setToolTip(
+            "Perkecil tampilan 10% (Ctrl+− / Ctrl+scroll). "
+            f"Batas bawah {MIN_PCT}%.")
+        self._btn_zoom_out.clicked.connect(lambda: self._zoom.zoom(-1))
+        bar.addWidget(self._btn_zoom_out)
+        self._lbl_zoom = QLabel(f"{DEFAULT_PCT}%")
+        self._lbl_zoom.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._lbl_zoom.setFixedWidth(52)
+        self._lbl_zoom.setToolTip(
+            "Tingkat zoom tampilan saat ini (70%–200%)")
+        self._lbl_zoom.setStyleSheet(
+            "color: #f1f5f9; background: #1e293b; border-radius: 6px;"
+            " padding: 2px 4px; font-weight: 700; border: none;")
+        bar.addWidget(self._lbl_zoom)
+        self._btn_zoom_in = QToolButton(bar)
+        self._btn_zoom_in.setText("+")
+        self._btn_zoom_in.setFixedWidth(30)
+        self._btn_zoom_in.setToolTip(
+            "Perbesar tampilan 10% (Ctrl++ / Ctrl+scroll). "
+            f"Batas atas {MAX_PCT}%.")
+        self._btn_zoom_in.clicked.connect(lambda: self._zoom.zoom(1))
+        bar.addWidget(self._btn_zoom_in)
+        self._btn_zoom_reset = QToolButton(bar)
+        self._btn_zoom_reset.setText("Reset")
+        self._btn_zoom_reset.setToolTip(
+            "Kembali ke zoom default 70% (Ctrl+0)")
+        self._btn_zoom_reset.clicked.connect(lambda: self._zoom.reset())
+        bar.addWidget(self._btn_zoom_reset)
+
+    def _on_zoom_changed(self, pct: int) -> None:
+        """Sinkron kontrol zoom toolbar dgn ZoomManager (label persen
+        + status enable − / + sesuai batas MIN_PCT/MAX_PCT)."""
+        self._lbl_zoom.setText(f"{pct}%")
+        self._btn_zoom_out.setEnabled(pct > MIN_PCT)
+        self._btn_zoom_in.setEnabled(pct < MAX_PCT)
 
     def _build_tabs(self) -> None:
         self._tabs = QTabWidget(self)
@@ -712,7 +761,9 @@ def main() -> int:
     app.setStyleSheet(QSS)
     app.setApplicationName(APP_TITLE)
     win = MainWindow()
-    win._zoom.set_level(80)   # default 80% (parity UI_ZOOM lama)
+    # v3.23.7 — default startup zoom 70% kini diterapkan DI KONSTRUKTOR
+    # ZoomManager (DEFAULT_PCT; tanpa persist — cold startup selalu 70%,
+    # tidak dipengaruhi zoom sesi sebelumnya). Dulu: set_level(80).
     if _SMOKE:
         return _smoke_test_mode(app, win)
     win.show()

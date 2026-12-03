@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMenu,
+    QProgressBar,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -681,6 +682,20 @@ class DeviasiViewQt(QWidget):
         self._btn_full = QPushButton("⛶ Layar Penuh")
         self._btn_full.clicked.connect(self._toggle_fullscreen)
         tb.addWidget(self._btn_full)
+        # v3.23.7 — task §5 loading UX: indikator LOKAL saat compute
+        # deviasi berjalan (recompute pivot/filter) — indeterminate
+        # jujur (persentase tak terdefinisi), hilang saat selesai/gagal,
+        # TIDAK modal (tab lain tetap bisa dipakai).
+        self._prog = QProgressBar()
+        self._prog.setRange(0, 0)
+        self._prog.setTextVisible(False)
+        self._prog.setFixedWidth(90)
+        self._prog.hide()
+        tb.addWidget(self._prog)
+        self._lbl_busy = QLabel("Menghitung…")
+        self._lbl_busy.setObjectName("muted")
+        self._lbl_busy.hide()
+        tb.addWidget(self._lbl_busy)
         tl.addLayout(tb)
 
         self._table = DataTable()
@@ -711,6 +726,20 @@ class DeviasiViewQt(QWidget):
     def _funnel_cols(self) -> set[str]:
         return {c[0] for c in self.engine.COLUMNS
                 if c[0] not in ("✓",)}
+
+    def _busy_on(self, text: str = "Menghitung…") -> None:
+        """v3.23.7 — nyalakan indikator lokal (progress indeterminate
+        + teks pekerjaan) selama compute deviasi berjalan."""
+        self._lbl_busy.setText(text)
+        self._prog.show()
+        self._lbl_busy.show()
+
+    def _busy_off(self) -> None:
+        """v3.23.7 — matikan indikator lokal (dipanggil di SEMUA jalur
+        akhir: sukses / gagal / hasil-basi-dibuang) — tak ada spinner
+        abadi."""
+        self._prog.hide()
+        self._lbl_busy.hide()
 
     def _refresh_legend(self) -> None:
         self._legend.setText(
@@ -852,6 +881,7 @@ class DeviasiViewQt(QWidget):
             self._pending = True
             return
         self._busy = True
+        self._busy_on()
         self._gen = getattr(self, "_gen", 0) + 1
         gen = self._gen
         st = {
@@ -899,6 +929,7 @@ class DeviasiViewQt(QWidget):
                 # di-FLUSH utk data/state TERBARU (dulu _pending ikut
                 # dibuang → render dataset baru tak pernah jalan).
                 self._busy = False
+                self._busy_off()
                 if self._pending:
                     self._pending = False
                     self._refresh()
@@ -909,6 +940,7 @@ class DeviasiViewQt(QWidget):
             # v3.23.5 — AUDIT FIX 2-a#3: antrean request terbaru tetap
             # dijalankan pasca-error worker lama (dulu dibuang).
             self._busy = False
+            self._busy_off()
             self._footer.setText(f"⚠ Gagal menghitung deviasi: {err}")
             if self._pending:
                 self._pending = False
@@ -934,6 +966,7 @@ class DeviasiViewQt(QWidget):
     # ============================================================
     def _render_rows(self, payload: dict) -> None:
         self._busy = False
+        self._busy_off()
         eng = self.engine
         items = payload.get("items", [])
         col_ids = [c[0] for c in eng.COLUMNS]
@@ -1034,9 +1067,17 @@ class DeviasiViewQt(QWidget):
         visible = [c for c in col_ids if c not in self._hidden_cols]
         # AUDIT FIX: __iid/__fp TIDAK ikut visible (dulu kolom sampah
         # row-key + fingerprint md5 TAMPIL di ujung kanan tabel).
+        # v3.23.7 — task §3 fit-to-width: priority = kolom inti analisa
+        # (tak pernah disembunyikan otomatis + menyusut paling sedikit);
+        # narrow_hide diperluas dgn kolom sekunder (Satuan/Rank/Dev to
+        # BOM%/Sistem) supaya tabel 16 kolom muat viewport laptop
+        # 1366/1024 — kolom tsb tetap bisa diaktifkan via menu ◱ Kolom.
         self._table.set_dataframe(
             df, visible_cols=visible,
-            narrow_hide=["Nominal", "Dev. Bulan Lalu"])
+            narrow_hide=["Nominal", "Dev. Bulan Lalu", "Satuan", "Rank",
+                         "Dev to BOM%", "Sistem"],
+            priority_cols=["Nama Barang", "Resto", "SO_H", "In_H",
+                           "Deviasi", "CEK"])
         # CEK tooltip per sel = raw text (via data override sederhana:
         # kolom CEK berisi DISPLAY; tooltip mentah disuntik lewat
         # model tooltip fn khusus di bawah)
@@ -1516,7 +1557,10 @@ class DeviasiViewQt(QWidget):
         self._sort_by("CEK", reverse=False, parse=parse)
 
     def _auto_fit(self) -> None:
-        self._table._fit_cache.clear()
+        # v3.23.7 — FIX BUG LATEN: _fit_cache dihapus audit v3.23.5
+        # (field mati) tapi pemanggilan .clear() tersisa → tombol
+        # '↔ Auto-Fit' melempar AttributeError setiap kali diklik.
+        self._table._pending_fit = True
         self._table._auto_columns()
 
     def _open_column_menu(self) -> None:
@@ -1556,6 +1600,10 @@ class DeviasiViewQt(QWidget):
             name = str(c)
             model_visible = name in visible or name in ("✓", "__iid", "__fp")
             self._table.setColumnHidden(i, not model_visible)
+        # v3.23.7 — pilihan menu kolom = override USER: bekukan
+        # visibilitas ini (di-fit-width tak akan menyembunyikan ulang
+        # kolom yang barusan dimunculkan user saat resize/zoom).
+        self._table._seed_user_cols()
 
     # ============================================================
     # Fullscreen (parity ⛶ clone Tk — reparent tabel asli)

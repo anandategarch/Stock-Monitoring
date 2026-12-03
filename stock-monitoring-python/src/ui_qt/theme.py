@@ -9,6 +9,14 @@ Token tambahan khusus Stock Monitoring: pewarnaan sel minus merah, zero
 abu, highlight kolom Deviasi/SO_H (amber lembut #fef3c7), dan palet label
 CEK yang mengikuti cek_filter.CEK_LABEL_COLORS (single-source — view Qt
 TIDAK mendefinisikan ulang warna label).
+
+v3.23.7 — task §6 (zoom proporsional, bukan font saja): QSS dibangun
+``build_qss(base_px)`` dari template dgn token padding/min-height yang
+diskalakan proporsional (k = px/UI_FONT_PX). Konstanta ``QSS`` tetap
+tersedia (identik ``build_qss(UI_FONT_PX)``) utk kompatibilitas import
+lama (app.main, test). Token: padding tombol/field/header/tab/menu/
+tooltip, min-height progress bar — semuanya mengikuti zoom supaya ikon,
+padding dan tombol tetap seimbang dengan font.
 """
 from __future__ import annotations
 
@@ -77,13 +85,28 @@ def set_current_font_px(px: int) -> None:
     _CURRENT_PX = max(8, min(28, int(px)))
 
 
+def font_scale() -> float:
+    """Faktor skala zoom aktif (1.0 = 100%) — basis penskalaan token
+    padding/ikon/tinggi-baris (v3.23.7)."""
+    return _CURRENT_PX / UI_FONT_PX
+
+
+def _kv(v: int, k: float) -> int:
+    """Skala token px proporsional (k=1 → identik; min 0)."""
+    return v if k == 1.0 else max(0, round(v * k))
+
+
 # ============================================================
-# QSS GLOBAL
+# QSS GLOBAL — template dgn token ter-skala (v3.23.7)
 # ============================================================
-QSS = f"""
+# Braces CSS diganda ({{ }}) — template diisi via .format(); token
+# {x_pv}/{x_ph} = padding vertikal/horizontal berskala zoom. Pada
+# k=1 (12px) hasil SAMA PERSIS dengan QSS lama (tanpa regresi visual
+# pada 100%).
+_QSS_TEMPLATE = """
 * {{
     font-family: {UI_FONT_FAMILY};
-    font-size: {UI_FONT_PX}px;
+    font-size: {font_px}px;
 }}
 QMainWindow {{ background: {C_BG}; }}
 QFrame#card {{
@@ -102,7 +125,7 @@ QLabel#cardTitle {{
     background: transparent;
     border: none;
 }}
-QLabel#hint {{ color: {C_TEXT_MUTED}; background: transparent; border: none; font-size: 11px; }}
+QLabel#hint {{ color: {C_TEXT_MUTED}; background: transparent; border: none; font-size: {minor_px}px; }}
 QLabel#muted {{ color: {C_TEXT_MUTED}; background: transparent; border: none; }}
 QLabel#emptyTitle {{
     color: {C_TEXT_MUTED};
@@ -121,7 +144,7 @@ QPushButton {{
     background: #ffffff;
     border: 1px solid {C_BORDER};
     border-radius: 6px;
-    padding: 6px 14px;
+    padding: {btn_pv}px {btn_ph}px;
 }}
 QPushButton:hover {{ border-color: #94a3b8; background: #f8fafc; }}
 QPushButton:focus {{ border-color: {C_ACCENT}; }}
@@ -145,7 +168,7 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
     background: #ffffff;
     border: 1px solid {C_BORDER};
     border-radius: 6px;
-    padding: 3px 8px;
+    padding: {fld_pv}px {fld_ph}px;
 }}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border-color: {C_ACCENT}; }}
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: #94a3b8; background: #f1f5f9; }}
@@ -172,16 +195,16 @@ QHeaderView::section {{
     border: none;
     border-right: 1px solid {C_BORDER};
     border-bottom: 1px solid {C_BORDER};
-    padding: 6px 8px;
+    padding: {hdr_pv}px {hdr_ph}px;
     font-weight: {UI_HEADER_WEIGHT};
 }}
-QTableView::item {{ padding: 3px 8px; }}
+QTableView::item {{ padding: {itm_pv}px {itm_ph}px; }}
 
 QTabWidget::pane {{ border: 1px solid {C_BORDER}; border-radius: 6px; background: {C_BG}; top: -1px; }}
 QTabBar::tab {{
     background: #e2e8f0;
     color: {C_TAB_IDLE_FG};
-    padding: 7px 10px;
+    padding: {tab_pv}px {tab_ph}px;
     margin-right: 2px;
     border-top-left-radius: 6px;
     border-top-right-radius: 6px;
@@ -193,7 +216,7 @@ QProgressBar {{
     border-radius: 6px;
     background: #ffffff;
     text-align: center;
-    min-height: 18px;
+    min-height: {prog_h}px;
 }}
 QProgressBar::chunk {{ background: {C_ACCENT}; border-radius: 5px; }}
 
@@ -201,23 +224,24 @@ QPlainTextEdit#log {{
     background: #0b1220;
     color: #cbd5e1;
     font-family: "Consolas", "DejaVu Sans Mono", monospace;
-    font-size: 11px;
+    font-size: {minor_px}px;
     border: 1px solid {C_BORDER};
     border-radius: 6px;
 }}
 QTextBrowser {{ background: #ffffff; border: 1px solid {C_BORDER}; border-radius: 6px; }}
 
-QToolBar {{ background: {C_HEADER}; border: none; padding: 4px 8px; spacing: 8px; }}
+QToolBar {{ background: {C_HEADER}; border: none; padding: {tb_pv}px {tb_ph}px; spacing: 8px; }}
 QToolBar QToolButton {{
     background: transparent;
     color: #f1f5f9;
     border: none;
     border-radius: 6px;
-    padding: 6px 12px;
-    font-size: 12px;
+    padding: {tlb_pv}px {tlb_ph}px;
+    font-size: {font_px}px;
 }}
 QToolBar QToolButton:hover {{ background: #1e293b; }}
 QToolBar QToolButton:pressed {{ background: #334155; }}
+QToolBar QToolButton:disabled {{ color: #64748b; }}
 QToolBar::separator {{ background: #334155; width: 1px; margin: 6px 4px; }}
 
 QStatusBar {{ background: {C_CARD}; border-top: 1px solid {C_BORDER}; color: {C_TEXT_MUTED}; }}
@@ -246,30 +270,49 @@ QMenu {{
     border: 1px solid {C_BORDER};
     border-radius: 6px;
 }}
-QMenu::item {{ padding: 5px 24px 5px 12px; }}
+QMenu::item {{ padding: {mnu_pt}px {mnu_pr}px {mnu_pb}px {mnu_pl}px; }}
 QMenu::item:selected {{ background: {SELECT_BG}; color: {SELECT_FG}; }}
+QMenu::separator {{ height: 1px; background: {C_BORDER}; margin: 4px 8px; }}
 
 QToolTip {{
     background: #0f172a;
     color: #f1f5f9;
     border: 1px solid #334155;
-    padding: 4px 8px;
+    padding: {tb_pv}px {tb_ph}px;
     border-radius: 4px;
 }}
 """
 
 
-# QSS diskalakan utk zoom (pola Waste v2.19.4): token font-size di QSS
-# diganti proporsional. Substitusi MINOR (11px) DULU baru DASAR — urutan
-# penting saat px baru = 11.
 def build_qss(base_px: int | None = None) -> str:
-    """Bangun QSS dgn font dasar diskalakan (zoom Ctrl+scroll)."""
+    """Bangun QSS dgn font dasar + token padding/min-height diskalakan
+    (zoom Ctrl+scroll — v3.23.7 proporsional, bukan font saja)."""
     if base_px is None:
         base_px = current_font_px()
     px = max(8, min(28, int(base_px)))
-    if px == UI_FONT_PX:
-        return QSS
+    k = px / UI_FONT_PX
     minor = max(9, round(px * 11 / 12))
-    return (QSS
-            .replace("font-size: 11px;", f"font-size: {minor}px;")
-            .replace(f"font-size: {UI_FONT_PX}px;", f"font-size: {px}px;"))
+    return _QSS_TEMPLATE.format(
+        C_BG=C_BG, C_CARD=C_CARD, C_HEADER=C_HEADER, C_BORDER=C_BORDER,
+        C_TEXT_MUTED=C_TEXT_MUTED, C_ACCENT=C_ACCENT,
+        C_ACCENT_HOVER=C_ACCENT_HOVER, C_TAB_IDLE_FG=C_TAB_IDLE_FG,
+        SELECT_BG=SELECT_BG, SELECT_FG=SELECT_FG, ZEBRA_EVEN=ZEBRA_EVEN,
+        UI_FONT_FAMILY=UI_FONT_FAMILY, UI_HEADER_WEIGHT=UI_HEADER_WEIGHT,
+        font_px=px,
+        minor_px=minor,
+        btn_pv=_kv(6, k), btn_ph=_kv(14, k),
+        fld_pv=_kv(3, k), fld_ph=_kv(8, k),
+        hdr_pv=_kv(6, k), hdr_ph=_kv(8, k),
+        itm_pv=_kv(3, k), itm_ph=_kv(8, k),
+        tab_pv=_kv(7, k), tab_ph=_kv(10, k),
+        prog_h=_kv(18, k),
+        tb_pv=_kv(4, k), tb_ph=_kv(8, k),
+        tlb_pv=_kv(6, k), tlb_ph=_kv(12, k),
+        mnu_pt=_kv(5, k), mnu_pr=_kv(24, k),
+        mnu_pb=_kv(5, k), mnu_pl=_kv(12, k),
+        tip_pv=_kv(4, k), tip_ph=_kv(8, k),
+    )
+
+
+# Konstanta legacy: QSS pada 100% (k=1) — import lama tetap hidup.
+QSS = build_qss(UI_FONT_PX)
