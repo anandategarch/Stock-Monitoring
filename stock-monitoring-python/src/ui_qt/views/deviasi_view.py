@@ -416,6 +416,15 @@ class DeviasiViewQt(QWidget):
         self._worker = None
         self._running = False
         self._col_sel: dict[str, list | None] = {}
+        # v3.23.4 — cache nilai combo kategori (profil 900k: 86% waktu
+        # filter refresh = string ops pandas 5,4jt elemen utk membangun
+        # ulang nilai combo yang TIDAK berubah antar refresh).
+        # Key: identitas objek DataFrame + satuan_mode. Invalidasi:
+        # load_data (objek baru), kategori manual (mutasi in-place —
+        # on_kategori_manual_changed), ganti satuan mode (key beda).
+        self._kat_cache_df: pd.DataFrame | None = None
+        self._kat_cache_mode: str | None = None
+        self._kat_cache_vals: tuple[list[str], bool] = ([], False)
         self._kategori_sel: str | None = None
         self._aktif_sel: str | None = None
         self._cek_sel: set[str] | None = None
@@ -713,7 +722,13 @@ class DeviasiViewQt(QWidget):
         self._mark_dirty_or_refresh()
 
     def on_kategori_manual_changed(self) -> None:
-        """Kategori manual berubah (tab Config) → refresh combo."""
+        """Kategori manual berubah (tab Config) → refresh combo.
+
+        v3.23.4 — cache combo WAJIB di-invalidasi dulu: apply_live
+        memutasi kolom KATEGORI ctx.append1_df IN-PLACE (objek sama),
+        sehingga cache identitas-objek tidak otomatis miss."""
+        self._kat_cache_df = None
+        self._kat_cache_mode = None
         self._repopulate_kategori_combo()
 
     def _on_data_ready(self) -> None:
@@ -922,13 +937,10 @@ class DeviasiViewQt(QWidget):
         # AUDIT FIX: deep-link focus_pair kini dieksekusi (dulu
         # _consume_pending_focus TIDAK PERNAH dipanggil — dead code).
         self._consume_pending_focus()
-        # AUDIT FIX: kategori combo di-repopulate SETELAH compute —
-        # _kategori_lookup baru terisi di dalam _compute_pivot (dulu
-        # combo hanya menawarkan 'Semua' + '(Tanpa Kategori)').
-        self._repopulate_kategori_combo()
-        # AUDIT FIX: deep-link focus_pair kini benar-benar dieksekusi
-        # (dulu _consume_pending_focus TIDAK PERNAH dipanggil — dead).
-        self._consume_pending_focus()
+        # v3.23.4 — duplikasi panggilan (merge artifact) dihapus:
+        # pasangan combo-repopulate + consume-focus di atas pernah
+        # terulang 2× berturut-turut (keduanya idempotent — hasil
+        # identik; profil 900k: biaya dobel = 4,1s dari 4,8s refresh).
         # pending chain (parity render_done Tk)
         if self._pending:
             self._pending = False
@@ -1013,17 +1025,37 @@ class DeviasiViewQt(QWidget):
         )
         eng = self.engine
         _kdf = eng.data
-        if (eng.data is not None and "SATUAN" in eng.data.columns
-                and "KATEGORI" in eng.data.columns):
-            _sat = eng.data["SATUAN"].astype(str).str.strip().str.upper()
-            _kdf = (eng.data[_sat == "GR"] if self.satuan_mode == "GR"
-                    else eng.data[_sat != "GR"])
         kategori_vals: list[str] = []
-        if _kdf is not None and "KATEGORI" in getattr(_kdf, "columns", []):
-            _kv = _kdf["KATEGORI"].dropna().astype(str).str.strip()
-            kategori_vals = sorted(v for v in _kv.unique() if v)
-        has_default = kategori_has_default_values(
-            _kdf.get("KATEGORI") if _kdf is not None else None)
+        has_default = False
+        # v3.23.4 — CACHE nilai combo: perhitungan mahal (astype/strip/
+        # upper pada SELURUH kolom data — profil 900k: 5,4jt string ops,
+        # 86% waktu refresh filter) hanya jalan bila (identitas objek
+        # data, satuan_mode) berubah. Refresh filter berulang → cache
+        # HIT. Bagian pemasangan combo di bawah TETAP jalan tiap kali
+        # (murah — menghormati _kategori_sel user). Invalidasi eksplisit
+        # di on_kategori_manual_changed (apply_live memutasi KATEGORI
+        # in-place pada objek yang sama).
+        if (_kdf is not None
+                and _kdf is self._kat_cache_df
+                and self._kat_cache_mode == self.satuan_mode):
+            kategori_vals, has_default = self._kat_cache_vals
+        else:
+            if (eng.data is not None and "SATUAN" in eng.data.columns
+                    and "KATEGORI" in eng.data.columns):
+                _sat = eng.data["SATUAN"].astype(str).str.strip().str.upper()
+                _kdf = (eng.data[_sat == "GR"] if self.satuan_mode == "GR"
+                        else eng.data[_sat != "GR"])
+            if _kdf is not None and "KATEGORI" in getattr(
+                    _kdf, "columns", []):
+                _kv = _kdf["KATEGORI"].dropna().astype(str).str.strip()
+                kategori_vals = sorted(v for v in _kv.unique() if v)
+            has_default = kategori_has_default_values(
+                _kdf.get("KATEGORI") if _kdf is not None else None)
+            # Key cache = identitas DATA SUMBER (eng.data), BUKAN _kdf
+            # hasil filter (objek baru tiap hitung — tidak pernah match).
+            self._kat_cache_df = eng.data
+            self._kat_cache_mode = self.satuan_mode
+            self._kat_cache_vals = (kategori_vals, has_default)
         self._cb_kategori.blockSignals(True)
         self._cb_kategori.clear()
         self._cb_kategori.addItem("Semua", None)

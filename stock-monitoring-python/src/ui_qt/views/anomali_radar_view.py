@@ -252,7 +252,14 @@ class AnomaliRadarViewQt(QWidget):
             self.saldo_sistem_mode = self.ctx.shared_saldo_mode.mode
             self._mark_or_refresh()
         elif name == "kategori":
-            val = self.ctx.shared_kategori.value()
+            # v3.23.4 — FIX BUG BASELINE (ditemukan UAT mekanisme,
+            # aturan §8: diperbaiki TERPISAH dari optimasi): `value`
+            # adalah @property SharedKategori (bukan method) — dulu
+            # dipanggil `.value()` → TypeError setiap kategori berubah
+            # dari tab deviasi; exception ditelan suppress listener →
+            # filter kategori radar TIDAK ikut berubah (link 2-arah
+            # v3.18.6 mati satu arah) sejak era v3.21 tanpa terdeteksi.
+            val = self.ctx.shared_kategori.value
             if val != self._kategori_sel:
                 self._kategori_sel = val
                 i = self._cb_kategori.findData(val)

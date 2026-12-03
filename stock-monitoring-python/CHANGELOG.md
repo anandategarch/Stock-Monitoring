@@ -1,7 +1,45 @@
 # Changelog
 
-Versi kanonik: `APP_VERSION` di `src/version.py` (v3.22.0 — dipindah dari `src/ui/app.py`; sumber tunggal netral yang dibaca UI Qt, banner pipeline, dan version-stamping EXE).
+Versi kanonik: `APP_VERSION` di `src/version.py` — sumber tunggal netral yang dibaca UI Qt, banner pipeline, dan version-stamping EXE (dipindah dari `src/ui/app.py` pada v3.22.0; riwayat pemindahan: entri v3.22.0 di bawah).
 Riwayat lengkap per-commit: `git log --oneline`.
+
+## v3.23.4 — PERFORMANCE & UAT: optimasi filter dataset besar + hemat memori + sinkron dokumentasi + real-data UAT
+
+User: *"MASTER TASK — POST v3.23.3: PERFORMANCE OPTIMIZATION, DOCUMENTATION CLEANUP & REAL DATA UAT"*. Dikerjakan bertahap di branch `quality/v3.23.4-performance-uat` — kelompok perubahan di-commit terpisah (docs → filter → memori → UAT → final report); setiap kelompok ditandai di bawah.
+
+**(1) DOKUMENTASI — sinkron versi kanonik & jumlah tab (P2, 3 temuan audit):**
+- Pembuka CHANGELOG: baris "Versi kanonik" kini NETRAL — tidak lagi menyebut "v3.22.0" yang terbaca seolah versi aktif (riwayat pemindahan versi kanonik tetap hidup di entri v3.22.0; tidak ada catatan historis yang dihapus).
+- README aplikasi: "9 tab analisa" → **"10 tab analisa"**; tabel **Tab Data** kini memuat baris 🚨 **Radar Anomali** yang sebelumnya tidak tercantum — urutan 10 tab identik `_TABS` di `src/ui_qt/app.py`: Config · Proses · Pivot Table · Deviasi GR · Deviasi PCS · Radar Anomali · Rekap Selisih IN · Nominal Deviasi · Follow Up · Rincian PO.
+- README root + aplikasi: headline "Versi terkini" → v3.23.4 (kontrak sinkron §76l suite Tk: headline README root+app WAJIB ikut APP_VERSION).
+- Verifikasi hyperlink: seluruh link relatif di README root/app ter valid (CHANGELOG.md); referensi `docs/FEATURE_PARITY.md` di FINAL_REPORT (dokumen tidak pernah ada) akan diganti matriks inline saat laporan final pekerjaan ini ditulis ulang.
+
+**(2) FILTER — optimasi dataset besar (P1):** profiling `tools/profile_filter_qt.py` (cProfile, skala 300k/900k) MEMBUKTIKAN penyebab dominan BUKAN engine (compute di worker thread hanya ~10%): **86% waktu refresh filter = `_repopulate_kategori_combo` dipanggil 2× berturut-turut** (merge artifact — idempotent, hasil identik) yang tiap panggilan melakukan `astype(str).str.strip().str.upper()` pada SELURUH kolom SATUAN+KATEGORI data (900k: 5,4jt operasi string). Fix: (a) duplikasi panggilan dihapus; (b) nilai combo di-CACHE per (identitas objek data, satuan_mode) — refresh filter berulang cache HIT; invalidasi eksplisit di `on_kategori_manual_changed` (apply_live memutasi KATEGORI in-place — tanpa invalidasi nilai baru tertutup cache) + otomatis saat load_data (objek baru). Hasil benchmark `benchmarks/benchmark_views_qt.py` (dataset sintetis identik baseline):
+
+| Skala | Filter render v3.23.3 | v3.23.4 | |
+|---|---:|---:|---|
+| 100k | 0,47 s | **0,155 s** | 3,0× |
+| 300k | 1,38 s | **0,409 s** | 3,4× |
+| 600k | 2,72 s | **0,800 s** | 3,4× |
+| 900k | 3,22 s | **0,392 s** | **8,2×** — target ≤2,5 s TERLAMPAUI |
+
+GUI-thread render saat filter: 0,04–0,28 s (dulu hingga ~2,9 s di 900k). Hasil wajib identik: `test_filter_qt.py` BARU **39 cek** — parity jalur-user vs referensi engine untuk 17 pola filter (unicode · leading zero · spasi exact · case · negatif format-ID "(1.234)" · nol · CEK · multi-select · multi-kolom · seleksi kosong · nilai tak ada · reset · kategori · aktif · NaN) + race async 6 filter beruntun (hasil = filter TERAKHIR, generation-ID membuang stale) + reset saat worker berjalan + ganti tab saat worker berjalan + cache combo konsistensi & invalidasi mutasi in-place + radar tanggal. DOKUMENTASI PERILAKU BASELINE (bukan bug baru): nilai numeric-like '007' di kolom ber-format-angka tampil '7' (`_fmt_num` parse float — identik Tk↔Qt via engine bersama; kode resto produksi non-numeric tak terdampak).
+
+**(3) MEMORI — pengurangan peak RSS (P1):** profiling 3 lapis (`tools/profile_memory_qt.py` fase-by-fase · `tools/profile_mem_engines.py` per-engine peak sampler · `tools/profile_mem_steps.py` granular per-operasi pandas) MEMBUKTIKAN kontributor (900k): first render = +592MB RSS, dengan dua engine dominan — `_compute_pivot` peak +220,5MB (pair-key concat string FULL-data 2×: 2-kolom ×900k = +85,6MB + 3-kolom ×900k dgn fillna ≈ +90MB — padahal SEMUA konsumen hanya membaca subset kecil) dan `hitung_saldo_minus_pairs` peak +182,3MB (rantai `loc→.copy()→assign→dropna` = 4 salinan frame saldo + `data.dropna(subset=["SOURCE KIRIMAN"])` FULL-frame 900k×13 kolom = +98,2MB retained hanya untuk groupby 3 kolom). Verifikasi bebas duplikasi: `ctx.append1_df`/`eng.data` GR/PCS = SATU objek (id identik) — pivot/model/_texts kecil. FIX (hasil identik — hanya cara komputasi): (a) pair-key concat HANYA pada baris terpilih (window/saldo-t1/saldo-H/SO-H) via helper `_pair_sub` + astype sekali per kolom; (b) `_sk` lookup saldo-minus subset 3 kolom DULU baru dropna; (c) `so_src` pakai `.loc[mask, cols]` (vs `df[mask][cols]` yang menyalin frame 16-kolom dulu); (d) rantai saldo-minus: `.copy()` dobel dihapus + assign gabungan + filter `_t notna` SATU tahap; (e) `df_filtered` dua-assign digabung satu. Hasil benchmark identik baseline (peak RSS psutil-sampler):
+
+| Skala | Peak v3.23.3 | v3.23.4 | Hemat |
+|---|---:|---:|---|
+| 100k | 335 MB | 296,1 MB | −38,9 MB |
+| 300k | 562 MB | 521,1 MB | −40,9 MB |
+| 600k | 944 MB | 873,4 MB | −70,6 MB |
+| 900k | 1.380 MB | **1.134,2 MB** | **−245,8 MB (−17,8%)** |
+
+First render ikut turun (900k: 22,45→20,78s; 600k: 15,78→14,08s). Per-engine pasca-optimasi: `_compute_pivot` +220,5→+94,6MB · `hitung_saldo_minus_pairs` +182,3→+103,2MB. Pergantian dataset: objek lama TERIRILIS (verifikasi id) — RSS residual = fragmentasi arena pymalloc (bukan leak). Target stretch 900k ≤1.100MB: **1.134,2MB — belum penuh (selisih 34MB)**; sisa penyebab terukur: fragmentasi allocator CPython selama compute + intermediate pandas (drop_duplicates/hash lookups 900k) — dijelaskan jujur, TIDAK dikorbankan integritas data demi angka. Dataset kecil tanpa degradasi (100k malah −11,6%). Benchmark dijalankan pada host Linux RAM 3,9GB — dataset 900k (terberat) berjalan penuh tanpa crash/swap-kill (bukti empiris kapasitas RAM terbatas; pengujian Windows 4GB aktual berada di luar environment pengerjaan — lihat laporan final).
+
+**(4) REAL-DATA UAT (P1):** status produksi = **BLOCKED** (jujur — file Excel produksi TIDAK tersedia di environment pengerjaan; pencarian menyeluruh hanya menemukan artefak generator test; sesuai ketentuan task TIDAK ada data palsu yang diklaim sebagai pengujian produksi). Yang tetap terverifikasi: (a) `tools/uat_realdata.py` harness BARU — mode mock (14-sumber sintetis pipeline Excel penuh) · mode **real** (`--config config.json` produksi, sumber read-only, work-dir terisolasi) · mode `--compare` (diff signature JSON); (b) UAT mekanisme mock **9 PASS 0 FAIL** (pipeline 923 baris dari Excel · 10 tab render · filter+reset · export 5-sheet roundtrip openpyxl · followup ✓ persist lintas restart); (c) **COMPARISON baseline `f9ee5fa` (worktree) vs v3.23.4 dataset identik: 32 identik · 0 BEDA** — pipeline hash nilai-per-nilai + nama/urutan kolom + hash DataFrame 10 tab + export sheet/hash + persistensi. Laporan: `docs/UAT_REAL_DATA_REPORT.md` (termasuk instruksi user menjalankan UAT produksi aktual).
+
+**(5) FIX BUG BASELINE — radar kategori link 2-arah (ditemukan UAT mekanisme; aturan §8: TERPISAH dari optimasi + regression test):** `AnomaliRadarView._on_shared_changed` memanggil `shared_kategori.value()` padahal `value` adalah `@property` → TypeError setiap kategori berubah dari tab deviasi; exception ditelan suppress listener → filter kategori radar TIDAK ikut berubah (fitur link 2-arah v3.18.6 mati satu arah) sejak era v3.21 tanpa terdeteksi (bukan regresi v3.23.4 — terverifikasi ada di baseline `f9ee5fa`). Fix: `.value` (property). Regression test: `test_filter_qt.py` §H02 (jalur user combo → shared.set → radar sinkron; 40 cek total).
+
+**VERIFIKASI LENGKAP v3.23.4:** ruff 113 (= baseline) · py_compile semua · **suite Tk penuh 1775/1775 PASS** (foreground RC=0) · test_ui_qt 47/47 · parity engine 23/23 · test_filter_qt 40/40 · test_mock ALL PASS · UAT mock 9/9 · comparison 32/32 identik.
 
 ## v3.23.3 — DEAD CODE CLEANUP: 36 simbol nol-konsumen dihapus + tools/dead_code_scan.py + ruff 140→113
 

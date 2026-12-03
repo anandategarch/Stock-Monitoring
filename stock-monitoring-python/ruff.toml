@@ -27,6 +27,24 @@
 # dengan test_ui_qt.py: harness defensif melaporkan cek FAIL dgn detail.
 "test_engine_parity.py" = ["BLE001", "S110"]
 
+# test_filter_qt.py (suite parity filter v3.23.4) — gaya sama dengan
+# test_ui_qt.py: harness defensif menangkap Exception lebar utk melaporkan
+# cek FAIL dgn detail; guard bootstrap/cleanup best-effort senyap.
+"test_filter_qt.py" = ["BLE001", "S110"]
+
+# tools/profile_*.py (profiling memori/filter v3.23.4) — harness pengukur:
+# guard best-effort (RSS/deep-size bisa gagal pada objek parsial) TIDAK
+# boleh menghentikan pengukuran fase berikutnya.
+"tools/profile_filter_qt.py" = ["BLE001", "S110"]
+"tools/profile_memory_qt.py" = ["BLE001", "S110"]
+"tools/profile_mem_steps.py" = ["BLE001", "S110"]
+"tools/profile_mem_engines.py" = ["BLE001", "S110"]
+
+# tools/uat_realdata.py (UAT harness v3.23.4) — harness UAT menangkap
+# Exception lebar utk melanjutkan pengukuran tab berikutnya + melaporkan
+# penyebab di signature (bukan crash di tengah UAT).
+"tools/uat_realdata.py" = ["BLE001", "S110"]
+
 # v3.23.0 — DECOUPLING P1: file src/ui berikut menjadi JALUR RE-EXPORT
 # engine (implementasi pindah ke src/business — satu sumber kebenaran).
 # F401 di sini ADALAH re-export yang disengaja (pemanggil lama — suite

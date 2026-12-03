@@ -589,21 +589,45 @@ class DeviasiEngineMixin:
         # yang TIDAK punya baris window mana pun SELALU ikut (pair
         # muncul) + Sistem pasangan itu = saldo t=1 (lihat bawah).
         # Pasangan ber-window TIDAK tersentuh (nilai tabel tak berubah).
-        _pair_key = (df["Nama Barang"].astype(str) + "\x1f"
-                     + df["NAMA RESTO"].astype(str))
-        _window_pairs = pd.Index(_pair_key[mask].unique())
+        # v3.23.4 — OPTIMASI MEMORI (bukti tools/profile_mem_steps 900k):
+        # pair-key concat FULL-data (2-kolom ×900k = +85,6MB + 3-kolom
+        # ×900k dgn fillna ≈ +90MB — keduanya PEAK sementara) padahal
+        # SEMUA konsumen hanya membaca SUBSET kecil (window / saldo-t1
+        # / saldo-H / SO-H). Kini concat hanya pada baris terpilih —
+        # hasil IDENTIK (isin dievaluasi nilai-per-nilai pada baris
+        # yang sama). astype(str) per kolom dikerjakan SEKALI lalu
+        # di-slice berulang (vs astype+concat full berkali-kali).
+        _nb = df["Nama Barang"].astype(str)
+        _nr = df["NAMA RESTO"].astype(str)
+
+        def _pair_sub(m):
+            """Pair-key 'b\x1fr' HANYA pada baris terpilih ``m``."""
+            _m = m.to_numpy() if hasattr(m, "to_numpy") else m
+            return _nb[_m] + "\x1f" + _nr[_m]
+
+        _window_pairs = pd.Index(_pair_sub(mask).unique())
         _saldo_t1 = (df["JENIS"] == "2.SALDO AKHIR") & (tnum == 1)
-        _mask_saldo_only = _saldo_t1 & ~_pair_key.isin(_window_pairs)
+        _pk_s1 = _pair_sub(_saldo_t1)
+        # ekivalen persis ``_saldo_t1 & ~_pair_key.isin(_window_pairs)``
+        # versi full: baris non-saldo → _saldo_t1 False (fill_value tak
+        # pernah berdampak — hanya baris saldo yang dibaca isin-nya).
+        _mask_saldo_only = _saldo_t1 & ~_pk_s1.isin(
+            _window_pairs).reindex(df.index, fill_value=False)
         mask = mask | _mask_saldo_only
-        df_filtered = df[mask].assign(Tanggal_num=tnum[mask].to_numpy())
         # v3.9.33 — AUDIT FIX (48-d MEDIUM): pasangan IN-only (42.05/
         # 32.24/9901 — tanpa rekap-SO & tanpa 42.17) ber-SATUAN NaN lenyap
         # SENYAP dari pivot_table (index NaN di-drop secara default) →
         # janji lookup barang dua arah v3.9.18 tak penuh. SATUAN NaN →
         # "" (string kosong); pasangan ber-SATUAN asli tak tersentuh.
-        if "SATUAN" in df_filtered.columns:
-            df_filtered = df_filtered.assign(
-                SATUAN=df_filtered["SATUAN"].fillna(""))
+        # v3.23.4 — OPTIMASI MEMORI: dua assign beruntun (Tanggal_num,
+        # lalu SATUAN fillna) = dua salinan df_filtered (~250k baris di
+        # 900k); digabung SATU assign — nilai identik
+        # (``df.loc[mask, "SATUAN"]`` == kolom SATUAN df[mask]).
+        _sat_kwargs = (
+            {"SATUAN": df.loc[mask, "SATUAN"].fillna("")}
+            if "SATUAN" in df.columns else {})
+        df_filtered = df[mask].assign(
+            Tanggal_num=tnum[mask].to_numpy(), **_sat_kwargs)
 
         if "AKTIF/NON" in df.columns and "Nama Barang" in df.columns:
             aktif_df = (
@@ -644,9 +668,13 @@ class DeviasiEngineMixin:
         # di tanggal H → tak berlabel Promix (kondisi tak berlaku).
         self._so_source_lookup = {}
         if "SOURCE DATA" in df.columns:
-            so_src = df[
-                (df["JENIS"] == "1.SO") & df["SOURCE DATA"].notna()
-            ][["Nama Barang", "NAMA RESTO", "Tanggal", "SOURCE DATA"]]
+            # v3.23.4 — .loc[mask, cols] (vs df[mask][cols]): boolean-
+            # selection + column-slice SEKALI — tidak menyalin frame
+            # 16-kolom penuh dulu (profil 900k: salinan perantara besar).
+            _m_so_src = (df["JENIS"] == "1.SO") & df["SOURCE DATA"].notna()
+            so_src = df.loc[
+                _m_so_src,
+                ["Nama Barang", "NAMA RESTO", "Tanggal", "SOURCE DATA"]]
             if not so_src.empty:
                 _t = pd.to_numeric(so_src["Tanggal"], errors="coerce")
                 so_src = so_src[_t == int(h)]
@@ -815,8 +843,8 @@ class DeviasiEngineMixin:
         # T-3 FIX — fallback kini = saldo t=1 + Σ mutasi (IN − OUT − BK)
         # tanggal 2..H (lihat blok _saldo_only_rows di bawah); dulu CUMA
         # saldo t=1 → SEMUA mutasi setelah t=1 diabaikan.
-        _saldo_h_pairs = pd.Index(_pair_key[
-            (df["JENIS"] == "2.SALDO AKHIR") & (tnum == h)].unique())
+        _saldo_h_pairs = pd.Index(_pair_sub(
+            (df["JENIS"] == "2.SALDO AKHIR") & (tnum == h)).unique())
         _pk_pivot = (pivot["Nama Barang"].astype(str) + "\x1f"
                      + pivot["NAMA RESTO"].astype(str))
         # v3.11.7 — pasangan dgn BARIS 1.SO di tanggal H (baris ADA ≠
@@ -835,17 +863,20 @@ class DeviasiEngineMixin:
         # ADANYA (fillna "" — mirror nilai index pivot; bukan
         # strip/upper: pivot juga raw) supaya kedua sisi konsisten.
         if "SATUAN" in df.columns:
-            _pk_sat_src = (df["Nama Barang"].astype(str) + "\x1f"
-                           + df["NAMA RESTO"].astype(str) + "\x1f"
-                           + df["SATUAN"].fillna("").astype(str))
-            _so_h_pairs = pd.Index(_pk_sat_src[
-                (df["JENIS"] == "1.SO") & (tnum == h)].unique())
+            # v3.23.4 — concat 3-kolom FULL (≈+90MB peak di 900k) kini
+            # hanya pada baris 1.SO tanggal H (subset kecil); fillna+
+            # astype SATUAN juga hanya di subset. Hasil identik.
+            _m_soh_sat = ((df["JENIS"] == "1.SO") & (tnum == h)).to_numpy()
+            _pk_sat_src = (_nb[_m_soh_sat] + "\x1f" + _nr[_m_soh_sat]
+                           + "\x1f"
+                           + df["SATUAN"].fillna("").astype(str)[_m_soh_sat])
+            _so_h_pairs = pd.Index(_pk_sat_src.unique())
             _pk_pivot_sat = (_pk_pivot + "\x1f"
                              + pivot["SATUAN"].astype(str))
             _so_h_rec = _pk_pivot_sat.isin(_so_h_pairs).to_numpy()
         else:
-            _so_h_pairs = pd.Index(_pair_key[
-                (df["JENIS"] == "1.SO") & (tnum == h)].unique())
+            _so_h_pairs = pd.Index(_pair_sub(
+                (df["JENIS"] == "1.SO") & (tnum == h)).unique())
             _so_h_rec = _pk_pivot.isin(_so_h_pairs).to_numpy()
         _saldo_only_rows = ~(_pk_pivot.isin(_window_pairs)
                              & _pk_pivot.isin(_saldo_h_pairs)).to_numpy()

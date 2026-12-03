@@ -1192,17 +1192,29 @@ def hitung_saldo_minus_pairs(data: pd.DataFrame | None, h: int,
 
     # 1. Saldo per (pasangan, tgl 1..H) dari 2.SALDO AKHIR
     saldo_mask = (_jenis == "2.SALDO AKHIR") & (tnum >= 1) & (tnum <= h)
-    saldo_df = data.loc[saldo_mask].copy()
+    # v3.23.4 — OPTIMASI MEMORI (profil 900k: rantai loc→.copy()→assign→
+    # dropna menyalin frame saldo 4× ≈ +182MB peak): kini loc (copy
+    # implisit — .copy() dobel dihapus) → SATU assign gabungan dengan
+    # filter ``_t notna`` (baris _t NaN dibuang SEBELUM kolom lain
+    # dihitung — nilai kolom lain pada baris itu tak pernah dibaca
+    # downstream; hasil kolom/_t/_v/_b/_r/_s IDENTIK untuk baris yang
+    # bertahan).
+    saldo_df = data.loc[saldo_mask]
     if stats_out is not None:
         stats_out["saldo_rows"] = len(saldo_df)
     if saldo_df.empty:
         return pd.DataFrame()
-    saldo_df = saldo_df.assign(
-        _t=pd.to_numeric(saldo_df["Tanggal"], errors="coerce")
-          .astype("Int64"),
-        _v=pd.to_numeric(saldo_df["NILAI"], errors="coerce").fillna(0.0),
-        _b=saldo_df["Nama Barang"].astype(str),
-        _r=saldo_df["NAMA RESTO"].astype(str),
+    _t_all = (pd.to_numeric(saldo_df["Tanggal"], errors="coerce")
+              .astype("Int64"))
+    _keep = _t_all.notna()
+    if not bool(_keep.any()):
+        return pd.DataFrame()
+    saldo_df = saldo_df[_keep.to_numpy()].assign(
+        _t=_t_all[_keep],
+        _v=(pd.to_numeric(saldo_df["NILAI"], errors="coerce")
+            .fillna(0.0))[_keep],
+        _b=saldo_df["Nama Barang"].astype(str)[_keep],
+        _r=saldo_df["NAMA RESTO"].astype(str)[_keep],
         # S-8 FIX — satuan ternormalisasi per baris saldo (kosong → ''):
         # indikator minus dievaluasi PER (barang, resto, SATUAN) — dulu
         # pivot menjumlahkan qty LINTAS SATUAN utk pasangan multi-satuan
@@ -1210,8 +1222,6 @@ def hitung_saldo_minus_pairs(data: pd.DataFrame | None, h: int,
         _s=(saldo_df["SATUAN"].map(
                 lambda v: norm_sat(v) if norm_sat(v) else "")
             if "SATUAN" in cols else ""))
-    # Drop tgl NaN (defensive — tnum Int64 bisa NA)
-    saldo_df = saldo_df.dropna(subset=["_t"])
     if saldo_df.empty:
         return pd.DataFrame()
 
@@ -1283,7 +1293,13 @@ def hitung_saldo_minus_pairs(data: pd.DataFrame | None, h: int,
     # append1_df — klasifikasi LANGKAH 5b, 1 nilai per pasangan)
     _sk_map: dict = {}
     if "SOURCE KIRIMAN" in cols:
-        _sk = data.dropna(subset=["SOURCE KIRIMAN"])
+        # v3.23.4 — OPTIMASI MEMORI (bukti tools/profile_mem_steps 900k):
+        # dropna FULL-frame menyalin 900k × 13 kolom (+98,2 MB retained)
+        # padahal groupby hanya membaca 3 kolom. Subset kolom DULU baru
+        # dropna — hasil _sk_map IDENTIK (dropna hanya pada SOURCE
+        # KIRIMAN; kolom lain tidak pernah dibaca).
+        _sk = (data[["Nama Barang", "NAMA RESTO", "SOURCE KIRIMAN"]]
+               .dropna(subset=["SOURCE KIRIMAN"]))
         if not _sk.empty:
             _g = _sk.groupby(
                 [_sk["Nama Barang"].astype(str),
