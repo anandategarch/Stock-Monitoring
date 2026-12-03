@@ -19,7 +19,7 @@ import os
 import sys
 import traceback
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -75,7 +75,13 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(
             f"{APP_TITLE} v{APP_VERSION} — Python/Qt Edition")
         self.resize(1280, 760)
-        self.setMinimumSize(1020, 700)
+        # v3.23.6 — AUDIT DPI: minimum lama 1020×700 TIDAK muat di area
+        # kerja laptop 1366×768 @125% (±1092×583 setelah taskbar) →
+        # window terpaksa lebih tinggi dari layar → statusbar & dasar
+        # tabel TERPOTONG. Diturunkan ke 760×520 (semua baris filter kini
+        # me-wrap via FlowLayout + tab ⚙️ Config discroll → aman sempit);
+        # ukuran awal di-clamp ke QScreen.availableGeometry saat show.
+        self.setMinimumSize(760, 520)
 
         cfg = load_config_or_none()
         self.ctx = AppContext(cfg, self)
@@ -103,6 +109,38 @@ class MainWindow(QMainWindow):
             sc.activated.connect(fn)
 
     # ------------------------------------------------------------
+    # v3.23.6 — AUDIT DPI/window: area kerja layar aktual
+    # ------------------------------------------------------------
+    def _clamp_to_screen(self) -> None:
+        """Jaga window di DALAM QScreen.availableGeometry() (taskbar/
+        dock dikurangkan) — dijalankan saat show pertama & saat window
+        pindah layar (per-monitor DPI berbeda ukuran kerja)."""
+        handle = self.windowHandle()
+        screen = handle.screen() if handle is not None else None
+        if screen is None:
+            screen = QApplication.primaryScreen()
+        if screen is None:
+            return
+        avail = screen.availableGeometry()
+        geo = self.geometry()
+        w = min(geo.width(), avail.width())
+        h = min(geo.height(), avail.height())
+        x = min(max(geo.x(), avail.left()),
+                avail.right() - w + 1)
+        y = min(max(geo.y(), avail.top()),
+                avail.bottom() - h + 1)
+        if (x, y, w, h) != (geo.x(), geo.y(), geo.width(), geo.height()):
+            self.setGeometry(QRect(x, y, w, h))
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._clamp_to_screen()
+        # Pasang clamp ulang saat pindah layar (multi-monitor per-DPI).
+        handle = self.windowHandle()
+        if handle is not None and not getattr(self, "_scr_conn", False):
+            handle.screenChanged.connect(lambda *_: self._clamp_to_screen())
+            self._scr_conn = True
+
     def _build_toolbar(self) -> None:
         bar = self.addToolBar("Utama")
         bar.setMovable(False)
