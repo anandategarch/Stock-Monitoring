@@ -36,7 +36,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import os
+import tempfile
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -262,7 +265,11 @@ def _norm_num(v) -> str:
 
 def _pyval(v):
     """Konversi nilai snapshot → tipe Python murni (numpy int64/float64
-    → int/float; pd.NA → None) supaya JSON-serializable."""
+    → int/float; pd.NA → None) supaya JSON-serializable.
+
+    v3.23.5 — AUDIT FIX 1-h#6: NaN/inf (float non-finite) → "" — token
+    telanjang 'NaN' BUKAN JSON RFC-8259 (Python membulatkan
+    json.loads-nya sendiri, tool ketat menolak file)."""
     if v is None:
         return ""
     if v is pd.NA:
@@ -270,9 +277,11 @@ def _pyval(v):
     item = getattr(v, "item", None)   # numpy scalar / pd.Timestamp
     if callable(item):
         try:
-            return v.item()
+            v = v.item()
         except Exception:
             pass
+    if isinstance(v, float) and not math.isfinite(v):
+        return ""
     if isinstance(v, (str, int, float, bool)):
         return v
     return str(v)
@@ -350,21 +359,40 @@ def _notify_recovery(store, p: Path, reason: str) -> None:
                    exc_info=True)
 
 
+# v3.23.5 — AUDIT FIX 1-h#1 (deep audit): kunci tulis SERI + nama tmp
+# UNIK per panggilan. Dulu: satu nama tmp tetap (.tmp) utk SEMUA thread
+# — import_xlsx (worker thread) & toggle ✓ (main thread) bersamaan:
+# os.replace thread B memindahkan tmp saat handle thread A masih menulis
+# → tulisan A mendarat di followup.json LIVE yang korup (repro 2-thread
+# ×300 ronde: 227 korup). Lock + tmp unik (mkstemp) + fsync sebelum
+# replace = write-write race aman.
+_SAVE_LOCK = threading.Lock()
+
+
 def _atomic_save(path: Path, data: dict) -> bool:
-    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp = None
     try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, path)
+        with _SAVE_LOCK:
+            fd, tmp_name = tempfile.mkstemp(
+                dir=str(path.parent), prefix=path.name + ".",
+                suffix=".tmp")
+            tmp = Path(tmp_name)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=1)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, path)
+            tmp = None            # sukses — jangan dihapus di finally
         return True
     except OSError as e:
         _LOG.warning("gagal simpan %s: %s", path.name, e)
-        try:
-            if tmp.exists():
-                tmp.unlink()
-        except OSError:
-            pass
         return False
+    finally:
+        if tmp is not None:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
 
 
 class FollowUpStore:
@@ -765,12 +793,20 @@ class FollowUpStore:
             try:
                 data = json.loads(p.read_text(encoding="utf-8"))
                 rows = data.get("rows", {}) if isinstance(data, dict) else {}
-                if isinstance(rows, dict):
-                    self.rows = {
-                        str(k): r for k, r in rows.items()
-                        if isinstance(r, dict)
-                    }
-            except (json.JSONDecodeError, ValueError, OSError) as e:
+                if not isinstance(rows, dict):
+                    # v3.23.5 — AUDIT FIX 1-h#5: 'rows' ber-bentuk salah
+                    # (list/dst — file valid-JSON tapi bukan struktur
+                    # followup) dulu DIBUANG SENYAP tanpa backup .bad —
+                    # kini diperlakukan sbg korup (backup + pulihan
+                    # terlihat) supaya file tak tertimpa tanpa jejak.
+                    raise TypeError(
+                        f"'rows' bukan dict: {type(rows).__name__}")
+                self.rows = {
+                    str(k): r for k, r in rows.items()
+                    if isinstance(r, dict)
+                }
+            except (json.JSONDecodeError, ValueError, TypeError,
+                    OSError) as e:
                 _LOG.warning("followup.json korup (%s) — mulai kosong", e)
                 _backup_corrupt(p)
                 self.rows = {}

@@ -121,9 +121,19 @@ bulan-lalu tanggal negatif diabaikan) — lihat catatan commit v4.0.0.
 from __future__ import annotations
 
 import math
-import re
 
 import pandas as pd
+
+from ..pipeline.helpers import (
+    norm_nama_barang_key,
+    norm_nama_resto_key,
+)
+
+# v3.23.5 — AUDIT FIX 1-e#1: delegasi ke helper KANONIK (alias lokal
+# menjaga nama pemanggilan lama — lihat catatan blok normalisasi di
+# bawah).
+_norm_barang = norm_nama_barang_key
+_norm_resto = norm_nama_resto_key
 
 # --- ambang (semua const — legenda view membaca RATIO_CUT) ---------------
 RATIO_CUT = 2.0          # level ≥ ×2 baseline (intact v3.18)
@@ -173,40 +183,34 @@ def _mad(vals: list[float], med: float | None = None) -> float:
 
 
 # ---------------------------------------------------------------------------
-# normalisasi kunci pasangan (mirror helpers.norm_nama_*_key — definisi
-# lokal agar modul tetap bisa diuji berdiri-sendiri saat diimpor test)
+# normalisasi kunci pasangan — v3.23.5 AUDIT FIX 1-e#1 (deep audit):
+# _norm_barang/_norm_resto kini mendelegasi ke helpers.norm_nama_*_key
+# KANONIK (import alias di blok atas). Mirror lokal lama (upper + rapat
+# spasi saja) TIDAK dikanonikkan bentuk numerik ('100383.0' float via
+# reader .xlsb → kunci beda dari '100383' pivot) → snapshot radar
+# so/sistem/deviasi KOSONG + kategori masuk bucket "(Tanpa Kategori)"
+# + CEK 'Shift Deviasi' MISS pasangan yang sama (kb engine ≠ kunci
+# helpers di radar_engine._pair_series_maps / _pair_kategori_map /
+# deviasi_engine lookup) — memecah paritas radar ↔ label CEK ↔ tabel
+# utama utk kelas nama numerik (v3.16.0 E-1). Pipeline.helpers murni
+# pandas — bebas siklus import.
 # ---------------------------------------------------------------------------
-def _norm_key(s) -> str:
-    return " ".join(str(s or "").upper().split())
-
-
-def _norm_barang(s) -> str:
-    return _norm_key(s)
-
-
-def _norm_resto(s) -> str:
-    return _norm_key(s)
-
-
 def _norm_satuan(s) -> str:
     return str(s or "").strip().upper()
 
 
-# v4.1.0 — normalisasi kunci peta saldo sistem 42.17 (mirror lokal
-# _norm_name_lalu/_norm_resto_lalu nominal_common — konvensi join yang
-# sama dgn lookup override deviasi_view._compute_pivot & popup baris H,
-# supaya pasangan yang dioverride tabel utama PASTI juga teroveride
-# di titik H deret engine; definisi lokal = modul tetap berdiri
-# sendiri saat diimpor test).
+# v4.1.0 — normalisasi kunci peta saldo sistem 42.17 (konvensi join
+# yang sama dgn lookup override deviasi_view._compute_pivot & popup
+# baris H — keduanya via _norm_name_lalu/_norm_resto_lalu
+# nominal_common, yang sejak v3.23.5 juga mendelegasi ke helpers
+# kanonik — mirror tetap SATU konvensi). Pasangan yang dioverride
+# tabel utama PASTI juga teroverride di titik H deret engine.
 def _norm_ss_name(s) -> str:
-    return re.sub(r"\s+", " ", str(s or "").strip().upper())
+    return _norm_barang(s)
 
 
 def _norm_ss_resto(s) -> str:
-    r = str(s or "").strip().upper()
-    if "." in r:
-        r = r.split(".")[-1].strip()
-    return r
+    return _norm_resto(s)
 
 
 # ---------------------------------------------------------------------------
@@ -262,11 +266,17 @@ def _pair_frames(df: pd.DataFrame):
             nomor[m].tolist(), nomor_po[m].tolist(), kategori[m].tolist(),
             barang[m].tolist(), resto[m].tolist()):
         key = (kb, kr, sat)
-        rec = out.setdefault(key, {
-            "tgl": {}, "so": {}, "disp": {"barang": br, "resto": rs,
-                                     "satuan": sat},
-            "kategori": "", "in": {}, "bm": {},
-        })
+        # v3.23.5 — AUDIT FIX 1-e#12 (perf, deep audit): dict/list per-
+        # baris dulu dibuat SETIAP baris walau key sudah ada (≈900k
+        # alokasi di dataset 900k) — kini cek dulu, buat sekali per
+        # pasangan.
+        rec = out.get(key)
+        if rec is None:
+            rec = out[key] = {
+                "tgl": {}, "so": {}, "disp": {"barang": br, "resto": rs,
+                                              "satuan": sat},
+                "kategori": "", "in": {}, "bm": {},
+            }
         t = int(t)
         v = float(v) if pd.notna(v) else 0.0
         if j == _JENIS_DEV:
@@ -306,7 +316,10 @@ def _detect_one(tgl_dev: dict[int, float], h: int) -> dict | None:
     last = ds[-1]
     # kandidat run-start s: tanggal di mana run naik BERSAMBUNG s/d last
     # dimulai. Diuji dari yang paling AWAL yang memenuhi semua gerbong —
-    # pasangan ber-2 shift berurut dilaporkan dari lompatan pertama.
+    # bila kandidat awal GAGAL (nilai tengah run di bawah band), kandidat
+    # run-start BERIKUTNYA diuji: pasangan ber-multi-shift dilaporkan
+    # dari run-start TERAKHIR yang lolos semua gerbong (run kontigu di
+    # level final — v3.23.5 komentar diluruskan; perilaku tak berubah).
     for i in range(MIN_BASELINE_DAYS, len(ds) - MIN_DAYS_AT_LEVEL + 1):
         s = ds[i]
         pre = [tgl_dev[d] for d in ds[:i]]

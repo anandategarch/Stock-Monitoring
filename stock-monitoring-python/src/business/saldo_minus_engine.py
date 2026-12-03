@@ -64,6 +64,12 @@ def _fmt_num(v) -> str:
         return str(v)
     if f == 0:
         return "-"
+    # v3.23.5 — AUDIT FIX 1-g#6 (deep audit): clamp nyaris-nol negatif
+    # (mirror U-15 deviasi_engine): -0.04 jangan tampil '(0,0)' —
+    # kurung menyiratkan minus nyata padahal di bawah resolusi tampil
+    # 1-desimal (konvensi fmt_pct_cell v3.9.64: nilai serupa POLOS).
+    if f < 0 and abs(f) < 0.05:
+        return "0,0"
     if f == int(f):
         s = fmt_int_id(int(f))
     else:

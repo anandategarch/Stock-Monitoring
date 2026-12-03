@@ -336,6 +336,16 @@ class InSelisihViewQt(QWidget):
     def _on_mode_hitung(self, *_a) -> None:
         self._mode_hitung = self._cb_hitung.currentData()
         self._apply_audit_mode()
+        # v3.23.5 — AUDIT FIX 1-f#4: ganti MODE HITUNG me-reset rentang
+        # tanggal (parity Tk _on_mode_change — dulu rentang tetap 1..N
+        # sehingga mode '📆 Lalu + Ini' mengubah varian compute TANPA
+        # menampilkan baris 25•..31• sampai user mengetik start negatif
+        # manual; arah sebaliknya sudah otomatis via _validated_range).
+        if self._mode_hitung == "lalu_ini":
+            self._ed_from.setText("-25")
+        else:
+            self._ed_from.setText("1")
+        self._ed_to.setText(str(getattr(self, "_month_len", 31)))
         self._refresh()
 
     def _apply_default_kategori(self) -> None:
@@ -438,7 +448,12 @@ class InSelisihViewQt(QWidget):
 
         def done(payload):
             if gen != getattr(self, "_gen", 0):
-                self._busy = False   # superseded — buang hasil basi
+                # v3.23.5 — AUDIT FIX 2-a#3 (P1): flush antrean pending
+                # (dulu dibuang → render data baru tak pernah jalan).
+                self._busy = False
+                if self._pending:
+                    self._pending = False
+                    self._refresh()
                 return
             self._busy = False
             self._keys = payload.get("keys", {})
@@ -448,10 +463,14 @@ class InSelisihViewQt(QWidget):
                 self._refresh()
 
         def on_fail(msg, _tb):
+            # v3.23.5 — AUDIT FIX 2-a#3: antrean request terbaru tetap
+            # dijalankan pasca-error worker lama (dulu dibuang).
             self._busy = False
-            self._pending = False
             _LOG.error("compute selisih gagal: %s", msg, exc_info=True)
             self._footer.setText(f"⚠ Gagal menghitung: {msg}")
+            if self._pending:
+                self._pending = False
+                self._refresh()
 
         from ..workers import FunctionWorker
         self._worker = FunctionWorker(work, parent=self)

@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import tempfile
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -461,6 +462,49 @@ class SharedKategori:
 # v3.9.62 — frozen-aware (app_base_dir): mode PyInstaller → folder .exe.
 _SETTINGS_BASE = _app_base_dir()
 
+# v3.23.5 — AUDIT FIX 1-h#2 (deep audit): pembacaan + penulisan
+# settings.json diserialisasi & fail-safe:
+#  - baca GAGAL (file ADA tapi terkunci AV/backup/korup) → simpan
+#    DIBATALKAN (dulu lanjut dgn old={} → file ditimpa SATU key,
+#    SEMUA key saudara hilang senyap: acr/com/saldo/cek_ringkas/
+#    drastis/manual/h_preset);
+#  - tmp UNIK per panggilan + cleanup saat gagal (dulu .tmp tetap
+#    ter-orphan bila replace gagal);
+#  - kunci module: dua thread save bersamaan tak saling menelan
+#    read-modify-write.
+_SETTINGS_LOCK = threading.Lock()
+
+
+def _settings_read_old(p) -> dict | None:
+    """Baca settings.json lama. {} = file hilang (save pertama) atau
+    valid; None = file ADA tapi tak terbaca → pemanggil WAJIB abort."""
+    if not p.exists():
+        return {}
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            loaded = json.load(f)
+        return loaded if isinstance(loaded, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _settings_write(p, old: dict) -> None:
+    """Tulis settings atomik di bawah kunci (tmp unik + fsync + cleanup)."""
+    fd, tmp_name = tempfile.mkstemp(dir=str(p.parent),
+                                    prefix=p.name + ".", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(old, f, indent=2, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, p)
+    except OSError:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
+
+
 def acr_settings_path() -> Path:
     return _SETTINGS_BASE / "settings.json"
 
@@ -479,20 +523,14 @@ def save_acr_threshold(pct: float, p=None) -> None:
     settings.json dipertahankan (read-modify-write)."""
     if p is None:
         p = acr_settings_path()
-    old = {}
-    try:
-        with open(p, "r", encoding="utf-8") as f:
-            loaded = json.load(f)
-        if isinstance(loaded, dict):
-            old = loaded
-    except (OSError, ValueError, TypeError):
-        old = {}
+    # v3.23.5 — AUDIT FIX 1-h#2: baca gagal → ABORT (bukan old={})
+    old = _settings_read_old(p)
+    if old is None:
+        return
     try:
         old["acr_threshold_pct"] = round(float(pct), 2)
-        tmp = p.with_suffix(p.suffix + ".tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(old, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, p)
+        with _SETTINGS_LOCK:
+            _settings_write(p, old)
     except (OSError, ValueError, TypeError):
         return
 
@@ -512,20 +550,14 @@ def save_com_ambang(pct: float, p=None) -> None:
     save_acr_threshold: read-modify-write, key lain utuh)."""
     if p is None:
         p = acr_settings_path()
-    old = {}
-    try:
-        with open(p, "r", encoding="utf-8") as f:
-            loaded = json.load(f)
-        if isinstance(loaded, dict):
-            old = loaded
-    except (OSError, ValueError, TypeError):
-        old = {}
+    # v3.23.5 — AUDIT FIX 1-h#2: baca gagal → ABORT (bukan old={})
+    old = _settings_read_old(p)
+    if old is None:
+        return
     try:
         old["com_ambang_pct"] = round(float(pct), 2)
-        tmp = p.with_suffix(p.suffix + ".tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(old, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, p)
+        with _SETTINGS_LOCK:
+            _settings_write(p, old)
     except (OSError, ValueError, TypeError):
         return
 
@@ -544,20 +576,14 @@ def save_saldo_sistem_mode(mode: str, p=None) -> None:
     save_com_ambang: read-modify-write, key lain utuh)."""
     if p is None:
         p = acr_settings_path()
-    old = {}
-    try:
-        with open(p, "r", encoding="utf-8") as f:
-            loaded = json.load(f)
-        if isinstance(loaded, dict):
-            old = loaded
-    except (OSError, ValueError, TypeError):
-        old = {}
+    # v3.23.5 — AUDIT FIX 1-h#2: baca gagal → ABORT (bukan old={})
+    old = _settings_read_old(p)
+    if old is None:
+        return
     try:
         old["saldo_sistem_mode"] = str(mode)
-        tmp = p.with_suffix(p.suffix + ".tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(old, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, p)
+        with _SETTINGS_LOCK:
+            _settings_write(p, old)
     except (OSError, ValueError, TypeError):
         return
 
@@ -565,10 +591,14 @@ def save_saldo_sistem_mode(mode: str, p=None) -> None:
 # load/save_saldo_sistem_mode — pola com_ambang_pct).
 def load_cek_ringkas(p=None) -> bool:
     """Mode tampilan CEK tersimpan (default True = Ringkas — label utama
-    + badge '+n' temuan lain; bila file hilang/korup → default senyap)."""
+    + badge '+n' temuan lain; bila file hilang/korup → default senyap).
+    v3.23.5 — AUDIT FIX 1-h#7: koersi ketat — nilai NON-bool (mis.
+    string 'false' hasil edit manual) dulu bool('false')=True (kebalikan
+    dari maksud user); kini hanya bool asli dipakai."""
     try:
         with open(p if p is not None else acr_settings_path(), "r", encoding="utf-8") as f:
-            return bool(json.load(f).get("cek_ringkas", True))
+            v = json.load(f).get("cek_ringkas", True)
+        return v if isinstance(v, bool) else True
     except (OSError, ValueError, TypeError, AttributeError):
         return True
 
@@ -577,20 +607,14 @@ def save_cek_ringkas(on: bool, p=None) -> None:
     settings.json utuh — mirror save_com_ambang)."""
     if p is None:
         p = acr_settings_path()
-    old = {}
-    try:
-        with open(p, "r", encoding="utf-8") as f:
-            loaded = json.load(f)
-        if isinstance(loaded, dict):
-            old = loaded
-    except (OSError, ValueError, TypeError):
-        old = {}
+    # v3.23.5 — AUDIT FIX 1-h#2: baca gagal → ABORT (bukan old={})
+    old = _settings_read_old(p)
+    if old is None:
+        return
     try:
         old["cek_ringkas"] = bool(on)
-        tmp = p.with_suffix(p.suffix + ".tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(old, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, p)
+        with _SETTINGS_LOCK:
+            _settings_write(p, old)
     except (OSError, ValueError, TypeError):
         return
 
@@ -609,20 +633,14 @@ def save_drastis_ambang(pct: float, p=None) -> None:
     """Simpan atomik key drastis_ambang_pct (mirror save_com_ambang)."""
     if p is None:
         p = acr_settings_path()
-    old = {}
-    try:
-        with open(p, "r", encoding="utf-8") as f:
-            loaded = json.load(f)
-        if isinstance(loaded, dict):
-            old = loaded
-    except (OSError, ValueError, TypeError):
-        old = {}
+    # v3.23.5 — AUDIT FIX 1-h#2: baca gagal → ABORT (bukan old={})
+    old = _settings_read_old(p)
+    if old is None:
+        return
     try:
         old["drastis_ambang_pct"] = round(float(pct), 2)
-        tmp = p.with_suffix(p.suffix + ".tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(old, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, p)
+        with _SETTINGS_LOCK:
+            _settings_write(p, old)
     except (OSError, ValueError, TypeError):
         return
 
@@ -641,20 +659,14 @@ def save_manual_ambang(val: float, p=None) -> None:
     """Simpan atomik key manual_ambang_ratio (mirror save_com_ambang)."""
     if p is None:
         p = acr_settings_path()
-    old = {}
-    try:
-        with open(p, "r", encoding="utf-8") as f:
-            loaded = json.load(f)
-        if isinstance(loaded, dict):
-            old = loaded
-    except (OSError, ValueError, TypeError):
-        old = {}
+    # v3.23.5 — AUDIT FIX 1-h#2: baca gagal → ABORT (bukan old={})
+    old = _settings_read_old(p)
+    if old is None:
+        return
     try:
         old["manual_ambang_ratio"] = round(float(val), 2)
-        tmp = p.with_suffix(p.suffix + ".tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(old, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, p)
+        with _SETTINGS_LOCK:
+            _settings_write(p, old)
     except (OSError, ValueError, TypeError):
         return
 
@@ -679,23 +691,17 @@ def save_h_preset(h, p=None):
     supaya file settings bersih; mirror pola atomic)."""
     if p is None:
         p = acr_settings_path()
-    old = {}
-    try:
-        with open(p, "r", encoding="utf-8") as f:
-            loaded = json.load(f)
-        if isinstance(loaded, dict):
-            old = loaded
-    except (OSError, ValueError, TypeError):
-        old = {}
+    # v3.23.5 — AUDIT FIX 1-h#2: baca gagal → ABORT (bukan old={})
+    old = _settings_read_old(p)
+    if old is None:
+        return
     try:
         if h is None:
             old.pop("h_preset", None)
         else:
             old["h_preset"] = int(h)
-        tmp = p.with_suffix(p.suffix + ".tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(old, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, p)
+        with _SETTINGS_LOCK:
+            _settings_write(p, old)
     except (OSError, ValueError, TypeError):
         return
 

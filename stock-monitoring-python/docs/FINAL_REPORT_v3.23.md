@@ -1,16 +1,19 @@
 # FINAL QUALITY GATE REPORT — Stock Monitoring PySide6 (v3.23.x)
 
-Tanggal laporan final: 3 Desember 2026 · Branch kerja:
-`quality/v3.23.4-performance-uat` (PR ke main — menunggu persetujuan user).
-Baseline awal pekerjaan: v3.23.3 @ `f9ee5fa` (main, CI hijau).
-Versi aplikasi: **v3.23.4** (`src/version.py` — kontrak sinkron CHANGELOG
+Tanggal laporan final: 3 Desember 2026 (FQG-v3.23.5) · Branch kerja:
+`quality/v3.23.5-deep-audit-calc-ui` (PR ke main — menunggu persetujuan
+user). Riwayat: v3.23.4 telah di-merge ke main via PR #1 (`e1e2966`).
+Baseline awal pekerjaan v3.23.5: v3.23.4 @ `e1e2966` (main, CI hijau).
+Versi aplikasi: **v3.23.5** (`src/version.py` — kontrak sinkron CHANGELOG
 §1 + headline README root/app §76l terverifikasi).
 
 > Riwayat laporan: bagian A–H di bawah adalah laporan era v3.23.1 yang
 > DIPERTAHANKAN sebagai catatan historis (sesuai kebijakan: kegagalan/
-> temuan lama tidak disembunyikan). Bagian **FQG-v3.23.4** (paling bawah)
-> adalah kondisi MUTAKHIR hasil pekerjaan v3.23.4 (performance +
-> dokumentasi + UAT) yang menggantikan angka-angka lama bila bertabrakan.
+> temuan lama tidak disembunyikan). Bagian **FQG-v3.23.4** adalah kondisi
+> hasil pekerjaan v3.23.4 (performance + dokumentasi + UAT — kini ter-merge
+> di main). Bagian **FQG-v3.23.5** (paling bawah) adalah kondisi MUTAKHIR
+> hasil DEEP AUDIT v3.23.5 yang menggantikan angka-angka lama bila
+> bertabrakan.
 
 ## A. Kondisi repository sebelum perbaikan (v3.22.1, historis)
 
@@ -263,6 +266,106 @@ standar GitHub).
 - **Langkah berikutnya**: (1) user review PR + jalankan UAT real;
   (2) merge; (3) tag v3.23.4 + GitHub Release (butuh persetujuan user);
   (4) backlog: fragmentasi allocator (issue #2), startup 900k (#3).
+
+---
+
+# FQG-v3.23.5 — LAPORAN QUALITY GATE MUTAKHIR (3 Desember 2026)
+
+Pekerjaan: *"Deep audit all, kebenaran perhitungan di semua tab, ui dan
+benarkan ya, push bertahap"* — DEEP AUDIT kebenaran perhitungan 10 tab
+analisa penuh + UI produksi PySide6 + jalur persistensi data.
+
+## A. Repository
+
+- Branch: `quality/v3.23.5-deep-audit-calc-ui` (dari main `e1e2966`).
+- Final: v3.23.5 — 6 stage commit terpisah (audit-able):
+  1. `2fb574c` v3.23.5-a — hardening pipeline READERS (lapisan input
+     sebelum data sampai ke tab mana pun) + `test_calc_audit.py` BARU.
+  2. `96b618d` v3.23.5-b — rantai DEVIASI/RADAR: kunci peta saldo 42.17
+     kanonik + paritas kunci radar + CEK split paren-aware.
+  3. `b33e84b` v3.23.5-c — perhitungan PIVOT/NOMINAL/REKAP-IN/PO.
+  4. `f21800d` v3.23.5-d — KEAMANAN DATA: followup.json anti-korupsi
+     (race 227/300 → 0) + settings.json fail-safe.
+  5. `ddbd236` v3.23.5-e — FIX UI PRODUKSI PySide6 (P0 ×2 + P1 ×4 + P2).
+  6. (commit final) — dokumen sinkron: APP_VERSION 3.23.5 + CHANGELOG
+     + README root/app + laporan ini.
+- TIDAK ada merge ke main / tag / GitHub Release (menunggu persetujuan
+  user, sesuai perintah).
+
+## B. Lingkup audit & metode
+
+- **10 tab analisa penuh**: pipeline readers → engine perhitungan
+  per-tab (pivot · deviasi GR/PCS · radar anomali · rekap selisih IN ·
+  nominal · follow-up · rincian PO) → tampilan/interaksi UI PySide6
+  produksi. Ditambah jalur persistensi (followup.json · settings.json)
+  dan export Excel.
+- Metode: repro minimal per temuan pada kode NYATA (script repro di
+  luar repo) → fix → regression test permanen (`test_calc_audit.py`
+  35→71 cek; `test_ui_qt.py` 47→58 cek) → paritas Tk↔Qt↔engine
+  diverifikasi ulang penuh.
+- Aturan yang dipegang: formula bisnis TIDAK diubah — hanya kebenaran
+  (bug nyata + paritas), keamanan data, dan UI. Temuan yang terbukti
+  BUKAN bug DITOLAK dengan bukti tertulis (CF p7 export; format B3
+  '(3)' kontrak terkunci §B2) — bukan "diperbaiki" diam-diam.
+
+## C. Temuan utama yang diperbaiki (detail per-item di CHANGELOG v3.23.5)
+
+| Kelompok | Temuan terparah | Kategori |
+|---|---|---|
+| Pipeline readers | header geser membuang semua baris TANPA log; salinan export tanpa kolom PO lolos dedup → IN dobel | P1 |
+| Deviasi/Radar | kunci nama numerik '100383.0' tak cocok di jalur peta saldo → override Sistem senyap gagal; label CEK terbelah di tengah kurung | P1 |
+| Pivot/COM | guard matrix-penuh pakai min() numerik → growth/COM kolom pertama KOSONG; com(1) base-0 phantom | P1 |
+| Nominal/Rekap/PO | frame tanpa kolom SATUAN mematikan seluruh tab 💰; catatan audit B1–B5 hilang senyap | P1 |
+| Keamanan data | race import-xlsx vs toggle ✓ → followup.json korup 227/300 ronde; settings read-gagal → SEMUA key saudara tertimpa senyap | **P1** |
+| UI produksi | funnel ⧩ CEK memfilter label display = 0 baris; tooltip mati sejak v3.22; antrean pending dibuang → tabel dataset LAMA | P0–P2 |
+
+## D. Verifikasi penuh (HEAD stage 1–5 + sesudah dokumen final)
+
+| Gerbang | Hasil |
+|---|---|
+| ruff `check .` (dipin 0.17.x) | **113** — baseline persis (gerbang CI ≤201) |
+| py_compile src+tools+suite | OK |
+| `test_calc_audit.py` (regresi deep-audit) | **71/71 PASS** |
+| `test_mock.py` (pipeline E2E mock) | **ALL PASS** |
+| `test_ui_qt.py` (UI produksi) | **58/58 PASS** |
+| `test_engine_parity.py` (Tk↔Qt↔engine) | **23/23 PASS** |
+| `test_filter_qt.py` (parity filter) | **40 PASS** (1 SKIP by-design) |
+| `test_ui_redesign.py` (suite Tk PENUH, Xvfb 1920×1080) | **1775/1775 PASS** |
+
+Catatan lingkungan: host sandbox pengerjaan TANPA libEGL sistem →
+parity §3 (subprocess import 11 modul ui_qt) diverifikasi dengan preload
+glvnd `vendor/qt-libs` — setara CI yang meng-install `libegl1 libgl1`
+via apt; bukan regresi kode.
+
+### Bukti CI aktual (GitHub Actions, HEAD `2caacc8`)
+
+- Push branch: run **47046896247** SUCCESS — job *Gerbang tes* 6m01s
+  semua step hijau (ruff 113 ≤ 201 · py_compile · validasi config ·
+  suite Tk penuh · mock · test_ui_qt · parity · filter · calc_audit ·
+  thread hygiene · smoke 3 entry).
+- Dispatch build Windows dari HEAD: run **47047821396** SUCCESS —
+  job *Build + verify + smoke EXE* hijau (build 3-lapis + verify paket
+  + smoke binary 10 tab); artefak `StockMonitor-windows-x64` 74,3 MB +
+  `build-report` tersedia di tab Actions.
+- (Sebelumnya: stage-5 `ddbd236` run 47044444569 SUCCESS — seluruh
+  stage branch teruji CI.)
+
+## E. Remaining Issues
+
+| # | Isu | Dampak | Prioritas |
+|---|---|---|---|
+| 1 | Real-data UAT produksi masih BLOCKED (file tak tersedia di env pengerjaan — harness `tools/uat_realdata.py` siap) | Validasi data bisnis aktual tertunda ke user | **P1** |
+| 2 | Target memori stretch 1.100 MB belum penuh (1.134,2 MB — warisan v3.23.4) | Operasional 4 GB masih layak | P2 |
+| 3 | First render 900k masih 20,8 s (warisan v3.23.4; compute di worker — GUI tak membeku) | Tunggu awal dataset besar | P2 |
+
+## F. Rekomendasi
+
+- **Layak merge ke main**: YA — seluruh gerbang lokal hijau + CI hijau
+  di HEAD final (tests 47046896247 + build Windows 47047821396,
+  binary teruji BENAR-BENAR dari HEAD `2caacc8`). UAT produksi tetap
+  disarankan sebelum tag/rilis (lihat issue #1).
+- **Langkah berikutnya**: (1) user review PR; (2) CI hijau; (3) merge;
+  (4) tag v3.23.5 + GitHub Release (butuh persetujuan user).
 
 ---
 

@@ -726,6 +726,143 @@ def main() -> int:
               len(vals) > 0, f"{len(vals)} nilai")
 
         # ============================================================
+        # §R REGRESI DEEP-AUDIT v3.23.5 (UI: funnel CEK, kategori
+        #    'Semua', sort tunggal/desc-first, broadcast hapus, radar)
+        # ============================================================
+        print("\n[§R] Regresi deep-audit UI v3.23.5")
+        # --- R1 (P0): funnel ⧩ CEK menawarkan LABEL UTAMA ------------
+        # Mekanisme: nilai daftar ⧩ kolom CEK = Series __cek_label (label
+        # utama yang DICOCOKKAN engine — parity Tk _filter_values), BUKAN
+        # teks display 'X +n' di kolom CEK (dulu nilai display tak pernah
+        # cocok → 0 baris utk baris multi-segmen; perilaku label engine
+        # diuji test_calc_audit §L + parity test_filter_qt).
+        df_dev_r = dev_gr._table.model_().dataframe
+        ov = dev_gr._table.model_().filter_value_override("CEK")
+        mech_ok = (ov is not None and len(df_dev_r) > 0
+                   and "__cek_label" in df_dev_r.columns
+                   and len(ov) == len(df_dev_r)
+                   and all(str(ov.iat[r])
+                           == str(df_dev_r["__cek_label"].iat[r]).strip()
+                           for r in range(len(df_dev_r))))
+        # kolom bantu raw utk sort (parity Tk value_get=_cek_map)
+        sort_key_ok = (dev_gr._table.model_()._sort_key_cols.get("CEK")
+                       == "__cek_raw"
+                       and "__cek_raw" in df_dev_r.columns)
+        check("R1: funnel ⧩ CEK = series label-utama engine (aligned)",
+              mech_ok,
+              f"ov_len={len(ov) if ov is not None else None} "
+              f"df={len(df_dev_r)}")
+        check("R2: sort kolom CEK ber-kunci teks mentah (__cek_raw)",
+              sort_key_ok)
+        dev_gr._reset_filter()
+        spin(60)
+
+        # --- R3 (P0): kategori 'Semua' dari Radar tak mengosongkan ---
+        win.ctx.shared_kategori.set("DEVIASI")
+        ok_kat = wait_until(
+            lambda: dev_gr._kategori_sel == "DEVIASI", timeout=10.0)
+        check("R3: broadcast kategori 'DEVIASI' diterima deviasi",
+              ok_kat, f"sel={dev_gr._kategori_sel!r}")
+        win.ctx.shared_kategori.set("Semua")
+        ok_semua = wait_until(
+            lambda: dev_gr._kategori_sel is None, timeout=10.0)
+        spin(120)
+        n_rows = dev_gr._table.model_().rowCount()
+        check("R4: broadcast 'Semua' → dinormalisasi None + tabel "
+              "TIDAK kosong (dulu 0 baris + combo basi)",
+              ok_semua and n_rows > 0,
+              f"sel={dev_gr._kategori_sel!r} rows={n_rows}")
+
+        # --- R5: sort TUNGGAL + klik pertama kolom baru = DESC -------
+        dt2 = win._views["config"]._info
+        dt2.model_().set_dataframe(probe.copy())
+        _sort_calls: list = []
+        _orig_sort = dt2.model_().sort
+
+        def _count_sort(col, order=None):
+            _sort_calls.append((col, order))
+            return _orig_sort(col, order)
+
+        dt2.model_().sort = _count_sort
+        hdr2 = dt2.horizontalHeader()
+        hdr2.setSortIndicator(1, _Qt.SortOrder.DescendingOrder)
+        spin(20)
+        check("R5: setSortIndicator → model.sort TEPAT SEKALI (dulu 2×)",
+              len(_sort_calls) == 1, f"calls={_sort_calls}")
+        dt2._on_header_clicked(2)
+        spin(20)
+        check("R6: klik pertama kolom BARU = DESCENDING (parity Tk)",
+              hdr2.sortIndicatorSection() == 2
+              and hdr2.sortIndicatorOrder()
+              == _Qt.SortOrder.DescendingOrder,
+              f"sec={hdr2.sortIndicatorSection()} "
+              f"ord={hdr2.sortIndicatorOrder()}")
+        dt2._on_header_clicked(2)
+        spin(20)
+        check("R7: klik kolom SAMA = toggle ke ASCENDING",
+              hdr2.sortIndicatorOrder() == _Qt.SortOrder.AscendingOrder)
+        dt2.model_().sort = _orig_sort
+        dt2.model_().apply_default_order()
+
+        # --- R8: hapus mapping kategori men-broadcast ke view --------
+        cv._kategori_manual_save({barang0: "BEBAN GAS - RESTO"})
+        spin(40)
+        cv._kat_map_tbl.selectRow(0)
+        _ask_backup = _ASK_ANSWER["yes"]
+        _ASK_ANSWER["yes"] = True
+        _bcast: list = []
+        _orig_bcast = getattr(dev_gr, "on_kategori_manual_changed", None)
+        dev_gr.on_kategori_manual_changed = lambda: _bcast.append(1)
+        try:
+            cv._kategori_delete()
+            spin(80)
+        finally:
+            if _orig_bcast is not None:
+                dev_gr.on_kategori_manual_changed = _orig_bcast
+            _ASK_ANSWER["yes"] = _ask_backup
+        check("R8: 🗑 hapus mapping → on_kategori_manual_changed "
+              "di-broadcast (dulu hanya kartu config)",
+              len(_bcast) > 0, f"bcast={len(_bcast)}")
+
+        # --- R9: radar context menu deep-link terpasang ---------------
+        radar_v = win._views["radar"]
+        from PySide6.QtCore import Qt as _QtR
+        check("R9: radar context menu deep-link terpasang",
+              radar_v._table.contextMenuPolicy()
+              == _QtR.ContextMenuPolicy.CustomContextMenu
+              and hasattr(radar_v, "_on_context_menu"))
+
+        # --- R10: antrean pending radar (busy → antre, bukan buang) --
+        radar_v._busy = True
+        try:
+            radar_v._refresh()
+            check("R10: refresh radar saat busy → di-ANTRE (dulu dibuang)",
+                  radar_v._pending is True)
+        finally:
+            radar_v._busy = False
+            radar_v._pending = False
+
+        # --- R11: tooltip radar (filter iin) tak lagi AttributeError --
+        filt = getattr(radar_v._table, "_iid_tip_filter", None)
+        if filt is not None and radar_v._table.model_().rowCount() > 0:
+            from PySide6.QtCore import QEvent as _QEv
+            from PySide6.QtCore import QPoint as _QPt
+            from PySide6.QtGui import QHelpEvent as _QHelp
+            rect = radar_v._table.visualRect(
+                radar_v._table.model_().index(0, 1))
+            ev = _QHelp(_QEv.Type.ToolTip, _QPt(rect.center()),
+                        _QPt(10, 10))
+            try:
+                filt.eventFilter(radar_v._table.viewport(), ev)
+                check("R11: tooltip hover radar jalan (dulu AttributeError "
+                      "senyap per hover)", True)
+            except AttributeError as e:
+                check("R11: tooltip hover radar jalan (dulu AttributeError "
+                      "senyap per hover)", False, str(e))
+        else:
+            check("R11: (radar kosong di data mock — skip)", True, "n/a")
+
+        # ============================================================
         # §M Window dapat ditutup tanpa error
         # ============================================================
         print("\n[§M] Close window")

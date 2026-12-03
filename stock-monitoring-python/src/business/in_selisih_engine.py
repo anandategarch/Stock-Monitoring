@@ -462,8 +462,16 @@ class InSelisihEngineMixin:
         _notes = self._build_audit_notes(out, in_detail,
                                          basis_v310=False)
         if _notes:
+            # v3.23.5 — AUDIT FIX 1-f#2 (deep audit): lookup kunci di-
+            # NORMALISASI (mirror _add — pipeline fn_audit mengirim nama
+            # kanonik, tapi pemanggil dgn frame format-lama ('mlgpar',
+            # 'Gula (V.20)') dulu kehilangan SEMUA catatan B1-B5 senyap;
+            # kelas drift yang di-fixed M-2 di sisi build tapi tidak di
+            # sisi baca).
             out["Catatan Audit"] = [
-                _join_notes(vba, _notes.get((r, t, b)))
+                _join_notes(vba, _notes.get(
+                    (norm_nama_resto_key(str(r)), _tgl_key(t),
+                     norm_nama_barang_key(str(b)))))
                 for vba, r, t, b in zip(out["Catatan Audit"],
                                         out["Resto"], out["Tanggal"],
                                         out["Nama Barang"])
@@ -488,8 +496,9 @@ class InSelisihEngineMixin:
             sheet kembar (gejala audit 37-a R2 — fn_9901 membaca
             semua sheet): "Nomor dobel: IT.2026.09.00123 ×2".
         B3 · Selisih IN — BM (input rekap harian) ≠ IN (penerimaan
-            sistem): "Selisih IN −3 (IN 13 > BM 10)" — tanda & arah
-            perbedaan langsung terbaca tanpa buka popup.
+            sistem): "Selisih IN (3) (IN 13 > BM 10)" — tanda & arah
+            perbedaan langsung terbaca tanpa buka popup (minus gaya
+            kurung akuntan _fmt_num — kontrak §B2 test_ui_redesign).
         B4 · BM kosong — BM 0 padahal IN sistem > 0 (input rekap
             belum diisi — data quality, mirror temuan audit 37-a
             R1): "BM 0 padahal IN 13 (input rekap belum diisi)".
@@ -633,6 +642,11 @@ class InSelisihEngineMixin:
                     arah = (f"IN {_nz(ins[i])} > BM {_nz(bm[i])}"
                             if sel[i] < 0 else
                             f"BM {_nz(bm[i])} > IN {_nz(ins[i])}")
+                # v3.23.5 — AUDIT 1-f#3 DITOLAK: format minus '(3)'
+                # adalah KONTRAK terkunci test_ui_redesign §B2
+                # ("Selisih IN (3) (IN 13 > BM 10)") — docstring B3
+                # ('Selisih IN −3') yang basi; docstring diperbaiki,
+                # perilaku TIDAK berubah.
                 _add(r, t, b,
                      f"Selisih IN {_fmt_num(sel[i])} ({arah})")
         return notes

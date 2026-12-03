@@ -38,6 +38,12 @@ from .konversi_satuan import (
     resolve_konversi_kolom,
 )
 
+# v3.23.5 — schema kosong standar (pola _EMPTY_COLUMNS_3224) utk
+# degradasi per-sumber saat kolom identitas hilang.
+_EMPTY_COLUMNS_4205 = ["Nomor", "NAMA RESTO", "Tanggal", "Nama Barang",
+                       "Value", "#Tgl/Jam Pembuatan IT",
+                       KOL_SATUAN_DOK, KOL_RASIO, KOL_TERKECIL]
+
 
 def fn_4205(folder_path: str, sheet_name: str = "#42.05. Rincian Pemindahan Bara",
             mode: str = "berjalan", stop_event=None) -> pd.DataFrame:
@@ -53,9 +59,7 @@ def fn_4205(folder_path: str, sheet_name: str = "#42.05. Rincian Pemindahan Bara
     prom = fn_combine_folder(folder_path, sheet_name, header_row=4,
                              stop_event=stop_event)
     if prom.empty:
-        return pd.DataFrame(columns=["Nomor", "NAMA RESTO", "Tanggal", "Nama Barang",
-                                      "Value", "#Tgl/Jam Pembuatan IT",
-                                      KOL_SATUAN_DOK, KOL_RASIO, KOL_TERKECIL])
+        return pd.DataFrame(columns=_EMPTY_COLUMNS_4205)
 
     # v3.9.31 — resolusi kolom konversi (beda versi export: '#Sat. Kirim'
     # vs 'Satuan' — first-match SATU kolom supaya rename tak tabrakan)
@@ -66,6 +70,21 @@ def fn_4205(folder_path: str, sheet_name: str = "#42.05. Rincian Pemindahan Bara
               "#Qty. Terkecil", "#Tgl/Jam Pembuatan IT"] + list(konv.values())
     available = [c for c in needed if c in prom.columns]
     sel = prom[available].copy()
+
+    # v3.23.5 — AUDIT FIX 1-b#1 (deep audit): guard kolom IDENTITAS
+    # (pola v3.9.33 "48-a" fn_3224 — fn_4205 tak pernah menerimanya).
+    # Dulu: 'Gudang #Terima' hilang → NAMA RESTO NA SENYAP → SEMUA
+    # baris dibuang mask resto TANPA log; 'Nama Barang' hilang → baris
+    # tetap lolos dgn nama NA → pasangan phantom (NA, resto) di pivot
+    # append1 (kelas bug FIX S-1). Kini: WARNING keras + baris dibuang
+    # → frame kosong ber-schema standar (degradasi per-sumber).
+    _ident_hilang = [c for c in ("Gudang #Terima", "Nama Barang")
+                     if c not in sel.columns]
+    if _ident_hilang:
+        print(f"  [fn_4205] WARNING: kolom identitas hilang "
+              f"{_ident_hilang} — {len(sel)} baris dibuang (header file "
+              f"bergeser? pipeline lanjut tanpa sumber IN 42.05 ini)")
+        return pd.DataFrame(columns=_EMPTY_COLUMNS_4205)
 
     # Typed: text columns (vectorized)
     for col in ["Nomor #Terima", "Gudang #Terima", "Nama Barang"]:

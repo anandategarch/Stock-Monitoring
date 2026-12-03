@@ -227,6 +227,11 @@ class NominalRestoEngineMixin:
                 self._lalu_loaded = False
                 self._lalu_frames = []  # v3.9.45
                 self._lalu_extra = []
+                # v3.23.5 — AUDIT FIX 1-g#8 (deep audit): reset statistik
+                # non-deviasi di jalur awal-kosong — dulu nilai compute
+                # SEBELUMNYA bertahan → status "N pasangan non-deviasi
+                # dikecualikan" basi (angka tak berubah, pesan saja).
+                self._nondev_dropped = None
                 return pd.DataFrame()
         # v3.9.36 — snapshot pasangan Bulan Lalu dari FILE DEVIASI
         # (provider = pembaca komparasi_view._file_df; harga_map fresh

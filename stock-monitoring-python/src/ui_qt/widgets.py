@@ -10,14 +10,13 @@ Inti:
   per kolom (parity ⧩ popup Tk: daftar nilai + jumlah, cari, pilih
   semua/hanya ini; multi-pilih match-exact nilai TERFORMAT).
 - ``Card``, ``KpiCard``, ``WLabel``, ``icon_header``, ``StatusChip``,
-  ``SortControl``, ``EmptyState``, ``busy_feedback``.
+  ``EmptyState``, ``busy_feedback``.
 """
 from __future__ import annotations
 
 import contextlib
 import math
 import time
-from collections import OrderedDict
 from collections.abc import Callable
 from typing import Any
 
@@ -43,7 +42,7 @@ from PySide6.QtWidgets import (
 )
 
 from .icons import Icon
-from .models import CHECK_COL, StockDataFrameModel
+from .models import StockDataFrameModel
 from .shared import fmt_id
 from .theme import (
     C_BORDER,
@@ -249,6 +248,7 @@ class _HeaderFilterMenu(QWidget):
         lay.addLayout(row)
 
         self._counts: list[tuple[Any, int]] = []
+        self._shown: dict[str, str] = {}
         self._build_counts()
         self._populate()
 
@@ -258,11 +258,38 @@ class _HeaderFilterMenu(QWidget):
         df = model.dataframe
         if name not in df.columns or df.empty:
             return
-        vc = df[name].value_counts(dropna=False)
+        # v3.23.5 — AUDIT FIX 1-d#1 (P0): kolom ber-OVERRIDE nilai ⧩
+        # (CEK: df menyimpan teks DISPLAY, engine mencocokkan LABEL
+        # UTAMA — tanpa override, memfilter 'Turun Drastis +1'
+        # menghasilkan 0 baris) memakai Series override sbg nilai
+        # daftar. Parity Tk _filter_values (via _format_col_series).
+        ov = model.filter_value_override(name)
+        if ov is not None:
+            vals = ov
+        else:
+            vals = df[name]
+        vc = vals.value_counts(dropna=False)
         # State filter aktif utk kolom ini (nilai terpilih dgn 0 baris
         # tetap tampil — parity '(tersembunyi)').
         state = self._view._hf_state(name) or []
         state_vals = {("" if v is None else str(v)) for v in state}
+        # v3.23.5 — AUDIT FIX 2-a#11: LABEL TAMPILAN nilai via model
+        # (text_at — format Indonesia '12,50' vs str mentah '12.5');
+        # nilai SELEKSI tetap mentah (engine mencocokkan mentah-atau-
+        # label — filter_disp_mask).
+        shown: dict[str, str] = {}
+        if ov is None and model.rowCount() > 0:
+            try:
+                for r in range(model.rowCount()):
+                    raw = vals.iat[r] if r < len(vals) else None
+                    disp = "" if raw is None or (
+                        isinstance(raw, float) and math.isnan(raw)) \
+                        else str(raw)
+                    txt = model.text_at(r, self._col)
+                    if disp and txt and disp not in shown:
+                        shown[disp] = txt
+            except Exception:
+                shown = {}
         counts: dict[str, int] = {}
         for val, n in vc.items():
             disp = "" if val is None or (isinstance(val, float)
@@ -272,6 +299,7 @@ class _HeaderFilterMenu(QWidget):
         for v in state_vals:
             if v not in counts:
                 counts[v] = 0
+        self._shown = shown
         self._counts = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
 
     def _populate(self) -> None:
@@ -283,7 +311,8 @@ class _HeaderFilterMenu(QWidget):
         state_vals = {("" if v is None else str(v)) for v in state}
         all_on = not state_vals
         for disp, n in self._counts:
-            label = "(kosong)" if disp == "" else disp
+            label = "(kosong)" if disp == "" \
+                else self._shown.get(disp, disp)
             if q and q not in label.lower():
                 continue
             it = QListWidgetItem(f"{label}   ({fmt_id(n)})")
@@ -450,7 +479,12 @@ class DataTable(QTableView):
         self._hf_state_fn: Callable[[str], list | None] | None = None
         self._hf_hide_until = 0.0
 
-        self.setSortingEnabled(True)
+        # v3.23.5 — AUDIT FIX 2-a#6/#7: auto-sort internal Qt DIMATIKAN
+        # (dulu ter-wire BERSAMA handler sortIndicatorChanged → model
+        # di-sort DUA KALI per klik) — sort TUNGGAL via _on_sort_changed;
+        # klik pertama kolom baru = DESCENDING (parity Tk reverse=True;
+        # dulu Qt default Ascending + komentar menyesatkan).
+        self.setSortingEnabled(False)
         self.setAlternatingRowColors(True)
         self.setWordWrap(True)
         self.setTextElideMode(Qt.TextElideMode.ElideNone)
@@ -470,14 +504,16 @@ class DataTable(QTableView):
 
         self._pending_fit = False
         self._last_fit_w = -1
+        self._last_sort_section = -1
         self._narrow_hide: list[str] = []
         self._visible_cols: list[str] | None = None
         self._width_caps: dict[str, int] = {}
         self._no_wrap = False
         self._force_no_wrap = False
         self._in_fit = False
-        # LRU fit-cache (kunci identitas objek df — pola Waste)
-        self._fit_cache: OrderedDict[tuple, dict] = OrderedDict()
+        # v3.23.5 — AUDIT FIX 2-a#13: field _fit_cache (docstring
+        # 'LRU fit-cache') mati dihapus — tak pernah diisi/dibaca
+        # (hanya .clear()); _fit_ts utk debounce resize tetap.
         self._fit_ts = 0.0
         self._press_check = False
         self._press_check_row = -1
@@ -486,6 +522,8 @@ class DataTable(QTableView):
         self.clicked.connect(self._on_clicked)
         self.horizontalHeader().sortIndicatorChanged.connect(
             self._on_sort_changed)
+        self.horizontalHeader().sectionClicked.connect(
+            self._on_header_clicked)
         self.horizontalHeader().sectionResized.connect(
             self._on_section_resized)
         self.setContextMenuPolicy(
@@ -681,18 +719,45 @@ class DataTable(QTableView):
             self._copy_selection_to_clipboard()
             sel.clearSelection()
 
+    def _on_header_clicked(self, logical: int) -> None:
+        # Klik user: kolom BARU → DESC dulu (parity Tk); kolom sama →
+        # toggle arah. setSortIndicator memicu _on_sort_changed (sort
+        # TUNGGAL — auto-sort Qt dimatikan).
+        hdr = self.horizontalHeader()
+        if logical == self._last_sort_section:
+            order = (Qt.SortOrder.AscendingOrder
+                     if hdr.sortIndicatorOrder()
+                     == Qt.SortOrder.DescendingOrder
+                     else Qt.SortOrder.DescendingOrder)
+        else:
+            order = Qt.SortOrder.DescendingOrder
+        hdr.setSortIndicator(logical, order)
+
     def _on_sort_changed(self, logical: int, order) -> None:
-        # Klik pertama = DESCENDING (parity Tk reverse=True default)
+        # Sort TUNGGAL (auto-sort internal Qt dimatikan — audit 2-a#6)
+        if logical < 0:
+            return
+        self._last_sort_section = logical
+        self._model.sort(logical, order)
+
+    def sort_once(self, logical: int, order) -> None:
+        """Sort programatik TUNGGAL (set indikator tanpa memicu handler
+        + sort model langsung) — dipakai tombol analisa ▲▼ deviasi."""
+        hdr = self.horizontalHeader()
+        hdr.blockSignals(True)
+        try:
+            hdr.setSortIndicator(logical, order)
+        finally:
+            hdr.blockSignals(False)
+        self._last_sort_section = logical
         self._model.sort(logical, order)
 
     def _on_section_resized(self, logical: int, _old: int, new: int) -> None:
         if self._in_fit or time.monotonic() - self._fit_ts < 0.3:
             return
-        # Kolom ditarik user — buang cache utk df aktif supaya refit
-        # berikutnya menghormati lebar manual (kecuali kolom terakhir
-        # stretch).
-        if logical < self._model.columnCount() - 1:
-            self._fit_cache.clear()
+        # Kolom ditarik user — refit berikutnya menghormati lebar
+        # manual (kecuali kolom terakhir stretch); lebar disimpan
+        # per-kolom oleh QHeaderView sendiri.
 
     # ------------------------------------------------------------
     # Auto-fit kolom + refit baris (pola Waste _auto_columns/_refit_rows)
@@ -851,67 +916,6 @@ class KpiCard(QFrame):
         self._value.setText(text)
 
 
-class SortControl(QWidget):
-    """Combo kolom + tombol arah (pola Waste SortControl).
-
-    'Naik (besar dulu)' = DESCENDING (konvensi user Waste/Stock).
-    """
-
-    def __init__(self, table: DataTable, parent=None) -> None:
-        super().__init__(parent)
-        import weakref
-        self._table_ref = weakref.ref(table)
-        h = QHBoxLayout(self)
-        h.setContentsMargins(0, 0, 0, 0)
-        h.setSpacing(4)
-        from PySide6.QtWidgets import QComboBox
-        self._combo = QComboBox()
-        self._combo.setMinimumWidth(160)
-        h.addWidget(self._combo)
-        self._btn = QPushButton("▼ Besar dulu")
-        self._btn.setToolTip("Arah urutan — klik utk balik")
-        self._btn.clicked.connect(self._toggle)
-        h.addWidget(self._btn)
-        self._order = Qt.SortOrder.DescendingOrder
-        self._combo.currentIndexChanged.connect(self._apply)
-        table.model().modelReset.connect(self.refresh_columns)
-
-    def refresh_columns(self) -> None:
-        table = self._table_ref()
-        if table is None:
-            return
-        model = table.model_()
-        self._combo.blockSignals(True)
-        self._combo.clear()
-        self._combo.addItem("(urut default)", None)
-        for name in table.visible_column_names():
-            if name.startswith("__") or name == CHECK_COL:
-                continue
-            disp = model._header_map.get(name, name)
-            self._combo.addItem(disp, name)
-        self._combo.blockSignals(False)
-
-    def _toggle(self) -> None:
-        self._order = (Qt.SortOrder.AscendingOrder
-                       if self._order == Qt.SortOrder.DescendingOrder
-                       else Qt.SortOrder.DescendingOrder)
-        self._btn.setText("▲ Kecil dulu" if self._order ==
-                          Qt.SortOrder.AscendingOrder else "▼ Besar dulu")
-        self._apply()
-
-    def _apply(self) -> None:
-        table = self._table_ref()
-        if table is None:
-            return
-        name = self._combo.currentData()
-        if name is None:
-            table.apply_default_order()
-            return
-        df = table.model_().dataframe
-        if name in list(df.columns):
-            idx = list(df.columns).index(name)
-            table.sortByColumn(idx, self._order)
-
 
 class LogConsole(QPlainTextEdit):
     """Konsol log gelap (QSS QPlainTextEdit#log)."""
@@ -1010,11 +1014,17 @@ def install_iid_tooltip(table: DataTable, fn: Callable[[str], str]) -> None:
     generalisasi _install_cek_tooltip deviasi (radar: tooltip bukti
     lengkap per baris — baseline/level/Δ/IN/PO/BM)."""
     from PySide6.QtCore import QEvent, QObject
+    from PySide6.QtWidgets import QToolTip
 
     class _IidTipFilter(QObject):
         def eventFilter(self, obj, event) -> bool:
+            # v3.23.5 — AUDIT FIX 2-a#2 (P1): obj = VIEWPORT (QWidget
+            # polos — TIDAK punya indexAt; dulu AttributeError per
+            # hover, tooltip tak pernah muncul) → pakai `table`
+            # tertutup; QHelpEvent TIDAK punya setToolTip →
+            # QToolTip.showText(globalPos).
             if event.type() == QEvent.Type.ToolTip:
-                idx = obj.indexAt(event.pos())
+                idx = table.indexAt(event.pos())
                 if idx.isValid():
                     model = table.model_()
                     df = model.dataframe
@@ -1027,8 +1037,8 @@ def install_iid_tooltip(table: DataTable, fn: Callable[[str], str]) -> None:
                         except Exception:
                             text = ""
                         if text:
-                            event.setToolTip(text)
-                            return False
+                            QToolTip.showText(event.globalPos(), text)
+                            return True
             return False
 
     old = getattr(table, "_iid_tip_filter", None)

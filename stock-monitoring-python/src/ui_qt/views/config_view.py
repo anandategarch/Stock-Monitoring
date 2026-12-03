@@ -544,6 +544,23 @@ class ConfigViewQt(QWidget):
             n = _katman.revert_live(self.ctx.append1_df, names,
                                     self._kat_pra_manual)
             self._refresh_kategori_manual_card()
+            # v3.23.5 — AUDIT FIX 2-a#5 (P1): HAPUS juga men-broadcast
+            # on_kategori_manual_changed ke SEMUA view ber-kategori
+            # (deviasi GR/PCS · pivot · nominal · rekap IN) — dulu hanya
+            # kartu config sendiri yang di-refresh: data append1 sudah
+            # di-revert in-place TAPI tabel-tabel masih menampilkan
+            # kategori manual terhapus + cache combo kategori deviasi
+            # (v3.23.4) tidak ter-invalidasi sampai run pipeline
+            # berikutnya (parity Tk _kategori_revert_manual_live yang
+            # lahir dari keluhan user 'hapus tidak bekerja').
+            for view in self._kategori_views():
+                fn = getattr(view, "on_kategori_manual_changed", None)
+                if callable(fn):
+                    try:
+                        fn()
+                    except Exception:
+                        _LOG.debug("on_kategori_manual_changed gagal "
+                                   "(hapus)", exc_info=True)
             extra = ("" if n else
                      " — nilai otomatis tidak tersimpan di sesi ini, "
                      "sepenuhnya segar setelah run pipeline berikutnya")
@@ -709,6 +726,7 @@ class ConfigViewQt(QWidget):
             warn_box(self, "Dev Bulanan",
                      "Tidak ada file deviasi ditemukan di folder itu.")
             return
+        frames_expected = len(paths)   # v3.23.5 — status jujur done()
         self._lbl_dev.setText(f"Memuat {len(paths)} file…")
 
         def work():
@@ -723,8 +741,17 @@ class ConfigViewQt(QWidget):
             self._worker = None
             self.ctx.set_lalu_file(df)
             n = len(df) if df is not None else 0
-            self._lbl_dev.setText(
-                f"✓ {n} baris dari {len(paths)} file deviasi bulan lalu.")
+            # v3.23.5 — AUDIT FIX 2-a#15: SEMUA file gagal di-parse →
+            # status jujur 'gagal' (dulu '✓ 0 baris dari N file'
+            # menyiratkan sukses).
+            if n == 0 and frames_expected > 0:
+                self._lbl_dev.setText(
+                    f"⚠ 0 baris — SEMUA {frames_expected} file deviasi "
+                    "bulan lalu gagal di-parse (lihat log tab 🚀 Proses)")
+            else:
+                self._lbl_dev.setText(
+                    f"✓ {n} baris dari {len(paths)} file deviasi "
+                    "bulan lalu.")
 
         def on_fail(msg, _tb):
             self._worker = None

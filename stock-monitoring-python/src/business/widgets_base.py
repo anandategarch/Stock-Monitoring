@@ -7,8 +7,14 @@ pemanggil lama (src.ui.*) memakai re-export shim — satu sumber kebenaran.
 from __future__ import annotations
 
 from ..pipeline.helpers import KATEGORI_BLANK_LABEL as KATEGORI_BLANK_LABEL
+
+# v3.23.5 — + kategori_match_mask (pivot_engine kini memakai mask
+# kanonik — konsistensi case-insensitive lintas tab)
 from ..pipeline.helpers import kategori_blank_mask as kategori_blank_mask
 from ..pipeline.helpers import kategori_filter_mask as kategori_filter_mask
+from ..pipeline.helpers import (
+    kategori_match_mask as kategori_match_mask,  # noqa: PLC0414
+)
 from ..pipeline.helpers import kategori_passthrough as kategori_passthrough
 
 # ==================== helper module-level (verbatim) ====================

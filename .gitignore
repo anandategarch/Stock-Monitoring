@@ -38,3 +38,4 @@ kategori_seen.json
 
 # v3.11.28 — log crash runtime (ditulis app saat pythonw crash, dibersihkan CI)
 crash.log
+run_with_display.sh

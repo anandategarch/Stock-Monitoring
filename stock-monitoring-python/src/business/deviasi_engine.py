@@ -20,7 +20,7 @@ import pandas as pd
 from ..business.shared_state import SharedTanggalH
 from ..pipeline.helpers import norm_nama_barang_key, norm_nama_resto_key
 from .anomali_shift import detect_shift_anomalies, shift_segment_text
-from .cek_filter_base import TANPA_CEK, cek_label_hit
+from .cek_filter_base import TANPA_CEK, _cek_segments, cek_label_hit
 from .com_analisa import COM_RENDAH_LABEL, COM_TINGGI_LABEL, com_gap_map
 from .doc_codes import ri_balancing_docs
 from .followup import CHECK_OFF, CHECK_ON, row_fingerprint
@@ -427,10 +427,17 @@ class DeviasiEngineMixin:
         t = str(txt or "").strip()
         if not self.cek_ringkas or not t or t == "-":
             return str(txt) if txt else ""
-        parts = t.split(" \u00b7 ")
+        # v3.23.5 — AUDIT FIX 1-d#2 (deep audit): split PAREN-AWARE
+        # (_cek_segments) — label 'Beda dari Resto Lain (Surplus · 3/3
+        # resto lain Defisit)' & detail shift 'Level ×N tgl X (a → b ·
+        # N hari)' mem-embed ' · ' DI DALAM kurung; split polos memotong
+        # di tengah → sel 'Beda dari Resto Lain (Surplus +1' (kurung tak
+        # tertutup) + badge +n MENGGELEMBUNG + snapshot follow-up
+        # terpotong. Segmen utuh = label utama + badge akurat.
+        parts = _cek_segments(t)
         if len(parts) <= 1:
             return t
-        return f"{parts[0]} +{len(parts) - 1}"
+        return f"{parts[0].strip()} +{len(parts) - 1}"
 
     def _format_col_series(self, col: str, series):
         """Format kolom → string tampilan (identik render tabel).
@@ -455,7 +462,11 @@ class DeviasiEngineMixin:
             # v3.9.51 — nilai popup = label utama; analisa lalu→kini
             # hanyalah segmen teks (mis. 'Turun Drastis · Penurunan
             # Qty -25,3%' → entri 'Turun Drastis').
-            return series.astype(str).map(lambda s: s.split(" \u00b7 ")[0])
+            # v3.23.5 — AUDIT FIX 1-d#2: split PAREN-AWARE (segmen
+            # ber-kurung utuh — 'Beda dari Resto Lain (…)' kini label
+            # utama PENUH, bukan '…(Surplus').
+            return series.astype(str).map(
+                lambda s: _cek_segments(s)[0].strip())
         return series.map(self._fmt_num)
 
     # =========================================================================
@@ -1668,13 +1679,17 @@ class DeviasiEngineMixin:
             "SO_H+2": so_p2,
             "Sistem": sistem,
             "Deviasi": deviasi,
-            "_ABS": np.abs(deviasi),
             # v3.20.1 — Rank per grup Nama Barang (kelas satuan tab) by
             # |Deviasi| desc method='min'; deviasi 0 → NaN ('-').
             "Rank": rank,
             "CEK": cek,
-            # v3.9.6 — kategori Deviasi:
-            "Max Deviasi": np.abs(deviasi),   # di-update per-barang di bawah
+            # v3.23.5 — AUDIT FIX 1-d#8 (deep audit): kolom "Max
+            # Deviasi" + kolom bantu "_ABS" DIHAPUS dari hasil pivot —
+            # nol konsumen sejak v3.9.18 (kolom tampilan dihapus; hanya
+            # komentar yg menyebut) TAPI groupby-transform + kolom
+            # abs tetap DIHITUNG setiap refresh (biaya + satuan-blind:
+            # groupby("Nama Barang") mencampur baris GR+PCS). Bila suatu
+            # saat di-revive: hitung per (barang, kelas-satuan).
             "ACR": acr,
             "Total ACR": total_acr,
             "Dev to BOM%": dev_to_bom,
@@ -1743,12 +1758,8 @@ class DeviasiEngineMixin:
         # kelompok) dihitung di _prepare_rows atas frame TERFILTER (benar
         # per tab GR/PCS + renumber mengikuti filter aktif) dan tampil
         # MERGE-VERTIKAL per kelompok (pola tab 🛒 Rincian PO).
-        # Max Deviasi = max |Deviasi| per barang (semua resto — terverifikasi
-        # dari sheet DEVIASI GR file asli: kolom == groupby-max ABS Deviasi)
-        result["Max Deviasi"] = result.groupby("Nama Barang")["_ABS"] \
-            .transform("max")
-
-        result = result.drop(columns=["_ABS"])
+        # (v3.23.5 — Max Deviasi groupby-max dihapus — lihat catatan di
+        # init dict atas; kolom _ABS tak lagi dibuat.)
         return result
 
     def _prepare_rows(self, st: dict) -> dict:
@@ -1916,7 +1927,9 @@ class DeviasiEngineMixin:
         # segmen analisa lalu-kini ('Berubah Arah' / 'Penurunan
         # Qty -25,0%' / dst) bukan
         # anomali check — jangan menggelembungkan angka 'CEK n' footer.
-        _cek_primary61 = cek_series.str.split(" \u00b7 ").str[0]
+        # v3.23.5 — split paren-aware (segmen ber-kurung utuh)
+        _cek_primary61 = cek_series.map(
+            lambda s: _cek_segments(s)[0].strip())
         cek_count = int(_cek_primary61.isin(self._CEK_CHECK_LABELS).sum())
         # v3.9.61 — SEKAT WARNA KELOMPOK dihapus (urutan render tetap di-
         # sort by (Nama Barang, |Dev| desc) → kelompok barang KONTIGU).
@@ -2040,7 +2053,7 @@ class DeviasiEngineMixin:
                 "so": float(cols_np["SO_H"][i]),
                 "sistem": float(cols_np["Sistem"][i]),
                 "deviasi": float(cols_np["Deviasi"][i]),
-                "cek": (str(cols_np["CEK"][i]).split(" \u00b7 ")[0]),
+                "cek": _cek_segments(str(cols_np["CEK"][i]))[0].strip(),
                 "so_m2": float(cols_np["SO_H-2"][i]),
                 "so_m1": float(cols_np["SO_H-1"][i]),
                 "so_p1": float(cols_np["SO_H+1"][i]),
@@ -2117,7 +2130,7 @@ class DeviasiEngineMixin:
             # v3.9.51 — kecocokan tag warna pada LABEL UTAMA teks CEK
             # (segmen analisa lalu→kini setelah ' · ' tak memengaruhi
             # warna — label anomali check tetap pewarna).
-            cek_val = cek_series.iloc[i].split(" \u00b7 ")[0]
+            cek_val = _cek_segments(cek_series.iloc[i])[0].strip()
             if cek_val == "Promix 04":           # v3.9.19 — kondisi ke-0
                 tags.append("cek_promix")
             elif cek_val == "RI Balancing":      # v3.9.23 (poin 6) — ke-1
@@ -2436,6 +2449,13 @@ class DeviasiEngineMixin:
         except (TypeError, ValueError):
             return str(val)
         if v == 0:
+            return "0"
+        # v3.23.5 — AUDIT FIX 1-d#7 (deep audit): clamp nyaris-nol
+        # negatif (mirror U-15 _fmt_num): -0.04 jangan tampil artefak
+        # '(0,0)' — kurung menyiratkan minus nyata padahal di bawah
+        # resolusi tampil 1-desimal (kolom Deviasi sebelah menampilkan
+        # '-' utk nilai yang sama).
+        if v < 0 and abs(v) < 0.05:
             return "0"
         if v == int(v):
             s = fmt_int_id(v)

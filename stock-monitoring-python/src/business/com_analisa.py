@@ -164,7 +164,15 @@ def _build_matrices(data: pd.DataFrame):
     pos1 = [c for c in col_keys if int(c) == 1]
     if pos1:
         key1 = pos1[0]
-        so_prev[key1] = sa_raw[key1].fillna(
+        # v3.23.5 — AUDIT FIX 1-c#9 (deep audit): SA di t=1 kini
+        # PRESENCE-AWARE — piv dibangun fill_value=0 sehingga sel tanpa
+        # baris SALDO AWAL bernilai 0 (bukan NaN): pasangan dgn baris SA
+        # di tanggal LAIN (tapi bukan t=1) dulu memakai base 0 →
+        # com(1) = 0 + IN − BK − SO (garbage) alih-alih SO penutupan.
+        # Parity pivot_engine._compute_com (oracle 120/120 randomized —
+        # 4 divergensi lama semua pola ini). Baris SA TEREKAM di t=1
+        # (termasuk bernilai 0) tetap dipakai apa adanya.
+        so_prev[key1] = sa_raw[key1].where(sa_pres[key1]).fillna(
             _closing_so(so, so_pres, col_keys))
     com = (so_prev + in_m - bk - so).where(so_pres)
 

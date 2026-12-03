@@ -46,7 +46,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.business.cek_filter_base import TANPA_CEK
+from src.business.cek_filter_base import TANPA_CEK, _cek_segments
 from src.business.deviasi_engine import (
     DeviasiEngineMixin as TkDeviasi,  # v3.23.0 — engine murni (DECOUPLING P1)
 )
@@ -54,6 +54,7 @@ from src.business.deviasi_popup_rows import build_popup_rows
 from src.business.nominal_common import dev_lalu_qty_map
 
 from ..models import StockDataFrameModel
+from ..shared import fmt_id
 from ..theme import HIGHLIGHT_BG, NEG_FG, ZERO_FG
 from ..widgets import (
     Card,
@@ -79,7 +80,7 @@ CEK_FILTER_LABELS = tuple(TkDeviasi._CEK_FILTER_LABELS) + (TANPA_CEK,)
 def _cek_row_color(cek_raw: str):
     """(fg, bg) baris dari LABEL UTAMA teks CEK mentah — parity tag
     cek_* Tk (fg saja; zebra bg via alternatingRowColors)."""
-    first = str(cek_raw or "").split(" \u00b7 ")[0].strip()
+    first = _cek_segments(cek_raw)[0].strip()
     col = CEK_LABEL_COLORS.get(first)
     return (col, None) if col else (None, None)
 
@@ -218,7 +219,10 @@ class DeviasiDetailDialog(QDialog):
             w = item.widget() if item.widget() else None
             if w is not None:
                 w.deleteLater()
-        segs = [s.strip() for s in str(cek_text or "").split(" \u00b7 ")
+        # v3.23.5 — split paren-aware (parity engine _cek_segments):
+        # label 'Beda dari Resto Lain (… · …)' satu chip UTUH, badge
+        # count akurat (dulu terbelah 2 chip palsu).
+        segs = [s.strip() for s in _cek_segments(cek_text)
                 if s.strip()] if cek_text else []
         if segs:
             head = QLabel("TEMUAN CEK")
@@ -281,6 +285,41 @@ class DeviasiDetailDialog(QDialog):
             if mark_tgl is not None:
                 foot_bits.append("⚑ tanggal kejadian shift (latar amber "
                                  "kuat)")
+            # v3.23.5 — AUDIT FIX 1-d#4: footer median d & gap + hari
+            # valid (parity popup Tk v3.13.0(6)/v3.11.9 — bukti label
+            # CEK 'COM Tinggi/Rendah' terbaca dari popup PRODUKSI;
+            # build_popup_rows sudah menghitung & mengekspos
+            # attrs['med_d']/['d_h']/['avg_h']/['avg_days']).
+            _attrs = getattr(rows, "attrs", None) or {}
+
+            def _n(v):
+                try:
+                    v = float(v)
+                except (TypeError, ValueError):
+                    return str(v)
+                return fmt_id(v, 1) if v != int(v) else fmt_id(v, 0)
+
+            _avg_h = _attrs.get("avg_h")
+            _avg_days = _attrs.get("avg_days")
+            if _avg_h is not None and _avg_days is not None:
+                try:
+                    foot_bits.append(
+                        f"rata-rata tgl 1–{int(_avg_h) - 1}: "
+                        f"{int(_avg_days)} hari valid")
+                except (TypeError, ValueError):
+                    pass
+            _med_d = _attrs.get("med_d")
+            _d_h = _attrs.get("d_h")
+            if _med_d is not None and _d_h is not None:
+                _gap = float(_d_h) - float(_med_d)
+                _gap_txt = _n(abs(_gap))
+                if _gap > 0:
+                    _gap_txt = f"+{_gap_txt}"
+                elif _gap < 0:
+                    _gap_txt = f"-{_gap_txt}"
+                foot_bits.append(
+                    f"d(H) {_n(_d_h)} vs median {_n(_med_d)} "
+                    f"(selisih {_gap_txt})")
             self._foot.setText(" · ".join(foot_bits))
         self.show()
         self.raise_()
@@ -807,15 +846,24 @@ class DeviasiViewQt(QWidget):
 
         def done(payload):
             if gen != getattr(self, "_gen", 0):
-                self._busy = False   # superseded — buang hasil basi
-                self._pending = False
+                # v3.23.5 — AUDIT FIX 2-a#3 (P1): antrean pending
+                # di-FLUSH utk data/state TERBARU (dulu _pending ikut
+                # dibuang → render dataset baru tak pernah jalan).
+                self._busy = False
+                if self._pending:
+                    self._pending = False
+                    self._refresh()
                 return
             self._render_rows(payload)
 
         def on_error(err):
+            # v3.23.5 — AUDIT FIX 2-a#3: antrean request terbaru tetap
+            # dijalankan pasca-error worker lama (dulu dibuang).
             self._busy = False
-            self._pending = False
             self._footer.setText(f"⚠ Gagal menghitung deviasi: {err}")
+            if self._pending:
+                self._pending = False
+                self._refresh()
 
         if sync:
             try:
@@ -873,6 +921,16 @@ class DeviasiViewQt(QWidget):
         df = pd.DataFrame(data)
         df["__iid"] = iids
         df["__fp"] = [fp_map.get(i, "") for i in iids]
+        # v3.23.5 — AUDIT FIX 1-d#1 (P0) + 1-d#3: kolom bantu CEK —
+        # (a) __cek_label = LABEL UTAMA (nilai yg dicocokkan engine
+        # filter ⧩ — funnel memakainya via model.set_filter_value_
+        # overrides; df menyimpan teks DISPLAY → dulu memfilter
+        # 'Turun Drastis +1' = 0 baris); (b) __cek_raw = teks MENTAH
+        # (kunci sort kolom CEK — parity Tk value_get=_cek_map; dulu
+        # sort memakai teks display).
+        df["__cek_label"] = [
+            _cek_segments(cek_map.get(i, ""))[0].strip() for i in iids]
+        df["__cek_raw"] = [cek_map.get(i, "") for i in iids]
 
         # --- pewarnaan (parity tag/cell Tk — atribut MERGE, bukan
         # timpa: sel negatif di kolom Deviasi = teks merah DI ATAS
@@ -912,6 +970,11 @@ class DeviasiViewQt(QWidget):
             [c for c in col_ids if c not in
              ("✓", "Resto", "Nama Barang", "Satuan", "CEK")])
         model.set_value_formatter(self._cek_formatter())
+        # v3.23.5 — funnel ⧩ CEK menawarkan LABEL UTAMA (bukan teks
+        # display) + sort CEK memakai teks mentah (__cek_raw)
+        model.set_filter_value_overrides(
+            {"CEK": df["__cek_label"] if len(df) else None})
+        model.set_sort_key_column("CEK", "__cek_raw")
 
         # Header dinamis per H (parity _col_display_name)
         hmap = {c: eng._col_display_name(c) for c in col_ids}
@@ -970,18 +1033,32 @@ class DeviasiViewQt(QWidget):
         if idx_cek is None:
             return
         from PySide6.QtCore import QEvent
+        from PySide6.QtWidgets import QToolTip
+
+        tbl = self._table   # closure (self di class bersarang = filter)
+
         # Sederhana: event filter viewport — hover sel CEK → tooltip raw.
         class _TipFilter(QObject):
             def eventFilter(self, obj, event) -> bool:
+                # v3.23.5 — AUDIT FIX 2-a#2 (P1): obj = VIEWPORT (QWidget
+                # polos — TIDAK punya indexAt; dulu AttributeError per
+                # hover, tooltip tak pernah muncul) → pakai self._table
+                # tertutup; QHelpEvent TIDAK punya setToolTip →
+                # QToolTip.showText(globalPos). __iid dicari per-NAMA
+                # (dulu posisi -2 dikode-keraskan).
                 if event.type() == QEvent.Type.ToolTip:
-                    idx = obj.indexAt(event.pos())
+                    idx = tbl.indexAt(event.pos())
                     if idx.isValid() and idx.column() == idx_cek:
-                        iid = str(model.dataframe.iat[idx.row(), -2]) \
-                            if model.dataframe.shape[1] >= 2 else ""
+                        _df = model.dataframe
+                        _ci = (list(_df.columns).index("__iid")
+                               if "__iid" in _df.columns else None)
+                        iid = (str(_df.iat[idx.row(), _ci])
+                               if _ci is not None
+                               and idx.row() < len(_df) else "")
                         raw = cek_map.get(iid, "")
                         if raw:
-                            event.setToolTip(raw)
-                            return False
+                            QToolTip.showText(event.globalPos(), raw)
+                            return True
                 return False
         old = getattr(self._table, "_cek_tip_filter", None)
         viewport = self._table.viewport()
@@ -1090,8 +1167,11 @@ class DeviasiViewQt(QWidget):
     def _on_kategori(self, *_a) -> None:
         val = self._cb_kategori.currentData()
         self._kategori_sel = val
-        if self._shared_kategori is not None and val:
-            self._shared_kategori.set(val)
+        # v3.23.5 — AUDIT FIX 2-a#8: 'Semua' IKUT di-broadcast (link
+        # DUA arah — dulu hanya nilai non-None: memilih 'Semua' di
+        # Deviasi GR membiarkan PCS + Radar tetap terfilter = desync).
+        if self._shared_kategori is not None:
+            self._shared_kategori.set(val or "Semua")
         self._refresh()
 
     def _on_aktif(self, *_a) -> None:
@@ -1119,6 +1199,11 @@ class DeviasiViewQt(QWidget):
         self._cek_btn.setText("CEK ▾")
         self._sync_controls()
         self._table.model_().apply_default_order()
+        # v3.23.5 — AUDIT FIX 2-a#8: reset juga men-broadcast kategori
+        # 'Semua' (mirror Tk _reset_kategori — dulu reset lokal
+        # meninggalkan Radar & tab satuan tetap terfilter).
+        if self._shared_kategori is not None:
+            self._shared_kategori.set("Semua")
         self._refresh()
 
     def _sync_controls(self) -> None:
@@ -1189,10 +1274,18 @@ class DeviasiViewQt(QWidget):
         self._mark_dirty_or_refresh()
 
     def _on_shared_kategori_changed(self, new_val) -> None:
-        if self._kategori_sel == new_val:
+        # v3.23.5 — AUDIT FIX 2-a#1 (P0): 'Semua' dari broadcast Radar
+        # (link 2-arah v3.23.4-e: set(sel or 'Semua')) dinormalisasi ke
+        # None (mirror Tk: exact-match 'Semua' dulu membuat tabel
+        # KOSONG + combo tak sinkron — combo tak punya item ber-data
+        # 'Semua'; item pertama ber-data None).
+        norm = None if (not new_val or new_val == "Semua") else new_val
+        if self._kategori_sel == norm:
             return
-        self._kategori_sel = new_val
-        i = self._cb_kategori.findData(new_val)
+        self._kategori_sel = norm
+        i = self._cb_kategori.findData(norm)
+        if i < 0 and norm is None:
+            i = 0          # item 'Semua' (data None) — findData(None) -1
         if i >= 0:
             self._cb_kategori.blockSignals(True)
             self._cb_kategori.setCurrentIndex(i)
@@ -1333,6 +1426,13 @@ class DeviasiViewQt(QWidget):
     # Sort (parity _sort_by / _sort_analisa Tk)
     # ============================================================
     def _sort_by(self, col: str, reverse: bool = True, parse=None):
+        # v3.23.5 — AUDIT FIX 2-a#9: port Tk FIX B-08 — sort saat worker
+        # refresh sedang berjalan di-ANTRE (dulu sort tabel lama lalu
+        # tertimpa render berikut; _pending_sort sudah dikonsumsi di
+        # _render_rows tapi tak pernah DI-PRODUKSI).
+        if self._busy:
+            self._pending_sort = (col, reverse, parse)
+            return
         df = self._table.model_().dataframe
         if col not in list(df.columns) or df.empty:
             return
@@ -1353,7 +1453,9 @@ class DeviasiViewQt(QWidget):
             idx = list(df.columns).index(col)
             order = (Qt.SortOrder.DescendingOrder if reverse
                      else Qt.SortOrder.AscendingOrder)
-            self._table.sortByColumn(idx, order)
+            # v3.23.5 — sort TUNGGAL via sort_once (sortByColumn
+            # memicu handler sortIndicatorChanged = sort dobel)
+            self._table.sort_once(idx, order)
 
     def _sort_analisa(self, mode: str) -> None:
         parse = self.engine._analisa_parse(mode)
