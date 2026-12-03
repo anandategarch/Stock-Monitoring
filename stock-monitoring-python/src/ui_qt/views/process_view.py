@@ -63,6 +63,22 @@ class ProcessViewQt(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 8)
         root.setSpacing(8)
+        # v3.23.6 — AUDIT UI (B2): halaman dibungkus QScrollArea — pada
+        # layar pendek (1092×583) total minimum kartu (kontrol + form
+        # pra-pipeline 6 field + KPI + log ≥140px) melebihi tinggi tab →
+        # layout menekan baris form saling menimpa. Dengan scroll,
+        # seluruh kontrol terjangkau; di layar normal halaman memenuhi
+        # area (log tetap melebar — widgetResizable).
+        from PySide6.QtWidgets import QScrollArea
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        page = QWidget()
+        root_v = QVBoxLayout(page)
+        root_v.setContentsMargins(0, 0, 0, 0)
+        root_v.setSpacing(8)
+        scroll.setWidget(page)
+        root.addWidget(scroll, 1)
 
         # --- kontrol -----------------------------------------------
         c1 = Card()
@@ -94,7 +110,7 @@ class ProcessViewQt(QWidget):
         self._lbl_status.setObjectName("muted")
         row.addWidget(self._lbl_status, 1)
         c1.add_layout(row)
-        root.addWidget(c1)
+        root_v.addWidget(c1)
 
         # --- pra-pipeline -------------------------------------------
         c2 = Card()
@@ -162,8 +178,16 @@ class ProcessViewQt(QWidget):
                     "4217" if self._cb_saldo.currentIndex() == 0
                     else "pivot")))
         form.addRow("SALDO SISTEM", self._cb_saldo)
+        # v3.23.6 — AUDIT UI (B2): guard tinggi minimum field — layout
+        # sempit (1092×583) menekan spin/combo di bawah sizeHint hingga
+        # 7px (internal qt_spinbox_lineedit matra-nol); QSS min-height
+        # TIDAK dibaca perhitungan layout, minimumSize widget IYA.
+        for fld in (self._spin_h, self._spin_acr, self._spin_com,
+                    self._spin_drastis, self._spin_manual,
+                    self._cb_saldo):
+            fld.setMinimumHeight(28)
         l2.addLayout(form)
-        root.addWidget(c2)
+        root_v.addWidget(c2)
 
         # --- KPI -----------------------------------------------------
         kpi = QHBoxLayout()
@@ -174,7 +198,7 @@ class ProcessViewQt(QWidget):
         for k in (self._kpi_status, self._kpi_waktu, self._kpi_a1,
                   self._kpi_po):
             kpi.addWidget(k, 1)
-        root.addLayout(kpi)
+        root_v.addLayout(kpi)
 
         # --- log -----------------------------------------------------
         c3 = Card()
@@ -190,7 +214,7 @@ class ProcessViewQt(QWidget):
         rowl.addWidget(bl)
         rowl.addStretch(1)
         l3.addLayout(rowl)
-        root.addWidget(c3, 1)
+        root_v.addWidget(c3, 1)
 
         ctx.log_line.connect(self._log.append_line)
         ctx.status.connect(self._on_status)

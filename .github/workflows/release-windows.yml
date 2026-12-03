@@ -114,7 +114,7 @@ jobs:
       - name: py_compile seluruh file Python
         run: |
           .venv/bin/python -m compileall -q src run_app.py build_exe.py \
-            test_ui_redesign.py test_mock.py test_ui_qt.py \
+            test_ui_redesign.py test_mock.py test_ui_qt.py test_ui_layout.py \
             test_engine_parity.py test_calc_audit.py screenshot_ui.py
           echo "py_compile OK"
 
@@ -137,6 +137,25 @@ jobs:
         timeout-minutes: 10
         run: |
           QT_QPA_PLATFORM=offscreen .venv/bin/python test_ui_qt.py
+
+      - name: Regression UI layout 10 tab (v3.23.6 — geometri/clipping/DPI laptop + salin sel ala Excel + latency + lifecycle + stale + cancel + zoom)
+        timeout-minutes: 10
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python test_ui_layout.py
+
+      - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 3 zoom × kosong/termuat + dataset besar)
+        timeout-minutes: 15
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python tools/audit_ui_layout.py \
+            --out "$RUNNER_TEMP/ui-audit-v3.23.6" --shots --big-rows 120000
+
+      - name: Upload screenshot audit (artifact ui-audit-v3.23.6)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-audit-v3.23.6
+          path: ${{ runner.temp }}/ui-audit-v3.23.6/**
+          retention-days: 30
 
       - name: Parity engine Tk↔Qt (src/business — satu definisi + identik nilai-per-nilai)
         timeout-minutes: 10

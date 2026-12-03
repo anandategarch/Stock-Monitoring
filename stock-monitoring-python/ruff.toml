@@ -37,6 +37,11 @@
 # cek FAIL dgn detail; guard bootstrap/cleanup best-effort senyap.
 "test_filter_qt.py" = ["BLE001", "S110"]
 
+# test_ui_layout.py (regression layout/responsiveness v3.23.6) — gaya
+# sama dengan suite UI lain: harness defensif melaporkan cek FAIL dgn
+# detail; guard best-effort (geometry walk widget C++ mati) senyap.
+"test_ui_layout.py" = ["BLE001", "S110"]
+
 # tools/profile_*.py (profiling memori/filter v3.23.4) — harness pengukur:
 # guard best-effort (RSS/deep-size bisa gagal pada objek parsial) TIDAK
 # boleh menghentikan pengukuran fase berikutnya.
