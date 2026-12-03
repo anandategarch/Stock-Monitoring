@@ -141,11 +141,19 @@ class FunctionWorker(QThread):
     ``failed(pesan, traceback)``. Progress teks via ``fn`` menerima
     reporter opsional ``report(str)`` bila fn menerima argumen
     ``report`` (kwargs ``with_report=True``).
+
+    v3.23.7 — task §5: signal ``progress(str)`` + injeksi reporter
+    OTOMATIS: bila tanda-tangan ``fn`` punya parameter ``report`` dan
+    pemanggil TIDAK mengirimnya, worker menyuntikkan ``self.progress.emit``
+    — view tinggal deklarasi ``def work(report): ... report('Memuat
+    file 1/N')`` tanpa boilerplate (kompatibel penuh: fn lama tanpa
+    parameter report tak tersentuh).
     """
 
     log_line = Signal(str)
     done = Signal(object)
     failed = Signal(str, str)
+    progress = Signal(str)        # v3.23.7 — teks progres pekerjaan
 
     def __init__(self, fn: Callable, *args, parent=None, **kwargs) -> None:
         super().__init__(parent)
@@ -154,8 +162,17 @@ class FunctionWorker(QThread):
         self._kwargs = kwargs
 
     def run(self) -> None:
+        import inspect
         try:
-            result = self._fn(*self._args, **self._kwargs)
+            kwargs = dict(self._kwargs)
+            if "report" not in kwargs and self._args == ():
+                try:
+                    sig = inspect.signature(self._fn)
+                    if "report" in sig.parameters:
+                        kwargs["report"] = self.progress.emit
+                except (TypeError, ValueError):
+                    pass
+            result = self._fn(*self._args, **kwargs)
             self.done.emit(result)
         except Exception as exc:
             self.failed.emit(str(exc), traceback.format_exc())

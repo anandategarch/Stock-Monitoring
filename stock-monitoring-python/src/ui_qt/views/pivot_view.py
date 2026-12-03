@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QProgressBar,
     QPushButton,
     QSplitter,
     QVBoxLayout,
@@ -54,6 +55,7 @@ from ..widgets import (
     FlowLayout,
     icon_header,
     info_box,
+    make_column_menu_button,
     warn_box,
 )
 
@@ -191,6 +193,10 @@ class PivotViewQt(QWidget):
         root.addWidget(fc)
 
         # --- tabel (freeze pane) ------------------------------------
+        # v3.23.7 — tabel dibuat DULU (tombol ◱ Kolom/Auto-Fit di
+        # toolbar bawah meng-referensi objek tabel).
+        self._tbl_name = DataTable()
+        self._tbl_main = DataTable()
         tc = Card()
         tl = tc._lay
         tb = QHBoxLayout()
@@ -198,14 +204,33 @@ class PivotViewQt(QWidget):
         self._lbl.setObjectName("cardTitle")
         tb.addWidget(self._lbl)
         tb.addStretch(1)
+        # v3.23.7 — task §3: menu kolom utk matriks pivot (mode Tanggal
+        # dgn banyak kolom tanggal — user dapat menyembunyikan kolom
+        # sekunder; default TETAP semua tampil, tanpa kolom bisnis
+        # dibuang). Indikator lokal task §5 saat compute pivot jalan.
+        self._btn_cols = make_column_menu_button(self._tbl_main)
+        self._btn_fit = QPushButton("↔ Auto-Fit")
+        self._btn_fit.setToolTip(
+            "Hitung ulang lebar kolom kedua pane agar pas viewport")
+        self._btn_fit.clicked.connect(self._auto_fit)
+        self._prog = QProgressBar()
+        self._prog.setRange(0, 0)
+        self._prog.setTextVisible(False)
+        self._prog.setFixedWidth(90)
+        self._prog.hide()
+        self._lbl_busy = QLabel("Menghitung pivot…")
+        self._lbl_busy.setObjectName("muted")
+        self._lbl_busy.hide()
         self._btn_export = QPushButton("💾 Export Excel")
         self._btn_export.clicked.connect(self._on_export)
+        tb.addWidget(self._btn_cols)
+        tb.addWidget(self._btn_fit)
+        tb.addWidget(self._prog)
+        tb.addWidget(self._lbl_busy)
         tb.addWidget(self._btn_export)
         tl.addLayout(tb)
         # Freeze: view kiri (Nama Barang + metric) + view kanan (matriks)
         self._split = QSplitter(_Qt.Orientation.Horizontal)
-        self._tbl_name = DataTable()
-        self._tbl_main = DataTable()
         # Sort per-pane DIMATIKAN — sorting satu pane memutus korespondensi
         # baris nama↔nilai (audit FIX; Tk pivot memang tanpa sort kolom).
         for t in (self._tbl_name, self._tbl_main):
@@ -255,6 +280,22 @@ class PivotViewQt(QWidget):
             target.verticalScrollBar().setValue(value)
         finally:
             self._sync_lock = False
+
+    def _busy_on(self) -> None:
+        """v3.23.7 — indikator lokal compute pivot (task §5)."""
+        self._prog.show()
+        self._lbl_busy.show()
+
+    def _busy_off(self) -> None:
+        """v3.23.7 — matikan indikator lokal di semua jalur akhir."""
+        self._prog.hide()
+        self._lbl_busy.hide()
+
+    def _auto_fit(self) -> None:
+        """v3.23.7 — refit kedua pane (tombol ↔ Auto-Fit)."""
+        for t in (self._tbl_name, self._tbl_main):
+            t._pending_fit = True
+            t._auto_columns()
 
     def on_shown(self) -> None:
         if self._dirty:
@@ -403,6 +444,7 @@ class PivotViewQt(QWidget):
             self._pending = True   # antre — jangan drop (audit FIX)
             return
         self._busy = True
+        self._busy_on()
         self._gen = getattr(self, "_gen", 0) + 1
         gen = self._gen
         t1, t2 = rng
@@ -431,11 +473,13 @@ class PivotViewQt(QWidget):
                 # menampilkan dataset LAMA/kosong sampai trigger
                 # berikutnya).
                 self._busy = False
+                self._busy_off()
                 if self._pending:
                     self._pending = False
                     self._refresh()
                 return
             self._busy = False
+            self._busy_off()
             self._payload = payload
             self._render(payload)
             if self._pending:
@@ -447,6 +491,7 @@ class PivotViewQt(QWidget):
             # antrean request terbaru (dulu _pending dibuang — request
             # data baru tak pernah jalan setelah error worker lama).
             self._busy = False
+            self._busy_off()
             _LOG.error("compute pivot gagal: %s", msg, exc_info=True)
             self._footer.setText(f"⚠ Gagal menghitung pivot: {msg}")
             if self._pending:

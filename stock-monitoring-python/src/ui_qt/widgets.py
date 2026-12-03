@@ -56,6 +56,7 @@ from .theme import (
     C_BORDER,
     C_HEADER,
     UI_FONT_FAMILY,
+    UI_FONT_PX,
     current_font_px,
 )
 
@@ -619,6 +620,12 @@ class DataTable(QTableView):
         self._narrow_hide: list[str] = []
         self._visible_cols: list[str] | None = None
         self._width_caps: dict[str, int] = {}
+        self._priority_cols: list[str] = []
+        # v3.23.7 — override visibilitas kolom oleh USER (menu '◱ Kolom'):
+        # None = perilaku responsif otomatis (narrow_hide saat sempit);
+        # dict = pilihan eksplisit user (dihormati lintas resize/zoom —
+        # task §3: "resize manual oleh pengguna" + zoom tak mereset).
+        self._user_cols: dict[str, bool] | None = None
         self._no_wrap = False
         self._force_no_wrap = False
         self._in_fit = False
@@ -637,6 +644,13 @@ class DataTable(QTableView):
             self._on_header_clicked)
         self.horizontalHeader().sectionResized.connect(
             self._on_section_resized)
+        # v3.23.7 — muncul/hilangnya scrollbar VERTIKAL mengubah lebar
+        # viewport ±14px TANPA resizeEvent tabel (frame tak berubah) →
+        # fit yang dihitung sebelum vbar muncul bisa meluap tipis
+        # (probe: 1320 vs 1306 = scrollbar 14px). rangeChanged = saat
+        # rentang vbar berubah (data termuat / tinggi baris berubah).
+        self.verticalScrollBar().rangeChanged.connect(
+            self._on_vrange_changed)
         self.setContextMenuPolicy(
             Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._on_context_menu)
@@ -691,11 +705,17 @@ class DataTable(QTableView):
                       narrow_hide: list[str] | None = None,
                       visible_cols: list[str] | None = None,
                       width_caps: dict[str, int] | None = None,
-                      force_no_wrap: bool = False) -> None:
+                      force_no_wrap: bool = False,
+                      priority_cols: list[str] | None = None) -> None:
+        """v3.23.7 — ``priority_cols``: kolom bisnis UTAMA (Nama Barang,
+        Deviasi, dst.) yang (a) tidak pernah disembunyikan otomatis oleh
+        narrow_hide responsif, dan (b) saat lebar menyempit menyusut lebih
+        sedikit daripada kolom sekunder (task §3 fit-to-width)."""
         self._narrow_hide = list(narrow_hide or [])
         self._visible_cols = list(visible_cols) if visible_cols else None
         self._width_caps = dict(width_caps or {})
         self._force_no_wrap = bool(force_no_wrap)
+        self._priority_cols = list(priority_cols or [])
         self._model.set_dataframe(df)
         # Terapkan visibilitas kolom — kolom helper '__*' SELALU
         # disembunyikan (internal row-key/fingerprint — bukan data
@@ -898,6 +918,18 @@ class DataTable(QTableView):
         act_row = menu.addAction(f"Salin Baris Penuh ({len(rows)})")
         act_row.setEnabled(bool(rows))
         act2 = menu.addAction("Salin Semua Baris Tampil")
+        # v3.23.7 — task §3: akses universal menu kolom (submenu) —
+        # kolom sekunder yg disembunyikan default compact dapat
+        # diaktifkan kembali dari klik-kanan tabel mana pun.
+        df = self._model.dataframe
+        if df is not None and not df.empty:
+            menu.addSeparator()
+            sub = menu.addMenu("◱ Kolom…")
+            self._last_col_acts = self._column_menu_actions(sub)
+            act_col_all = sub.addAction("Tampilkan semua kolom")
+            act_col_auto = sub.addAction("↺ Otomatis (responsive)")
+        else:
+            act_col_all = act_col_auto = None
         act = menu.exec(self.viewport().mapToGlobal(pos))
         if act == act_cell:
             self._copy_selection_to_clipboard()
@@ -908,6 +940,122 @@ class DataTable(QTableView):
             self.selectAll()
             self._copy_rows_tsv(None)
             sel.clearSelection()
+        elif act_col_all is not None and act in (act_col_all, act_col_auto):
+            self._apply_column_menu_choice(act, act_col_all, act_col_auto,
+                                           {})
+        elif act is not None and act_col_all is not None \
+                and act.isCheckable():
+            # toggle kolom dari submenu konteks
+            self._toggle_column_from_action(act)
+
+    # ------------------------------------------------------------
+    # v3.23.7 — menu kolom generik (task §3: compact default + kolom
+    # sekunder tetap dapat diaktifkan lewat menu Kolom)
+    # ------------------------------------------------------------
+    def _menu_column_names(self) -> list[str]:
+        """Nama kolom yang BOLEH diatur user: bukan '__*' internal,
+        bukan '✓', dan (bila view membatasi visible_cols) hanya anggota
+        set tsb — kontrak kolom view tidak dilanggar."""
+        df = self._model.dataframe
+        if df is None or df.empty:
+            return []
+        allowed = (set(self._visible_cols)
+                   if self._visible_cols is not None else None)
+        out = []
+        for c in df.columns:
+            name = str(c)
+            if name.startswith("__") or name == "✓":
+                continue
+            if allowed is not None and name not in allowed:
+                continue
+            out.append(name)
+        return out
+
+    def _column_menu_actions(self, menu: QMenu) -> dict[str, object]:
+        """Isi ``menu`` dgn action kolom checkable; return name→action."""
+        acts: dict[str, object] = {}
+        df = self._model.dataframe
+        for name in self._menu_column_names():
+            i = list(df.columns).index(name)
+            disp = self._model.headerData(
+                i, Qt.Orientation.Horizontal,
+                Qt.ItemDataRole.DisplayRole) or name
+            act = menu.addAction(str(disp))
+            act.setCheckable(True)
+            act.setChecked(not self.isColumnHidden(i))
+            acts[name] = act
+        return acts
+
+    def _seed_user_cols(self) -> None:
+        """Bekukan visibilitas kolom saat ini sbg override user."""
+        if self._user_cols is not None:
+            return
+        df = self._model.dataframe
+        self._user_cols = {
+            name: not self.isColumnHidden(list(df.columns).index(name))
+            for name in self._menu_column_names()}
+
+    def _toggle_column_from_action(self, act) -> None:
+        df = self._model.dataframe
+        for name, a in getattr(self, "_last_col_acts", {}).items():
+            if a is act:
+                self._seed_user_cols()
+                self._user_cols[name] = not self._user_cols.get(name, True)
+                idx = list(df.columns).index(name)
+                self.setColumnHidden(idx, not self._user_cols[name])
+                self._auto_columns()
+                return
+
+    def open_column_menu(self, btn=None) -> None:
+        """Popup menu pemilihan kolom (dipakai tombol '◱ Kolom' toolbar
+        tabel + submenu klik-kanan). Kolom TIDAK dihapus dari data/
+        export — hanya visibilitas tampilan (task §3)."""
+        menu = QMenu(self)
+        act_all = menu.addAction("Tampilkan semua kolom")
+        menu.addSeparator()
+        self._last_col_acts = self._column_menu_actions(menu)
+        menu.addSeparator()
+        act_auto = menu.addAction("↺ Otomatis (responsive layar sempit)")
+        if btn is not None:
+            target = btn.mapToGlobal(btn.rect().bottomLeft())
+        else:
+            from PySide6.QtGui import QCursor
+            target = QCursor.pos()
+        result = menu.exec(target)
+        if result is None:
+            return
+        self._apply_column_menu_choice(result, act_all, act_auto,
+                                       self._last_col_acts)
+
+    def _apply_column_menu_choice(self, act, act_all, act_auto,
+                                  col_acts: dict) -> None:
+        df = self._model.dataframe
+        if df is None or df.empty:
+            return
+        if act == act_all:
+            # eksplisit semua tampil (override user; bukan mode auto)
+            self._seed_user_cols()
+            for name in self._menu_column_names():
+                self._user_cols[name] = True
+                self.setColumnHidden(
+                    list(df.columns).index(name), False)
+            self._auto_columns()
+            return
+        if act == act_auto:
+            # kembali ke perilaku responsif otomatis (narrow_hide)
+            self._user_cols = None
+            self._auto_columns()
+            return
+        # toggle satu kolom (dari dict name→action)
+        for name, a in col_acts.items():
+            if a is act:
+                self._seed_user_cols()
+                self._user_cols[name] = not self._user_cols.get(name, True)
+                self.setColumnHidden(
+                    list(df.columns).index(name),
+                    not self._user_cols[name])
+                self._auto_columns()
+                return
 
     def _on_header_clicked(self, logical: int) -> None:
         # Klik user: kolom BARU → DESC dulu (parity Tk); kolom sama →
@@ -955,17 +1103,47 @@ class DataTable(QTableView):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         w = self.viewport().width()
-        if abs(w - self._last_fit_w) > 24:
+        # v3.23.7 — ambang 24→6px: perubahan viewport kecil (munculnya
+        # vbar, settle layout) dulu diabaikan → lebar kolom basi meluap
+        # tipis (probe: Σ1320 vs vp1306). Refit murah — aman dipicu sering.
+        if abs(w - self._last_fit_w) > 6:
             self._pending_fit = True
             self._auto_columns()
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        if self._pending_fit:
-            self._auto_columns()
+        # v3.23.7 — SELALU refit saat tab jadi terlihat: tabel di tab
+        # tersembunyi bisa memuat geometri basi (fit dijalankan saat
+        # viewport belum final). Viewport saat tampil = otoritatif.
+        self._pending_fit = True
+        self._auto_columns()
+
+    def _on_vrange_changed(self, _mn, _mx) -> None:
+        """v3.23.7 — viewport menyusut ±14px saat scrollbar vertikal
+        MUNCUL setelah fit (tanpa resizeEvent). Cek murah: bila lebar
+        terpasang meluap viewport DAN fit terakhir di lebar berbeda →
+        jadwalkan refit (debounce via _fit_ts; konvergen — refit tak
+        mengubah range bila sudah muat)."""
+        if self._in_fit:
+            return
+        try:
+            vp = self.viewport().width()
+            if vp <= 0 or abs(vp - self._last_fit_w) <= 2:
+                return
+            model = self._model
+            df = model.dataframe
+            if df is None or df.empty:
+                return
+            over = sum(self.columnWidth(c) for c in range(model.columnCount())
+                       if not self.isColumnHidden(c)) - vp
+            if over > 2:
+                self._pending_fit = True
+                self._auto_columns()
+        except Exception:
+            pass
 
     def _auto_columns(self, sample: int = 250, cap: int = 420,
-                      min_w: int = 84) -> None:
+                      min_w: int | None = None) -> None:
         self._pending_fit = False
         model = self._model
         df = model.dataframe
@@ -976,6 +1154,16 @@ class DataTable(QTableView):
         n_cols = len(df.columns)
         visible = [i for i in range(n_cols) if not self.isColumnHidden(i)]
 
+        # v3.23.7 — metrik fit IKUT ZOOM (task §3/§6): padding sel &
+        # lebar minimum kolom diskalakan dgn font aktif — di 70% kolom
+        # boleh lebih sempit (font 8px), di 120% lebih lebar (14px).
+        # Tanpa ini 16 kolom deviasi dgn floor 84px tetap = scrollbar
+        # di 1366@80% (probe: Σ1396 > vp1320).
+        k = current_font_px() / UI_FONT_PX
+        pad = max(16, round(26 * k))
+        min_w_eff = (int(min_w) if min_w is not None
+                     else max(52, round(84 * k)))
+
         hfm = _header_metrics().horizontalAdvance
         floors: dict[int, int] = {}
         widths: dict[int, int] = {}
@@ -983,7 +1171,7 @@ class DataTable(QTableView):
         for c in visible:
             name = model.headerData(c, Qt.Orientation.Horizontal,
                                     Qt.ItemDataRole.DisplayRole) or ""
-            hw = hfm(str(name)) + 26
+            hw = hfm(str(name)) + pad
             if str(df.columns[c]) in self._hf_cols:
                 hw += _HF_STRIP
             w = hw
@@ -992,41 +1180,51 @@ class DataTable(QTableView):
                 if text:
                     if len(text) > 60:
                         text = text[:60]
-                    tw = hfm(text) + 26
+                    tw = hfm(text) + pad
                     w = max(w, tw)
             cap_c = self._width_caps.get(str(df.columns[c]), cap)
-            floors[c] = min(max(min_w, hw), cap_c)
+            floors[c] = min(max(min_w_eff, hw), cap_c)
             widths[c] = min(w, cap_c)
-        # Responsive hide utk layar sempit (urutan narrow_hide)
-        total = sum(floors[c] for c in visible)
+        # Basis visibilitas responsive:
+        # - override USER (menu Kolom) dihormati penuh (tak ada auto-hide)
+        # - mode otomatis: narrow_hide menyembunyikan kolom sekunder
+        #   (urutan list = urutan disembunyikan); kolom PRIORITAS tidak
+        #   pernah disembunyikan otomatis (task §3). Pemilihan kandidat
+        #   disembunyikan ada di LOOP di bawah (dipicu hasil fit FINAL,
+        #   bukan Σfloor dini — lihat komentar loop).
+        prio = set(self._priority_cols)
         hidden_now = set()
-        if total > avail and self._narrow_hide:
-            for nh in self._narrow_hide:
-                if total <= avail or not visible:
-                    break
-                match = [c for c in visible
-                         if str(df.columns[c]) == nh and c not in hidden_now]
-                if match:
-                    c = match[0]
-                    total -= floors[c]
+        if self._user_cols is not None:
+            for c in visible:
+                if not self._user_cols.get(str(df.columns[c]), True):
                     hidden_now.add(c)
         vis2 = [c for c in visible if c not in hidden_now]
-        # Skala proporsional bila total lebar melebihi viewport
-        total_w = sum(widths[c] for c in vis2)
-        if total_w > avail and vis2:
-            scale = avail / total_w
-            final = {c: max(int(widths[c] * scale), floors[c])
-                     for c in vis2}
-            # pass-2: buang kelebihan proporsional dari kolom > floor
-            over = sum(final.values()) - avail
-            if over > 0:
-                slack = {c: final[c] - floors[c] for c in vis2}
-                slack_total = sum(slack.values())
-                if slack_total > 0:
-                    for c in vis2:
-                        final[c] -= int(over * slack[c] / slack_total)
-            for c in vis2:
-                widths[c] = max(min_w, final[c])
+        # v3.23.7 — LOOP sembunyikan-sekunder → fit → ulang: sembunyikan
+        # kolom narrow_hide SATU-SATU (urutan list) HINGGA hasil fit final
+        # benar-benar muat viewport. Dulu pemicu sembunyi = Σfloor awal
+        # sehingga kasus "Σfloor ≤ avail tapi Σfinal > avail" (sisa 1-15px
+        # setelah pass-2 tanpa slack) lolos → scrollbar tipis menjijikkan;
+        # dan daftar narrow_hide lama deviasi berisi kolom yang memang
+        # sudah tidak tampak → tak ada yg bisa disembunyikan di 1024px.
+        # Override user (menu Kolom) mem-break loop — pilihan user final.
+        while self._user_cols is None:
+            widths_f = self._fit_widths(vis2, widths, floors, avail,
+                                        prio, min_w_eff)
+            if sum(widths_f.values()) <= avail or not self._narrow_hide:
+                break
+            cand = None
+            for nh in self._narrow_hide:
+                match = [c for c in vis2
+                         if str(df.columns[c]) == nh]
+                if match and nh not in prio:
+                    cand = match[0]
+                    break
+            if cand is None:
+                break
+            vis2 = [c for c in vis2 if c != cand]
+            hidden_now.add(cand)
+        widths = self._fit_widths(vis2, widths, floors, avail, prio,
+                                  min_w_eff)
         # Pasang
         self.setUpdatesEnabled(False)
         self._in_fit = True
@@ -1040,6 +1238,87 @@ class DataTable(QTableView):
             self.setUpdatesEnabled(True)
         self._fit_ts = time.monotonic()
         self._refit_rows()
+
+    def _fit_widths(self, vis2: list[int], widths: dict[int, int],
+                    floors: dict[int, int], avail: int,
+                    prio: set[str], min_w_eff: int) -> dict[int, int]:
+        """Skala proporsional bila total lebar melebihi viewport.
+
+        v3.23.7 — bobot PRIORITAS: kolom prioritas menyusut dgn akar
+        pangkat 0.6 dari skala global (penyusutan lebih kecil); kolom
+        sekunder mengompensasi supaya Σ tetap = avail — kolom utama
+        (Nama Barang/Deviasi/CEK) tetap terbaca (task §3). pass-3:
+        bila SEMUA kolom sudah di floor namun Σ masih > avail
+        (header tak bisa lebih sempit), cukur 1px berantai dari kolom
+        terlebar non-prioritas supaya scrollbar 1-15px hilang.
+        """
+        if not vis2 or avail <= 0:
+            return {c: widths[c] for c in vis2}
+        total_w = sum(widths[c] for c in vis2)
+        if total_w <= avail:
+            return {c: widths[c] for c in vis2}
+        scale = avail / total_w
+        raw: dict[int, float] = {}
+        for c in vis2:
+            nm = str(self._model.dataframe.columns[c])
+            raw[c] = (widths[c] * (scale ** 0.6)
+                      if nm in prio else widths[c] * scale)
+        sraw = sum(raw.values())
+        if sraw > 0:
+            final = {c: max(int(raw[c] * avail / sraw), floors[c])
+                     for c in vis2}
+        else:
+            final = {c: max(int(widths[c] * scale), floors[c])
+                     for c in vis2}
+        # pass-2: buang kelebihan proporsional dari kolom > floor
+        # (kolom prioritas menyumbang kelebihan lebih sedikit).
+        # v3.23.7 FIX BUG KRITIS: bagian tiap kolom DIBATASI slack-nya
+        # (tidak boleh turun di bawah floor) — rumus proporsional lama
+        # menumpukkan SELURUH kelebihan pada kolom pemilik slack tunggal
+        # (probe deviasi: Nama Barang 152−137 = 15px tak terbaca).
+        # Distribusi berulang maks 4 ronde (konvergen: tiap ronde
+        # mengurangi over atau berhenti).
+        for _round in range(4):
+            over = sum(final.values()) - avail
+            if over <= 0:
+                break
+            slack = {c: final[c] - floors[c] for c in vis2}
+            pw = {c: (0.4 if str(self._model.dataframe.columns[c]) in prio
+                      else 1.0) for c in vis2}
+            sweight = sum(slack[c] * pw[c] for c in vis2)
+            if sweight <= 0:
+                break
+            moved = False
+            for c in vis2:
+                share = int(over * slack[c] * pw[c] / sweight)
+                share = min(share, slack[c])
+                if share > 0:
+                    final[c] -= share
+                    moved = True
+            if not moved:
+                break
+        # pass-3: sisa kelebihan (semua di floor) → cukur dari kolom
+        # terlebar NON-PRIORITAS dulu (kolom prioritas dijaga terbaca),
+        # lantai elision ~72% floor (header boleh ter-elide — tooltip
+        # menampilkan teks utuh; task §3: "elision dan tooltip").
+        # Terjadi hanya di kombinasi ekstrem (1024px @zoom ≥100% dgn 12
+        # kolom inti — mathematically tak muat tanpa elision).
+        over = sum(final.values()) - avail
+        guard = 0
+        floor3 = max(48, round(min_w_eff * 0.72))
+        while over > 0 and guard < 4096:
+            guard += 1
+            cands = [c for c in vis2
+                     if final[c] > floor3
+                     and str(self._model.dataframe.columns[c]) not in prio]
+            if not cands:
+                cands = [c for c in vis2 if final[c] > floor3]
+            if not cands:
+                break
+            c = max(cands, key=lambda x: final[x])
+            final[c] -= 1
+            over -= 1
+        return {c: max(40, final[c]) for c in vis2}
 
     def _refit_rows(self) -> None:
         n = self._model.rowCount()
@@ -1071,9 +1350,33 @@ class DataTable(QTableView):
             self._in_fit = False
 
     def zoom_refresh(self) -> None:
-        """Buang cache + ukur ulang saat zoom berubah (pola Waste)."""
+        """Buang cache + ukur ulang saat zoom berubah (pola Waste).
+        v3.23.7 — tinggi baris default ikut diskalakan (26px @100% →
+        proporsional); state filter/sort/data TIDAK tersentuh."""
+        k = current_font_px() / UI_FONT_PX
+        self.verticalHeader().setDefaultSectionSize(
+            max(20, round(26 * k)))
         self._pending_fit = True
         self._auto_columns()
+
+
+def make_column_menu_button(table: DataTable | Callable[[], DataTable],
+                            text: str = "◱ Kolom",
+                            parent=None) -> QPushButton:
+    """Tombol '◱ Kolom' utk toolbar tabel — membuka menu pemilihan
+    kolom generik DataTable (v3.23.7 task §3: kolom sekunder default
+    compact tetap dapat diaktifkan pengguna).
+
+    ``table`` boleh objek DataTable ATAU callable zero-arg yang
+    mengembalikannya (nyaman bila tombol dibuat sebelum tabel —
+    pola nominal/pivot: atribut baru di-assign setelahnya)."""
+    btn = QPushButton(text, parent)
+    btn.setToolTip(
+        "Pilih kolom yang ditampilkan — kolom yang disembunyikan tetap "
+        "ada di data, filter & export")
+    getter = table if callable(table) else (lambda: table)
+    btn.clicked.connect(lambda: getter().open_column_menu(btn))
+    return btn
 
 
 # ============================================================

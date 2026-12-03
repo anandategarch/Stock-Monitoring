@@ -29,7 +29,14 @@ from src.business.rincian_po_engine import (
     RincianPoEngineMixin as TkRincian,  # v3.23.0 — engine murni (DECOUPLING P1)
 )
 
-from ..widgets import Card, DataTable, EmptyState, FlowLayout, icon_header
+from ..widgets import (
+    Card,
+    DataTable,
+    EmptyState,
+    FlowLayout,
+    icon_header,
+    make_column_menu_button,
+)
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt.rincian_po")
 
@@ -97,6 +104,7 @@ class RincianPoViewQt(QWidget):
         self._btn_fit = QPushButton("↔ Auto-Fit")
         self._btn_fit.clicked.connect(self._auto_fit)
         row.addWidget(self._btn_fit)
+        row.addWidget(make_column_menu_button(lambda: self._table))
         cl.addLayout(row)
         self._table = DataTable()
         # sort dimatikan — sorting flat memecah hierarki parent/anak
@@ -292,7 +300,10 @@ class RincianPoViewQt(QWidget):
         # Kuantitas anak = angka terformat ('Total: 1.234' di parent) —
         # parser ID menangani keduanya.
         self._table.set_dataframe(
-            df, visible_cols=self._COLS, narrow_hide=["Pemasok"])
+            df, visible_cols=self._COLS,
+            narrow_hide=["Pemasok", "Satuan"],
+            priority_cols=["Nomor #", "Tanggal", "Nama Resto",
+                           "Nama Barang", "Kuantitas"])
         self._footer.setText(payload.get("status", ""))
 
     def _on_double(self, rec: dict) -> None:
@@ -301,5 +312,7 @@ class RincianPoViewQt(QWidget):
         pass
 
     def _auto_fit(self) -> None:
-        self._table._fit_cache.clear()
+        # v3.23.7 — FIX BUG LATEN: _fit_cache dihapus audit v3.23.5
+        # tapi .clear() tersisa → '↔ Auto-Fit' AttributeError.
+        self._table._pending_fit = True
         self._table._auto_columns()

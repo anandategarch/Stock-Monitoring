@@ -46,6 +46,7 @@ from ..widgets import (
     WLabel,
     icon_header,
     install_iid_tooltip,
+    make_column_menu_button,
     open_table_find,
 )
 from .common import payload_to_df
@@ -166,6 +167,7 @@ class AnomaliRadarViewQt(QWidget):
         self._btn_find = QPushButton("🔍 Cari")
         self._btn_find.clicked.connect(lambda: open_table_find(self._table))
         row.addWidget(self._btn_find)
+        row.addWidget(make_column_menu_button(lambda: self._table))
         row.addStretch(1)
         cl.addLayout(row)
         self._table = DataTable()
@@ -181,6 +183,15 @@ class AnomaliRadarViewQt(QWidget):
         # Deviasi GR' (parity Tk app.py focus_pair — dulu fokus
         # _consume_pending_focus ada tapi TAK PERNAH ada produsen di
         # jalur Qt).
+        # v3.23.7 — FIX menu GANDA: DataTable.__init__ sudah memasang
+        # handler konteks default (salin/colom) — tanpa disconnect,
+        # klik-kanan radar membuka DUA menu beruntun (salin lalu
+        # deep-link). Lepas default dulu, pasang milik radar.
+        try:
+            self._table.customContextMenuRequested.disconnect(
+                self._table._on_context_menu)
+        except (TypeError, RuntimeError):
+            pass
         self._table.setContextMenuPolicy(
             Qt.ContextMenuPolicy.CustomContextMenu)
         self._table.customContextMenuRequested.connect(
@@ -503,7 +514,10 @@ class AnomaliRadarViewQt(QWidget):
         model.set_numeric_columns(["Tanggal Kejadian", "Durasi",
                                    "Rasio", "Deviasi"])
         self._table.set_dataframe(
-            df, sort_desc="Rasio", narrow_hide=["Penyebab"])
+            df, sort_desc="Rasio",
+            narrow_hide=["Penyebab", "Durasi", "Deviasi"],
+            priority_cols=["Resto", "Nama Barang", "Rasio",
+                           "Tanggal Kejadian"])
         self._footer.setText(
             f"{len(rows)} anomali · dobel-klik baris = detail pasangan "
             "(⚑ tanggal kejadian ditandai) · hover = bukti lengkap")

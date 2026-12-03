@@ -502,7 +502,13 @@ def make_qicon(name: str, size: int = 16, color: str | None = None) -> QIcon:
 
 
 class Icon(QWidget):
-    """Widget ikon layout-able (pola Waste Icon)."""
+    """Widget ikon layout-able (pola Waste Icon).
+
+    v3.23.7 — ``apply_zoom(k)``: ikon vektor diskalakan bersama zoom
+    (dipanggil ZoomManager._apply) supaya zoom tidak hanya mengubah
+    font; ukuran dasar ``_base_size`` diingat agar siklus zoom
+    70→120→70 kembali ke ukuran asli tanpa drift pembulatan.
+    """
 
     def __init__(self, name: str, size: int = 16,
                  color: str | None = None, parent=None) -> None:
@@ -510,7 +516,17 @@ class Icon(QWidget):
         self._name = name
         self._color = color
         self._size = size
+        self._base_size = size
         self.setFixedSize(size, size)
+
+    def apply_zoom(self, k: float) -> None:
+        """Skalakan ikon dengan faktor zoom ``k`` (1.0 = 100%)."""
+        new = max(8, round(self._base_size * k))
+        if new == self._size:
+            return
+        self._size = new
+        self.setFixedSize(new, new)
+        self.update()
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)

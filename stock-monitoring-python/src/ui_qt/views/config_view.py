@@ -517,16 +517,16 @@ class ConfigViewQt(QWidget):
             "__iid": f"kat_{r.get('__i', -1)}",
         } for r in shown])
         self._kat_tbl.model_().set_row_key_column("__iid")
-        self._kat_tbl.model_().set_dataframe(
-            df if not df.empty else pd.DataFrame(columns=_KAT_COLS))
-        # v3.23.0 — __iid = kunci internal baris (row-key), BUKAN kolom
-        # tampil: sembunyikan supaya tak tampak di UI (screenshot audit).
-        try:
-            self._kat_tbl.setColumnHidden(
-                df.columns.get_loc("__iid") if "__iid" in df.columns else -1,
-                True)
-        except Exception:
-            pass
+        # v3.23.7 — task §3: lewat table.set_dataframe (auto-fit kolom
+        # + profil prioritas: Nama Barang/kategori dibesarkan; kolom
+        # sekunder 'Saldo'/'Status' disembunyikan dulu saat sempit).
+        # '__iid' otomatis disembunyikan (prefix __) — jalur manual lama
+        # (setColumnHidden get_loc) tak diperlukan lagi.
+        self._kat_tbl.set_dataframe(
+            df if not df.empty else pd.DataFrame(columns=_KAT_COLS),
+            narrow_hide=["Saldo", "Status", "Di Deviasi Weekly"],
+            priority_cols=["Nama Barang", "Kategori 42.17",
+                           "Kategori (app)"])
 
     def _kat_selected_rows(self) -> list[dict]:
         """Baris data terpilih di daftar kiri (via __iid).
@@ -799,18 +799,49 @@ class ConfigViewQt(QWidget):
                      "Tidak ada file deviasi ditemukan di folder itu.")
             return
         frames_expected = len(paths)   # v3.23.5 — status jujur done()
-        self._lbl_dev.setText(f"Memuat {len(paths)} file…")
+        # v3.23.7 — task §5: cegah worker GANDA (klik 'Muat Sekarang'
+        # lagi saat pemuatan berjalan = 2 worker menulis _worker
+        # → hasil lama bisa menimpa & worker bocor). Status per-file
+        # jujur: 'Memuat file i/N — <nama file>' via signal progress
+        # FunctionWorker (GUI tetap responsif — worker thread).
+        if getattr(self, "_worker", None) is not None:
+            info_box(self, "Dev Bulanan",
+                     "Pemuatan file deviasi masih berjalan — tunggu "
+                     "selesai dulu.")
+            return
+        self._lbl_dev.setText(f"Memuat 0/{len(paths)} file…")
 
-        def work():
+        def work(report=None):
             frames = []
-            for p in paths:
+            n_ok = 0
+            n_fail = 0
+            for i, p in enumerate(paths):
+                if report is not None:
+                    try:
+                        import os as _os
+                        report(f"Memuat file {i + 1}/{len(paths)} — "
+                               f"{_os.path.basename(str(p))}")
+                    except Exception:
+                        pass
                 r = parse_deviasi_file_job(p)
                 if r.get("ok"):
                     frames.append(r["df"])
-            return pd.concat(frames, ignore_index=True) if frames else None
+                    n_ok += 1
+                else:
+                    n_fail += 1
+            df = pd.concat(frames, ignore_index=True) if frames else None
+            return {"df": df, "ok": n_ok, "fail": n_fail,
+                    "total": len(paths)}
 
-        def done(df):
+        def on_progress(msg: str) -> None:
+            self._lbl_dev.setText(msg)
+
+        def done(res):
             self._worker = None
+            df = (res or {}).get("df")
+            n_ok = (res or {}).get("ok", 0)
+            n_fail = (res or {}).get("fail", 0)
+            n_total = (res or {}).get("total", frames_expected)
             self.ctx.set_lalu_file(df)
             n = len(df) if df is not None else 0
             # v3.23.5 — AUDIT FIX 2-a#15: SEMUA file gagal di-parse →
@@ -820,16 +851,21 @@ class ConfigViewQt(QWidget):
                 self._lbl_dev.setText(
                     f"⚠ 0 baris — SEMUA {frames_expected} file deviasi "
                     "bulan lalu gagal di-parse (lihat log tab 🚀 Proses)")
+            elif n_fail == 0:
+                self._lbl_dev.setText(
+                    f"✓ {n} baris dari {n_ok}/{n_total} file deviasi "
+                    "bulan lalu.")
             else:
                 self._lbl_dev.setText(
-                    f"✓ {n} baris dari {len(paths)} file deviasi "
-                    "bulan lalu.")
+                    f"✓ {n} baris · {n_ok}/{n_total} file berhasil · "
+                    f"{n_fail} gagal di-parse (lihat log 🚀 Proses).")
 
         def on_fail(msg, _tb):
             self._worker = None
             self._lbl_dev.setText(f"⚠ Gagal memuat: {msg}")
 
         self._worker = FunctionWorker(work, parent=self)
+        self._worker.progress.connect(on_progress)
         self._worker.done.connect(done)
         self._worker.failed.connect(on_fail)
         self._worker.finished.connect(self._worker.deleteLater)
