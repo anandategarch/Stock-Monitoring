@@ -13,7 +13,16 @@ User: *"MASTER TASK — POST v3.23.3: PERFORMANCE OPTIMIZATION, DOCUMENTATION CL
 - README root + aplikasi: headline "Versi terkini" → v3.23.4 (kontrak sinkron §76l suite Tk: headline README root+app WAJIB ikut APP_VERSION).
 - Verifikasi hyperlink: seluruh link relatif di README root/app ter valid (CHANGELOG.md); referensi `docs/FEATURE_PARITY.md` di FINAL_REPORT (dokumen tidak pernah ada) akan diganti matriks inline saat laporan final pekerjaan ini ditulis ulang.
 
-**(2) FILTER — optimasi dataset besar (P1):** *dikerjakan pada commit berikutnya di branch yang sama (profiling → implementasi → parity test → benchmark 100k–900k). Hasil akan dicatat di sini.*
+**(2) FILTER — optimasi dataset besar (P1):** profiling `tools/profile_filter_qt.py` (cProfile, skala 300k/900k) MEMBUKTIKAN penyebab dominan BUKAN engine (compute di worker thread hanya ~10%): **86% waktu refresh filter = `_repopulate_kategori_combo` dipanggil 2× berturut-turut** (merge artifact — idempotent, hasil identik) yang tiap panggilan melakukan `astype(str).str.strip().str.upper()` pada SELURUH kolom SATUAN+KATEGORI data (900k: 5,4jt operasi string). Fix: (a) duplikasi panggilan dihapus; (b) nilai combo di-CACHE per (identitas objek data, satuan_mode) — refresh filter berulang cache HIT; invalidasi eksplisit di `on_kategori_manual_changed` (apply_live memutasi KATEGORI in-place — tanpa invalidasi nilai baru tertutup cache) + otomatis saat load_data (objek baru). Hasil benchmark `benchmarks/benchmark_views_qt.py` (dataset sintetis identik baseline):
+
+| Skala | Filter render v3.23.3 | v3.23.4 | |
+|---|---:|---:|---|
+| 100k | 0,47 s | **0,155 s** | 3,0× |
+| 300k | 1,38 s | **0,409 s** | 3,4× |
+| 600k | 2,72 s | **0,800 s** | 3,4× |
+| 900k | 3,22 s | **0,392 s** | **8,2×** — target ≤2,5 s TERLAMPAUI |
+
+GUI-thread render saat filter: 0,04–0,28 s (dulu hingga ~2,9 s di 900k). Hasil wajib identik: `test_filter_qt.py` BARU **39 cek** — parity jalur-user vs referensi engine untuk 17 pola filter (unicode · leading zero · spasi exact · case · negatif format-ID "(1.234)" · nol · CEK · multi-select · multi-kolom · seleksi kosong · nilai tak ada · reset · kategori · aktif · NaN) + race async 6 filter beruntun (hasil = filter TERAKHIR, generation-ID membuang stale) + reset saat worker berjalan + ganti tab saat worker berjalan + cache combo konsistensi & invalidasi mutasi in-place + radar tanggal. DOKUMENTASI PERILAKU BASELINE (bukan bug baru): nilai numeric-like '007' di kolom ber-format-angka tampil '7' (`_fmt_num` parse float — identik Tk↔Qt via engine bersama; kode resto produksi non-numeric tak terdampak).
 
 **(3) MEMORI — pengurangan peak RSS (P1):** *dikerjakan pada commit berikutnya di branch yang sama (profiling → optimasi → benchmark pembanding 100k–900k). Hasil akan dicatat di sini.*
 
