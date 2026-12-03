@@ -45,11 +45,11 @@ try:  # glvnd vendor utk sistem minimal (parity test_ui_qt bootstrap)
 except Exception:
     pass
 
-from PySide6.QtCore import QPoint, QPointF, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QWheelEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication, QMainWindow  # noqa: E402
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QWheelEvent
+from PySide6.QtWidgets import QApplication
 
-from test_ui_layout import (  # noqa: E402
+from test_ui_layout import (
     geometry_findings,
     spin,
     wait_until,
@@ -203,7 +203,7 @@ def main() -> int:
     # ============================================================
     print("\n[§W] Fit-to-width — 10 tab × 3 resolusi × 4 zoom")
     # ============================================================
-    from src.ui_qt.widgets import DataTable, _HF_STRIP, _header_metrics
+    from src.ui_qt.widgets import DataTable, _header_metrics
 
     def table_overflow_findings(tag: str) -> list[str]:
         """Tabel visible dgn Σ lebar kolom > viewport (hscroll)."""

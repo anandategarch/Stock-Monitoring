@@ -89,6 +89,11 @@ QT_QPA_PLATFORM=offscreen "$PY" test_ui_qt.py || _rc=$?
 # v3.23.6 — regression layout/responsiveness 10 tab (offscreen)
 echo "[test] menjalankan: $PY test_ui_layout.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_ui_layout.py || _rc=$?
+
+# v3.23.7 — suite zoom+fit+loading (default 70% + toolbar + fit-to-width
+# 12 kombinasi + loading UX)
+echo "[test] menjalankan: $PY test_zoom_fit.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_zoom_fit.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

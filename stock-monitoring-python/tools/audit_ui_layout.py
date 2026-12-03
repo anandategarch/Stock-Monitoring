@@ -324,7 +324,7 @@ def main() -> int:
     ap.add_argument("--big-rows", type=int, default=0,
                     help="tambah pass dataset besar sintetis (jumlah baris)")
     ap.add_argument("--resos", default="1920x1080,1366x768,1024x768")
-    ap.add_argument("--zooms", default="80,100,120")
+    ap.add_argument("--zooms", default="70,80,100,120")  # v3.23.7: 70 = default startup
     ap.add_argument("--shots", action="store_true",
                     help="simpan screenshot PNG per tab (bukti)")
     args = ap.parse_args()
@@ -353,7 +353,8 @@ def main() -> int:
     latency: list[dict] = []
 
     win = MainWindow()
-    win._zoom.set_level(80)
+    # v3.23.7 — baseline antar-fase = default startup 70% (dulu 80)
+    win._zoom.set_level(70)
     win.show()
 
     resos = [tuple(int(x) for x in r.split("x")) for r in args.resos.split(",")]
@@ -423,7 +424,7 @@ def main() -> int:
     # set data → ukur stall set_dataset + render pertama tiap tab
     if data_ok:
         win.resize(1366, 768)
-        win._zoom.set_level(80)
+        win._zoom.set_level(70)
         pump(app, 30)
         probe = LatencyProbe()
         probe.start()
@@ -460,7 +461,7 @@ def main() -> int:
         big = build_big_append1(app1, args.big_rows)
         if big is not None:
             win.resize(1366, 768)
-            win._zoom.set_level(80)
+            win._zoom.set_level(70)
             pump(app, 30)
             # v3.23.6 — parity jalur PRODUKSI: PipelineWorker precompute
             # cache combo kategori (_katval_shared) DI THREAD WORKER
