@@ -1,7 +1,23 @@
 # Changelog
 
-Versi kanonik: `APP_VERSION` di `src/version.py` (v3.22.0 — dipindah dari `src/ui/app.py`; sumber tunggal netral yang dibaca UI Qt, banner pipeline, dan version-stamping EXE).
+Versi kanonik: `APP_VERSION` di `src/version.py` — sumber tunggal netral yang dibaca UI Qt, banner pipeline, dan version-stamping EXE (dipindah dari `src/ui/app.py` pada v3.22.0; riwayat pemindahan: entri v3.22.0 di bawah).
 Riwayat lengkap per-commit: `git log --oneline`.
+
+## v3.23.4 — PERFORMANCE & UAT: optimasi filter dataset besar + hemat memori + sinkron dokumentasi + real-data UAT
+
+User: *"MASTER TASK — POST v3.23.3: PERFORMANCE OPTIMIZATION, DOCUMENTATION CLEANUP & REAL DATA UAT"*. Dikerjakan bertahap di branch `quality/v3.23.4-performance-uat` — kelompok perubahan di-commit terpisah (docs → filter → memori → UAT → final report); setiap kelompok ditandai di bawah.
+
+**(1) DOKUMENTASI — sinkron versi kanonik & jumlah tab (P2, 3 temuan audit):**
+- Pembuka CHANGELOG: baris "Versi kanonik" kini NETRAL — tidak lagi menyebut "v3.22.0" yang terbaca seolah versi aktif (riwayat pemindahan versi kanonik tetap hidup di entri v3.22.0; tidak ada catatan historis yang dihapus).
+- README aplikasi: "9 tab analisa" → **"10 tab analisa"**; tabel **Tab Data** kini memuat baris 🚨 **Radar Anomali** yang sebelumnya tidak tercantum — urutan 10 tab identik `_TABS` di `src/ui_qt/app.py`: Config · Proses · Pivot Table · Deviasi GR · Deviasi PCS · Radar Anomali · Rekap Selisih IN · Nominal Deviasi · Follow Up · Rincian PO.
+- README root + aplikasi: headline "Versi terkini" → v3.23.4 (kontrak sinkron §76l suite Tk: headline README root+app WAJIB ikut APP_VERSION).
+- Verifikasi hyperlink: seluruh link relatif di README root/app ter valid (CHANGELOG.md); referensi `docs/FEATURE_PARITY.md` di FINAL_REPORT (dokumen tidak pernah ada) akan diganti matriks inline saat laporan final pekerjaan ini ditulis ulang.
+
+**(2) FILTER — optimasi dataset besar (P1):** *dikerjakan pada commit berikutnya di branch yang sama (profiling → implementasi → parity test → benchmark 100k–900k). Hasil akan dicatat di sini.*
+
+**(3) MEMORI — pengurangan peak RSS (P1):** *dikerjakan pada commit berikutnya di branch yang sama (profiling → optimasi → benchmark pembanding 100k–900k). Hasil akan dicatat di sini.*
+
+**(4) REAL-DATA UAT (P1):** *dikerjakan pada commit berikutnya di branch yang sama bila file Excel produksi tersedia & diizinkan di environment pengerjaan; bila tidak tersedia → status BLOCKED sesuai ketentuan (tidak ada data palsu yang diklaim sebagai pengujian produksi). Laporan: `docs/UAT_REAL_DATA_REPORT.md`.*
 
 ## v3.23.3 — DEAD CODE CLEANUP: 36 simbol nol-konsumen dihapus + tools/dead_code_scan.py + ruff 140→113
 

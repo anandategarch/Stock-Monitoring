@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.3"  # v3.23.3 — DEAD CODE CLEANUP: 36 simbol nol-konsumen dihapus (verifikasi cross-reference repo penuh via tools/dead_code_scan.py) + ruff 140→113 — lihat CHANGELOG v3.23.3.
+APP_VERSION = "3.23.4"  # v3.23.4 — dokumen sinkron (versi kanonik netral + README 10 tab) + optimasi filter dataset besar & memori + real-data UAT — lihat CHANGELOG v3.23.4.
