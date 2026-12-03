@@ -218,22 +218,25 @@ ruff 113 · py_compile OK · **suite Tk 1775/1775 (RC=0)** · test_ui_qt
 **47/47** · parity **23/23** · test_filter **40/40** · test_mock ALL
 PASS · UAT mock 9/9.
 
-GitHub Actions: workflow menjalankan gerbang sama pada tiap push ke
-branch — status run terakhir dicermati setelah push final (lihat pesan
-commit final / tab Actions). Rilis EXE Windows (workflow_dispatch pada
-HEAD branch) — dijalankan bila runner tersedia; hasil build + smoke
-binary (23 cek) mengikuti pola §G (konfigurasi build tak berubah di
-v3.23.4 — hanya src/business & ui_qt yang disentuh, spec PyInstaller
-tetap).
+**GitHub Actions AKTUAL (hijau, 3 Des 2026, HEAD `bf9872e`):**
+- Run **`47020139963`** (workflow_dispatch, branch kerja) — SUCCESS:
+  - Job *Gerbang tes* (6m05s) — SEMUA step hijau: ruff baseline ·
+    py_compile · validasi config · **suite Tk penuh (Xvfb)** · **mock
+    end-to-end** · **test_ui_qt (UI produksi)** · **parity engine** ·
+    thread hygiene · guard entry produksi · smoke 3 entry.
+  - Job *Build + verify + smoke EXE* (2m25s) — SUCCESS: build_exe.py
+    3-lapis (PyInstaller → verify paket → **smoke binary 23 cek**) +
+    artefak `StockMonitor-windows-x64` 74,3 MB (zip) + `build-report`.
+- Run **`47020128702`** (pull_request #1) — SUCCESS.
 
-## G. Windows EXE (v3.23.4)
+## G. Windows EXE (v3.23.4 — bukti aktual)
 
-Tidak ada perubahan konfigurasi packaging (`stock-monitoring.spec`,
-`build_exe.py`, workflow) di v3.23.4. Gerbang build Windows =
-workflow_dispatch pada HEAD branch kerja (arahan task §7: binary yang
-diuji harus berasal dari commit terbaru). Ukuran/dependency/plugin
-diproyeksikan setara v3.23.1 (178,6 MB; Tcl/Tk tetap di-exclude) —
-angka aktual akan tercantum di artefak run Actions.
+Build pada HEAD branch kerja sesuai arahan task §7 ("binary yang diuji
+benar-benar berasal dari commit terbaru"): job Build+verify+smoke
+SUCCESS (run `47020139963`, 2m25s) — konfigurasi packaging tak berubah
+(spec `excludes=["tkinter"]` tetap; Tcl/Tk tidak masuk paket). Artefak
+zip aplikasi 74,3 MB + laporan build tersedia di tab Actions (retensi
+standar GitHub).
 
 ## H. Remaining Issues
 
