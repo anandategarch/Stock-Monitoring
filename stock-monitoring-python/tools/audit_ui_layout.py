@@ -379,6 +379,11 @@ def main() -> int:
             states.append(("loaded", "C/E: mock kecil terpasang"))
 
     def visit_all(state_tag: str) -> None:
+        # v3.23.6 — FIX: nama file shot DI-SANITASI (label 'C/E' lama
+        # mengandung '/' → QPixmap.save menulis ke subdirektori tak-ada
+        # → shot state termuat GAGAL SENYAP; hanya state kosong tersimpan)
+        safe = "".join(ch if ch.isalnum() or ch in "-_=." else "_"
+                       for ch in state_tag)
         for _label, key in _TABS:
             win._go_tab(key)
             pump(app, 40)
@@ -386,7 +391,7 @@ def main() -> int:
             findings.extend(audit_tab_geometry(win, key, ctxd))
             if args.shots:
                 pm = win.grab()
-                pm.save(str(shots / f"{state_tag}_{key}.png"), "PNG")
+                pm.save(str(shots / f"{safe}_{key}.png"), "PNG")
 
     def latency_pass(state_tag: str) -> None:
         probe = LatencyProbe()
