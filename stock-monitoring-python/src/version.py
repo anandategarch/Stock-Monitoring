@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.6"  # v3.23.6 — FULL UI DEEP AUDIT ALL TABS: layout/clipping/DPI + salin 1 sel ala Excel + responsiveness (beku 2,6s → <200ms) — lihat CHANGELOG v3.23.6.
+APP_VERSION = "3.23.7"  # v3.23.7 — ZOOM default 70% + kontrol toolbar + fit-to-width semua tab + loading UX (tahap pipeline + anti worker-ganda) — lihat CHANGELOG v3.23.7.
