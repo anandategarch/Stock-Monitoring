@@ -195,14 +195,20 @@ big-table) + seluruh 10 tab kondisi termuat. Set lengkap 190 shot
   penuh tetap tersedia via menu konteks; aksi per-baris (identifikasi/
   edit/hapus) memakai baris dari sel terklik (UX identik).
 
-## H. Hasil Windows build & smoke
+## H. Hasil Windows build & smoke (bukti CI aktual, HEAD `e82bd24`)
 
-- CI push/PR: job *Gerbang tes* — lihat bukti run aktual di bagian
-  bawah (diisi setelah run selesai; suite CI = ruff/py_compile/config/
-  Tk penuh/mock/calc/ui_qt/**ui_layout BARU**/parity/filter/thread
-  hygiene/smoke 3 entry + **screenshot artifact ui-audit-v3.23.6**).
-- Build Windows (workflow_dispatch dari HEAD branch): job *Build +
-  verify + smoke EXE* — angka run aktual dicantumkan pada commit final.
+- **Gerbang tes** — run **47073525456** SUCCESS (PR push): seluruh step
+  hijau — ruff 113 ≤ 201 · py_compile · validasi config · suite Tk
+  penuh 1775 · mock · calc_audit 71 · test_ui_qt 58 ·
+  **test_ui_layout 22 (BARU)** · **screenshot audit 10 tab 190 shot
+  (BARU)** · parity 23 · filter 40 · thread hygiene · guard entry ·
+  smoke 3 entry.
+- **Build + verify + smoke EXE Windows** (workflow_dispatch dari HEAD
+  branch) — run **47074730928** SUCCESS: job *Build + verify + smoke
+  EXE* hijau (build 3-lapis + verify paket + smoke binary 10 tab) —
+  binary teruji BENAR-BENAR dari HEAD `e82bd24`.
+- Artefak: `StockMonitor-windows-x64` 74,3 MB · `build-report` ·
+  **`ui-audit-v3.23.6` 12,0 MB (190 screenshot bukti)**.
 
 ## I. Perubahan berisiko (transparansi)
 
