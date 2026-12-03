@@ -13,7 +13,6 @@ import pandas as pd
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
-    QHBoxLayout,
     QLabel,
     QPushButton,
     QVBoxLayout,
@@ -43,6 +42,7 @@ from ..widgets import (
     Card,
     DataTable,
     EmptyState,
+    FlowLayout,
     WLabel,
     icon_header,
     install_iid_tooltip,
@@ -152,7 +152,8 @@ class AnomaliRadarViewQt(QWidget):
             "mengikuti saldo sistem 42.17 (parity tabel 📦/🧩).")
         desc.setObjectName("hint")
         cl.addWidget(desc)
-        row = QHBoxLayout()
+        # v3.23.6 — AUDIT UI: baris kontrol me-wrap saat sempit.
+        row = FlowLayout()
         row.addWidget(QLabel("KATEGORI"))
         self._cb_kategori = QComboBox()
         self._cb_kategori.setMinimumWidth(170)
@@ -248,6 +249,18 @@ class AnomaliRadarViewQt(QWidget):
         self._refresh()
 
     def _on_data_ready(self) -> None:
+        # v3.23.6 — AUDIT RESPONSIVENESS (task §4): jangan kerjakan
+        # load berat di rantai emisi SINKRON data_ready (semua slot
+        # view berantai = SATU blok event-loop → GUI beku; profil
+        # 120k: Σ load 7 view + config card ≈ 1,8s SATU blok).
+        # Antre ke event loop (FIFO, satu view per iterasi → loop
+        # bisa memproses input/paint ANTAR view) — body membaca ulang
+        # ctx saat dieksekusi sehingga selalu dataset TERBARU (bukan
+        # snapshot saat dijadwalkan; antrean FIFO = hasil lama tak
+        # pernah menimpa dataset baru).
+        self.ctx.defer_heavy(self._on_data_ready_now)
+
+    def _on_data_ready_now(self) -> None:
         if self.ctx.append1_df is not None:
             self.load_data(
                 self.ctx.append1_df,

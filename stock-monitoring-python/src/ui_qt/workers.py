@@ -102,6 +102,19 @@ class PipelineWorker(QThread):
             append1_df, rincian_po_df, in_detail_df, audit_result = \
                 run_pipeline(config_path=self._config_path, verbose=True,
                              stop_event=self._stop_event)
+            # v3.23.6 — AUDIT RESPONSIVENESS: precompute cache combo
+            # kategori deviasi (string ops SATUAN+KATEGORI seluruh data —
+            # profil 120k: ±0,5-0,9s; 900k: ±2-3s) DI THREAD WORKER,
+            # sebelum done → slot data_ready view GR/PCS menemukan cache
+            # _KATVAL_CACHE HIT (kunci id+len objek sama) → combo terisi
+            # instan tanpa membekukan GUI. Gagal precompute ≠ gagal
+            # pipeline: view menghitung sendiri di jalur lama (miss).
+            try:
+                from .views.deviasi_view import _katval_shared
+                if append1_df is not None and len(append1_df):
+                    _katval_shared(append1_df)
+            except Exception:
+                pass
             self.done.emit({
                 "append1_df": append1_df,
                 "rincian_po_df": rincian_po_df,

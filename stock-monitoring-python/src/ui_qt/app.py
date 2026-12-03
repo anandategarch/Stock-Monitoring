@@ -19,7 +19,7 @@ import os
 import sys
 import traceback
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -75,7 +75,13 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(
             f"{APP_TITLE} v{APP_VERSION} — Python/Qt Edition")
         self.resize(1280, 760)
-        self.setMinimumSize(1020, 700)
+        # v3.23.6 — AUDIT DPI: minimum lama 1020×700 TIDAK muat di area
+        # kerja laptop 1366×768 @125% (±1092×583 setelah taskbar) →
+        # window terpaksa lebih tinggi dari layar → statusbar & dasar
+        # tabel TERPOTONG. Diturunkan ke 760×520 (semua baris filter kini
+        # me-wrap via FlowLayout + tab ⚙️ Config discroll → aman sempit);
+        # ukuran awal di-clamp ke QScreen.availableGeometry saat show.
+        self.setMinimumSize(760, 520)
 
         cfg = load_config_or_none()
         self.ctx = AppContext(cfg, self)
@@ -103,6 +109,38 @@ class MainWindow(QMainWindow):
             sc.activated.connect(fn)
 
     # ------------------------------------------------------------
+    # v3.23.6 — AUDIT DPI/window: area kerja layar aktual
+    # ------------------------------------------------------------
+    def _clamp_to_screen(self) -> None:
+        """Jaga window di DALAM QScreen.availableGeometry() (taskbar/
+        dock dikurangkan) — dijalankan saat show pertama & saat window
+        pindah layar (per-monitor DPI berbeda ukuran kerja)."""
+        handle = self.windowHandle()
+        screen = handle.screen() if handle is not None else None
+        if screen is None:
+            screen = QApplication.primaryScreen()
+        if screen is None:
+            return
+        avail = screen.availableGeometry()
+        geo = self.geometry()
+        w = min(geo.width(), avail.width())
+        h = min(geo.height(), avail.height())
+        x = min(max(geo.x(), avail.left()),
+                avail.right() - w + 1)
+        y = min(max(geo.y(), avail.top()),
+                avail.bottom() - h + 1)
+        if (x, y, w, h) != (geo.x(), geo.y(), geo.width(), geo.height()):
+            self.setGeometry(QRect(x, y, w, h))
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._clamp_to_screen()
+        # Pasang clamp ulang saat pindah layar (multi-monitor per-DPI).
+        handle = self.windowHandle()
+        if handle is not None and not getattr(self, "_scr_conn", False):
+            handle.screenChanged.connect(lambda *_: self._clamp_to_screen())
+            self._scr_conn = True
+
     def _build_toolbar(self) -> None:
         bar = self.addToolBar("Utama")
         bar.setMovable(False)
@@ -175,6 +213,11 @@ class MainWindow(QMainWindow):
         self.ctx.status.connect(self._on_status)
         self.ctx.data_ready.connect(self._on_data_ready)
         self.ctx.followup_changed.connect(self._update_followup_badge)
+        # v3.23.6 — busy-gate antrean defer_heavy: view yang sedang
+        # compute (worker _busy) menahan pemuatan view berikutnya supaya
+        # worker pandas tidak berebut GIL beramai-ramai (lihat state.py).
+        self.ctx.defer_busy_probe = lambda: any(
+            getattr(v, "_busy", False) for v in self._views.values())
 
     # ------------------------------------------------------------
     def _on_tab_changed(self, _idx: int) -> None:
@@ -208,6 +251,18 @@ class MainWindow(QMainWindow):
         self._lbl_status.setText(text)
 
     def _on_data_ready(self) -> None:
+        # v3.23.6 — AUDIT RESPONSIVENESS (task §4): jangan kerjakan
+        # load berat di rantai emisi SINKRON data_ready (semua slot
+        # view berantai = SATU blok event-loop → GUI beku; profil
+        # 120k: Σ load 7 view + config card ≈ 1,8s SATU blok).
+        # Antre ke event loop (FIFO, satu view per iterasi → loop
+        # bisa memproses input/paint ANTAR view) — body membaca ulang
+        # ctx saat dieksekusi sehingga selalu dataset TERBARU (bukan
+        # snapshot saat dijadwalkan; antrean FIFO = hasil lama tak
+        # pernah menimpa dataset baru).
+        self.ctx.defer_heavy(self._on_data_ready_now)
+
+    def _on_data_ready_now(self) -> None:
         df = self.ctx.append1_df
         self._act_export.setEnabled(self._any_export_data())
         # auto-resolve follow up pasca pipeline (parity Tk)
@@ -416,7 +471,8 @@ class MainWindow(QMainWindow):
 
         busy = []
         for key, view in self._views.items():
-            for attr in ("_worker", "_export_worker"):
+            # v3.23.6 — _kat_worker: rows_4217 background (config card)
+            for attr in ("_worker", "_export_worker", "_kat_worker"):
                 w = getattr(view, attr, None)
                 if w is not None and _alive(w):
                     busy.append((key, w))

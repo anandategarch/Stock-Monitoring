@@ -706,10 +706,19 @@ def main() -> int:
               and n_live > 0 and "BEBAN GAS - RESTO" in mutated,
               f"n_live={n_live} mutated={mutated[:2]}")
         # tabel mapping kanan terisi + baris ber-warna amber/merah hidup
+        # (v3.23.6 — refresh card kini via FunctionWorker → tunggu done)
+        ok_map = wait_until(
+            lambda: cv._kat_map_tbl.model_().rowCount() == 1,
+            timeout=10.0)
         check("O6: tabel mapping manual terisi + pewarnaan baris aktif",
-              cv._kat_map_tbl.model_().rowCount() == 1
-              and cv._kat_tbl.model_()._row_colors_fn is not None)
+              ok_map
+              and cv._kat_tbl.model_()._row_colors_fn is not None,
+              f"rows={cv._kat_map_tbl.model_().rowCount()}")
         # Hapus mapping — konfirmasi (ask_yes_no dipatch → Ya) + revert
+        # (v3.23.6 — pastikan baris mapping terpilih SEBELUM hapus:
+        # refresh async; klik sel menyeleksi baris via SelectItems)
+        wait_until(lambda: cv._kat_map_tbl.model_().rowCount() >= 1,
+                   timeout=10.0)
         cv._kat_map_tbl.selectRow(0)
         _ASK_ANSWER["yes"] = True
         _DIALOG_CALLS.clear()

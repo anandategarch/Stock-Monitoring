@@ -16,7 +16,6 @@ import logging
 import pandas as pd
 from PySide6.QtWidgets import (
     QComboBox,
-    QHBoxLayout,
     QLabel,
     QPushButton,
     QVBoxLayout,
@@ -30,7 +29,7 @@ from src.business.rincian_po_engine import (
     RincianPoEngineMixin as TkRincian,  # v3.23.0 — engine murni (DECOUPLING P1)
 )
 
-from ..widgets import Card, DataTable, EmptyState, icon_header
+from ..widgets import Card, DataTable, EmptyState, FlowLayout, icon_header
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt.rincian_po")
 
@@ -79,8 +78,8 @@ class RincianPoViewQt(QWidget):
             "Rincian PO", "cart",
             tooltip="Hierarki pesanan pembelian → item (32.43); "
                     "filter cabang/status + ⧩ per kolom"))
-        row = QHBoxLayout()
-        row.setSpacing(8)
+        # v3.23.6 — AUDIT UI: baris filter me-wrap saat sempit.
+        row = FlowLayout(spacing=8)
         row.addWidget(QLabel("CABANG PO"))
         self._cb_cabang = QComboBox()
         self._cb_cabang.setMinimumWidth(150)
@@ -152,6 +151,18 @@ class RincianPoViewQt(QWidget):
         self._refresh()
 
     def _on_data_ready(self) -> None:
+        # v3.23.6 — AUDIT RESPONSIVENESS (task §4): jangan kerjakan
+        # load berat di rantai emisi SINKRON data_ready (semua slot
+        # view berantai = SATU blok event-loop → GUI beku; profil
+        # 120k: Σ load 7 view + config card ≈ 1,8s SATU blok).
+        # Antre ke event loop (FIFO, satu view per iterasi → loop
+        # bisa memproses input/paint ANTAR view) — body membaca ulang
+        # ctx saat dieksekusi sehingga selalu dataset TERBARU (bukan
+        # snapshot saat dijadwalkan; antrean FIFO = hasil lama tak
+        # pernah menimpa dataset baru).
+        self.ctx.defer_heavy(self._on_data_ready_now)
+
+    def _on_data_ready_now(self) -> None:
         if self.ctx.rincian_po_df is not None:
             self.load_data(self.ctx.rincian_po_df)
 

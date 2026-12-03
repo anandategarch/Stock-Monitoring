@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -127,6 +128,21 @@ class ConfigViewQt(QWidget):
         root.setContentsMargins(8, 8, 8, 8)
         root.setSpacing(8)
 
+        # v3.23.6 — AUDIT UI: halaman Config panjang (4 kartu) — bungkus
+        # QScrollArea supaya SELURUH konten terjangkau di layar pendek
+        # (dulu: 2 kartu atas berukuran tetap + deskripsi panjang menggencet
+        # tabel identifikasi sampai viewport 0-29px; kini halaman discroll
+        # dan tabel diberi tinggi minimum yang layak).
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        page = QWidget()
+        root_v = QVBoxLayout(page)
+        root_v.setContentsMargins(0, 0, 0, 0)
+        root_v.setSpacing(8)
+        scroll.setWidget(page)
+        root.addWidget(scroll, 1)
+
         # --- Lokasi Data -------------------------------------------
         c1 = Card()
         l1 = c1._lay
@@ -149,7 +165,7 @@ class ConfigViewQt(QWidget):
         b_save.clicked.connect(self._save)
         row.addWidget(b_save)
         l1.addLayout(row)
-        root.addWidget(c1)
+        root_v.addWidget(c1)
 
         # --- Dev Bulanan -------------------------------------------
         c2 = Card()
@@ -172,10 +188,10 @@ class ConfigViewQt(QWidget):
         self._lbl_dev = QLabel("Belum ada file dimuat.")
         self._lbl_dev.setObjectName("hint")
         l2.addWidget(self._lbl_dev)
-        root.addWidget(c2)
+        root_v.addWidget(c2)
 
         # --- Identifikasi Kategori Manual (v3.22.1 — parity Tk) ----
-        root.addWidget(self._build_kategori_card(), 1)
+        root_v.addWidget(self._build_kategori_card(), 1)
 
         # --- Info ----------------------------------------------------
         c3 = Card()
@@ -183,8 +199,10 @@ class ConfigViewQt(QWidget):
         l3.addWidget(icon_header("Info Config (read-only)", "info"))
         self._info = DataTable()
         self._info.setEditTriggers(self._info.EditTrigger.NoEditTriggers)
+        # v3.23.6 — AUDIT UI: tinggi minimum layak.
+        self._info.setMinimumHeight(200)
         l3.addWidget(self._info, 1)
-        root.addWidget(c3, 1)
+        root_v.addWidget(c3, 1)
 
         self._load_current()
         # Data pipeline baru → refresh card kategori (parity Tk
@@ -240,6 +258,8 @@ class ConfigViewQt(QWidget):
         self._kat_tbl = DataTable()
         self._kat_tbl.setEditTriggers(
             self._kat_tbl.EditTrigger.NoEditTriggers)
+        # v3.23.6 — AUDIT UI: tinggi minimum layak (dulu digencet 0-29px)
+        self._kat_tbl.setMinimumHeight(240)
         self._kat_tbl.model_().set_dataframe(pd.DataFrame(
             columns=_KAT_COLS))
         self._kat_tbl.model_().set_row_colors(self._kat_row_colors)
@@ -260,6 +280,8 @@ class ConfigViewQt(QWidget):
         self._kat_map_tbl = DataTable()
         self._kat_map_tbl.setEditTriggers(
             self._kat_map_tbl.EditTrigger.NoEditTriggers)
+        # v3.23.6 — AUDIT UI: tinggi minimum layak (dulu digencet 0-29px)
+        self._kat_map_tbl.setMinimumHeight(240)
         self._kat_map_tbl.model_().set_dataframe(pd.DataFrame(
             columns=["Nama Barang", "Kategori manual"]))
         right.addWidget(self._kat_map_tbl, 1)
@@ -300,9 +322,19 @@ class ConfigViewQt(QWidget):
         """Isi ulang daftar 42.17 + mapping + status (parity Tk
         _refresh_kategori_manual_card — termasuk baseline seen per-run
         v3.11.58: seen PRA-perluasan di-cache per frame; perluasan file
-        hanya saat data 42.17 berganti)."""
+        hanya saat data 42.17 berganti).
+
+        v3.23.6 — AUDIT RESPONSIVENESS (task §4): ``rows_4217`` adalah
+        pandas murni (profil 120k: 745ms — normalisasi nama 120k baris +
+        dedup kategori) dan dulu berjalan SINKRON di slot data_ready →
+        kini dihitung di FunctionWorker (background); penerapan widget
+        (populate tree/filter/tabel/status) tetap di GUI thread via
+        slot ``done``. Guard generasi: hasil worker basi (data baru /
+        aksi identifikasi men-trigger refresh lain) DIBUANG — refresh
+        terbaru selalu menang (parity pola _gen view lain)."""
         try:
-            seen = _katman.seen_load(config_path())
+            cfg_path = config_path()
+            seen = _katman.seen_load(cfg_path)
             frame = self.ctx.kategori_4217_df
             run_baru = (frame is not None
                         and frame is not self._kat_seen_frame)
@@ -310,42 +342,79 @@ class ConfigViewQt(QWidget):
                 self._kat_seen_frame = frame
                 self._kat_seen_at_run = seen
             seen_ref = self._kat_seen_at_run
-            rows, n_buang = _katman.rows_4217(
-                frame, self.ctx.append1_df,
-                _katman.manual_map(config_path()), seen_ref,
-                self.ctx.rekap_barangs)
-            self._kat_rows = rows
-            self._kat_n_buang = n_buang
-            if run_baru and rows:
-                cur = {_katman.kat_norm(r["barang"]) for r in rows}
-                if seen is None:
-                    _katman.seen_save(config_path(), cur)
-                elif not cur <= seen:
-                    _katman.seen_save(config_path(), seen | cur)
-            self._kat_4217_refresh_filter_values(rows)
-            self._kat_populate_4217_tree()
-            km = _katman.manual_map(config_path())
-            self._kat_map_rows = [(k, km[k]) for k in sorted(km)]
-            map_df = pd.DataFrame(
-                self._kat_map_rows, columns=["Nama Barang",
-                                             "Kategori manual"])
-            self._kat_map_tbl.model_().set_dataframe(
-                map_df if not map_df.empty
-                else pd.DataFrame(columns=["Nama Barang",
-                                           "Kategori manual"]))
-            n_blank = sum(1 for r in rows if r["blank"])
-            n_baru = sum(1 for r in rows if r["baru"])
-            n_nowk = sum(1 for r in rows if not r["inweekly"])
-            buang = (f" · {n_buang} non-stok dibuang" if n_buang
-                     else "")
-            self._kat_status.setText(
-                f"{len(rows)} barang bersaldo 42.17 · {n_nowk} belum "
-                f"di deviasi weekly · {n_blank} tanpa kategori (perlu "
-                f"identifikasi) · {n_baru} BARU{buang} · {len(km)} "
-                "mapping manual tersimpan — mapping/edit/hapus LANGSUNG "
-                "diterapkan ke tab aktif (deviasi GR/PCS · pivot · "
-                "nominal · rekap selisih IN) dan permanen di run "
-                "pipeline berikutnya.")
+            append1_df = self.ctx.append1_df
+            rekap_barangs = self.ctx.rekap_barangs
+            self._kat_gen = getattr(self, "_kat_gen", 0) + 1
+            gen = self._kat_gen
+
+            def work():
+                manual = _katman.manual_map(cfg_path)
+                rows, n_buang = _katman.rows_4217(
+                    frame, append1_df, manual, seen_ref, rekap_barangs)
+                km = _katman.manual_map(cfg_path)
+                return {"rows": rows, "n_buang": n_buang,
+                        "km": km, "run_baru": run_baru, "seen": seen}
+
+            def done(res: dict):
+                if gen != getattr(self, "_kat_gen", 0):
+                    return   # refresh lebih baru menang — buang hasil basi
+                try:
+                    rows = res["rows"]
+                    n_buang = res["n_buang"]
+                    km = res["km"]
+                    run_baru = res["run_baru"]
+                    seen = res["seen"]
+                    self._kat_rows = rows
+                    self._kat_n_buang = n_buang
+                    if run_baru and rows:
+                        cur = {_katman.kat_norm(r["barang"])
+                               for r in rows}
+                        if seen is None:
+                            _katman.seen_save(config_path(), cur)
+                        elif not cur <= seen:
+                            _katman.seen_save(config_path(),
+                                              seen | cur)
+                    self._kat_4217_refresh_filter_values(rows)
+                    self._kat_populate_4217_tree()
+                    self._kat_map_rows = [(k, km[k]) for k in sorted(km)]
+                    map_df = pd.DataFrame(
+                        self._kat_map_rows, columns=["Nama Barang",
+                                                     "Kategori manual"])
+                    self._kat_map_tbl.model_().set_dataframe(
+                        map_df if not map_df.empty
+                        else pd.DataFrame(columns=["Nama Barang",
+                                                   "Kategori manual"]))
+                    n_blank = sum(1 for r in rows if r["blank"])
+                    n_baru = sum(1 for r in rows if r["baru"])
+                    n_nowk = sum(1 for r in rows if not r["inweekly"])
+                    buang = (f" · {n_buang} non-stok dibuang"
+                             if n_buang else "")
+                    self._kat_status.setText(
+                        f"{len(rows)} barang bersaldo 42.17 · {n_nowk} "
+                        f"belum di deviasi weekly · {n_blank} tanpa "
+                        f"kategori (perlu identifikasi) · {n_baru} BARU"
+                        f"{buang} · {len(km)} mapping manual tersimpan "
+                        "— mapping/edit/hapus LANGSUNG diterapkan ke "
+                        "tab aktif (deviasi GR/PCS · pivot · nominal · "
+                        "rekap selisih IN) dan permanen di run pipeline "
+                        "berikutnya.")
+                except Exception:
+                    _LOG.exception("refresh kategori manual card gagal")
+                    self._kat_status.setText(
+                        "⚠ Gagal menyegarkan daftar kategori (lihat log).")
+
+            def on_fail(msg: str, _tb: str) -> None:
+                if gen != getattr(self, "_kat_gen", 0):
+                    return
+                _LOG.error("rows_4217 worker gagal: %s", msg)
+                self._kat_status.setText(
+                    "⚠ Gagal menyegarkan daftar kategori (lihat log).")
+
+            self._kat_worker = FunctionWorker(work, parent=self)
+            self._kat_worker.done.connect(done)
+            self._kat_worker.failed.connect(on_fail)
+            self._kat_worker.finished.connect(self._kat_worker.deleteLater)
+            self._kat_worker.start()
         except Exception:
             _LOG.exception("refresh kategori manual card gagal")
             self._kat_status.setText("⚠ Gagal menyegarkan daftar "
@@ -460,7 +529,11 @@ class ConfigViewQt(QWidget):
             pass
 
     def _kat_selected_rows(self) -> list[dict]:
-        """Baris data terpilih di daftar kiri (via __iid)."""
+        """Baris data terpilih di daftar kiri (via __iid).
+
+        v3.23.6 — seleksi kini level-SEL (parity Tk v3.9.35): klik sel
+        memilih sel, bukan baris penuh → pakai selected_data_rows()
+        (distinct baris dari seleksi sel; fallback currentIndex)."""
         sm = self._kat_tbl.selectionModel()
         if sm is None:
             return []
@@ -469,8 +542,8 @@ class ConfigViewQt(QWidget):
         if df is None or df.empty or "__iid" not in df.columns:
             return []
         col = list(df.columns).index("__iid")
-        for idx in sm.selectedRows(0):
-            iid = str(df.iat[idx.row(), col])
+        for r in self._kat_tbl.selected_data_rows():
+            iid = str(df.iat[r, col])
             if iid.startswith("kat_"):
                 i = int(iid[4:])
                 if 0 <= i < len(self._kat_rows):
@@ -578,10 +651,9 @@ class ConfigViewQt(QWidget):
         df = self._kat_map_tbl.model_().dataframe
         if df is None or df.empty:
             return []
-        for idx in sm.selectedRows(0):
+        for r in self._kat_map_tbl.selected_data_rows():
             try:
-                out.append((str(df.iat[idx.row(), 0]),
-                            str(df.iat[idx.row(), 1])))
+                out.append((str(df.iat[r, 0]), str(df.iat[r, 1])))
             except Exception:
                 pass
         return out

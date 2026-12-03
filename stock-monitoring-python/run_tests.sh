@@ -86,6 +86,9 @@ echo "[test] menjalankan: $PY test_calc_audit.py"
 # v3.22.0 — suite UI PySide6 (OFFSCREEN — UI PRODUKSI; tanpa Xvfb)
 echo "[test] menjalankan: $PY test_ui_qt.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_ui_qt.py || _rc=$?
+# v3.23.6 — regression layout/responsiveness 10 tab (offscreen)
+echo "[test] menjalankan: $PY test_ui_layout.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_ui_layout.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

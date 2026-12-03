@@ -6,6 +6,10 @@ Inti:
   LRU fit-cache per objek DataFrame, funnel ⧩ di header (FilterHeader),
   sort klik header (descending-first — parity Tk), Ctrl+C TSV,
   double-click/Enter → record, checkbox ✓ seluruh-sel toggle.
+- ``FlowLayout`` — baris kontrol yang MELENJUT otomatis ke baris
+  berikutnya saat lebar sempit (v3.23.6 — audit UI: baris filter
+  1-line dengan minimum-width kumulatif > lebar window membuat widget
+  SALING MENIMPA di layar laptop; adaptasi Qt Flow Layout Example).
 - ``FilterHeader(QHeaderView)`` + ``_HeaderFilterMenu`` — filter nilai
   per kolom (parity ⧩ popup Tk: daftar nilai + jumlah, cari, pilih
   semua/hanya ini; multi-pilih match-exact nilai TERFORMAT).
@@ -21,7 +25,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pandas as pd
-from PySide6.QtCore import QModelIndex, QPoint, QRect, Qt, Signal
+from PySide6.QtCore import QModelIndex, QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -30,12 +34,16 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLayout,
+    QLayoutItem,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMenu,
     QPlainTextEdit,
     QPushButton,
+    QSizePolicy,
+    QSpacerItem,
     QTableView,
     QVBoxLayout,
     QWidget,
@@ -179,6 +187,97 @@ def busy_feedback(status_cb: Callable[[str, str], None] | None = None,
         if status_cb:
             status_cb(f"✓ {label} ({(time.perf_counter() - t0) * 1000:.0f} ms)",
                       "done")
+
+
+# ============================================================
+# FlowLayout — baris kontrol wrap otomatis (v3.23.6)
+# ============================================================
+class FlowLayout(QLayout):
+    """Layout horizontal yang MEMBELIT ke baris berikutnya saat lebar
+    sempit (adaptasi Qt 'Flow Layout Example').
+
+    v3.23.6 — AUDIT UI TEMUAN: baris filter beberapa tab (pivot/deviasi/
+    radar/rekap/nominal/rincian) memakai QHBoxLayout 1-line dengan total
+    minimum-width melebihi lebar window laptop — widget digencet di bawah
+    minimum-nya dan SALING MENIMPA (combo kategori 170px menimpa field
+    tanggal; audit before: 60 temuan overlap). FlowLayout menjaga SEMUA
+    kontrol terlihat & bisa dipakai: lebar cukup → 1 baris; sempit →
+    lenjur ke bawah. addSpacing → spacer fixed; addStretch → no-op
+    (flow tak butuh stretch — selalu rata kiri)."""
+
+    def __init__(self, parent=None, spacing: int = 6) -> None:
+        super().__init__(parent)
+        self.setContentsMargins(0, 0, 0, 0)
+        self._spacing = int(spacing)
+        self._items: list[QLayoutItem] = []
+
+    # ---- API QLayout -------------------------------------------------
+    def addItem(self, item: QLayoutItem) -> None:
+        self._items.append(item)
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def itemAt(self, i: int):
+        return self._items[i] if 0 <= i < len(self._items) else None
+
+    def takeAt(self, i: int):
+        return self._items.pop(i) if 0 <= i < len(self._items) else None
+
+    def expandingDirections(self):
+        return Qt.Orientations(Qt.Orientation.Horizontal)
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return self._do_layout(QRect(0, 0, width, 0), True)
+
+    def setGeometry(self, rect: QRect) -> None:
+        super().setGeometry(rect)
+        self._do_layout(rect, False)
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def minimumSize(self) -> QSize:
+        # Max tiap dimensi antar item (BUKAN jumlah) — supaya boleh belit.
+        size = QSize(0, 0)
+        for item in self._items:
+            size = size.expandedTo(item.minimumSize())
+        m = self.contentsMargins()
+        size += QSize(m.left() + m.right(), m.top() + m.bottom())
+        return size
+
+    # ---- helper kompatibilitas pola QHBoxLayout lama ----------------
+    def addSpacing(self, size: int) -> None:
+        self.addItem(QSpacerItem(max(0, int(size)), 0,
+                                 QSizePolicy.Policy.Fixed,
+                                 QSizePolicy.Policy.Fixed))
+
+    def addStretch(self, _stretch: int = 0) -> None:
+        """No-op — flow selalu rata kiri (parity visual tak butuh)."""
+
+    # ---- inti ---------------------------------------------------------
+    def _do_layout(self, rect: QRect, test_only: bool) -> int:
+        m = self.contentsMargins()
+        eff = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())
+        x, y = eff.x(), eff.y()
+        line_h = 0
+        for item in self._items:
+            hint = item.sizeHint()
+            next_x = x + hint.width() + self._spacing
+            if next_x - self._spacing > eff.right() + 1 and line_h > 0:
+                x = eff.x()
+                y = y + line_h + self._spacing
+                next_x = x + hint.width() + self._spacing
+                line_h = 0
+            if not test_only:
+                item.setGeometry(QRect(QPoint(x, y),
+                                       QSize(hint.width(), hint.height())))
+            x = next_x
+            line_h = max(line_h, hint.height())
+        return y + line_h - rect.y() + m.bottom()
 
 
 # ============================================================
@@ -490,10 +589,22 @@ class DataTable(QTableView):
         self.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.setEditTriggers(
             QAbstractItemView.EditTrigger.NoEditTriggers)
+        # v3.23.6 — AUDIT UI (keluhan user: "kenapa waktu aku copy 1
+        # baris ikut semua"): seleksi SEL ala Excel (parity fitur Tk
+        # v3.9.35 "select di cell mana aja bebas") — dulu SelectRows:
+        # klik 1 sel = seluruh baris terpilih → Ctrl+C menyalin BARIS
+        # PENUH (semua kolom + header). Kini klik = SEL; drag/Shift+klik
+        # = persegi region; Ctrl+klik = tambah sel; Ctrl+A = semua.
+        # Salin baris penuh tetap tersedia via menu konteks.
         self.setSelectionBehavior(
-            QAbstractItemView.SelectionBehavior.SelectRows)
+            QAbstractItemView.SelectionBehavior.SelectItems)
         self.setSelectionMode(
             QAbstractItemView.SelectionMode.ExtendedSelection)
+        # v3.23.6 — AUDIT UI: jamin viewport tabel tak pernah digencet
+        # layout sampai "hanya menyisakan beberapa piksel" (temuan tab
+        # ⚙️ Config: viewport 0-29px). 180px ≈ header + 4-6 baris (aman
+        # hingga zoom 120%).
+        self.setMinimumHeight(180)
         self.horizontalHeader().setStretchLastSection(True)
         self.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.Interactive)
@@ -684,13 +795,46 @@ class DataTable(QTableView):
                 self._model.setData(idx, new, Qt.ItemDataRole.CheckStateRole)
         self._press_check = False
 
-    def _copy_selection_to_clipboard(self) -> None:
+    # ------------------------------------------------------------
+    # Seleksi & salin (v3.23.6 — seleksi SEL ala Excel, parity Tk v3.9.35)
+    # ------------------------------------------------------------
+    def _visible_selected_indexes(self) -> list[QModelIndex]:
+        """Index sel terpilih yang kolomnya VISIBLE & bukan '__*'"""
+        sm = self.selectionModel()
+        if sm is None:
+            return []
+        df = self._model.dataframe
+        cols = list(df.columns) if df is not None else []
+        out = []
+        for i in sm.selectedIndexes():
+            c = i.column()
+            if 0 <= c < len(cols) and not self.isColumnHidden(c) \
+                    and not str(cols[c]).startswith("__"):
+                out.append(i)
+        return out
+
+    def selected_data_rows(self) -> list[int]:
+        """Baris data terpilih (distinct, terurut) dari seleksi SEL —
+        fallback currentIndex. Pengganti ``selectedRows()`` era
+        SelectRows (dipakai view dgn aksi per-baris: config identifikasi/
+        edit/hapus)."""
+        rows = {i.row() for i in self._visible_selected_indexes()}
+        if not rows:
+            cur = self.currentIndex()
+            if cur.isValid():
+                rows.add(cur.row())
+        return sorted(rows)
+
+    def _copy_rows_tsv(self, rows: list[int] | None = None) -> None:
+        """Salin BARIS PENUH (semua kolom visible non-__) + baris HEADER
+        — perilaku salin-baris lama (Ctrl+C era SelectRows & menu
+        'Salin Semua Baris Tampil')."""
         model = self._model
         df = model.dataframe
-        if df.empty:
+        if df is None or df.empty:
             return
-        sel = self.selectionModel().selectedRows()
-        rows = sorted({i.row() for i in sel}) or list(range(len(df)))
+        if rows is None:
+            rows = list(range(len(df)))
         cols = [i for i in range(len(df.columns))
                 if not self.isColumnHidden(i)
                 and not str(df.columns[i]).startswith("__")]
@@ -703,20 +847,66 @@ class DataTable(QTableView):
         QGuiApplication.clipboard().setText("\n".join(lines))
         self.copied.emit(len(rows), len(cols))
 
+    def _copy_selection_to_clipboard(self) -> None:
+        """Ctrl+C — semantik EXCEL / parity Tk v3.9.35 cell-region:
+
+        - 1 sel terpilih → NILAI sel itu saja (tanpa tab/header);
+        - region multi-sel → TSV persegi (baris×kolom terpilih) TANPA
+          header — hanya sel yang di-highlight;
+        - tanpa seleksi → currentIndex; benar-benar kosong → SEMUA
+          baris tampil + header (warisan lama).
+        Salin BARIS PENUH + header tetap ada via menu konteks."""
+        model = self._model
+        df = model.dataframe
+        if df is None or df.empty:
+            return
+        cells = self._visible_selected_indexes()
+        if not cells:
+            cur = self.currentIndex()
+            if cur.isValid() and not self.isColumnHidden(cur.column()):
+                cells = [cur]
+        if not cells:
+            self._copy_rows_tsv(None)
+            return
+        rows = sorted({i.row() for i in cells})
+        cols = sorted({i.column() for i in cells})
+        if len(rows) == 1 and len(cols) == 1:
+            QGuiApplication.clipboard().setText(model.text_at(rows[0],
+                                                              cols[0]))
+            self.copied.emit(1, 1)
+            return
+        lines = ["\t".join(model.text_at(r, c) for c in cols)
+                 for r in rows[:20000]]
+        QGuiApplication.clipboard().setText("\n".join(lines))
+        self.copied.emit(len(rows), len(cols))
+
     def _on_context_menu(self, pos) -> None:
         if self.state() != QAbstractItemView.State.NoState:
             return
         menu = QMenu(self)
-        n_sel = len(self.selectionModel().selectedRows())
-        act1 = menu.addAction(f"Salin Baris Terpilih ({n_sel})")
+        cells = self._visible_selected_indexes()
+        cur = self.currentIndex()
+        rows = {i.row() for i in cells}
+        if not rows and cur.isValid() and not self.isColumnHidden(
+                cur.column()):
+            rows.add(cur.row())
+            cells = [cur]
+        n_cols = len({i.column() for i in cells}) if cells else 0
+        act_cell = menu.addAction(
+            f"Salin Sel Terpilih ({len(rows)}×{max(1, n_cols)})")
+        act_cell.setEnabled(bool(cells))
+        act_row = menu.addAction(f"Salin Baris Penuh ({len(rows)})")
+        act_row.setEnabled(bool(rows))
         act2 = menu.addAction("Salin Semua Baris Tampil")
         act = menu.exec(self.viewport().mapToGlobal(pos))
-        if act == act1:
+        if act == act_cell:
             self._copy_selection_to_clipboard()
+        elif act == act_row:
+            self._copy_rows_tsv(sorted(rows))
         elif act == act2:
             sel = self.selectionModel()
             self.selectAll()
-            self._copy_selection_to_clipboard()
+            self._copy_rows_tsv(None)
             sel.clearSelection()
 
     def _on_header_clicked(self, logical: int) -> None:
