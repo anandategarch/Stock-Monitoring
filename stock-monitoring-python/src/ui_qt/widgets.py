@@ -25,7 +25,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pandas as pd
-from PySide6.QtCore import QModelIndex, QPoint, QRect, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QModelIndex, QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -45,6 +45,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSpacerItem,
     QTableView,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -644,6 +645,13 @@ class DataTable(QTableView):
         self.setContextMenuPolicy(
             Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._on_context_menu)
+        # v3.23.7 — tooltip sel TERPOTONG (task §4 elision+tooltip):
+        # filter event viewport — saat teks sel lebih lebar dari kolom
+        # (elide kanan / kolom sempit), hover menampilkan teks PENUH.
+        # Dipasang paling AWAL: filter tooltip per-BARIS (install_iid_
+        # tooltip, dipasang view SETELAH ini) dieksekusi lebih dulu —
+        # tooltip baris menang, elide jadi fallback.
+        self.viewport().installEventFilter(self)
 
     # ------------------------------------------------------------
     # API funnel
@@ -968,8 +976,39 @@ class DataTable(QTableView):
         if self._pending_fit:
             self._auto_columns()
 
+    # ------------------------------------------------------------
+    # v3.23.7 — tooltip sel terpotong (task §4: elision + tooltip)
+    # ------------------------------------------------------------
+    def eventFilter(self, obj, event) -> bool:
+        if obj is self.viewport() and event.type() == QEvent.Type.ToolTip:
+            try:
+                idx = self.indexAt(event.pos())
+                if idx.isValid() and not self.isColumnHidden(idx.column()):
+                    text = self._model.text_at(idx.row(), idx.column())
+                    if text:
+                        w = self.columnWidth(idx.column()) - 18
+                        if w >= 24 and self.fontMetrics().horizontalAdvance(
+                                text) > w:
+                            QToolTip.showText(event.globalPos(), text,
+                                              self)
+                            return True
+            except Exception:
+                pass  # best-effort — tooltip tak boleh menjatuhkan view
+        return super().eventFilter(obj, event)
+
     def _auto_columns(self, sample: int = 250, cap: int = 420,
-                      min_w: int = 84) -> None:
+                      min_w: int | None = None) -> None:
+        # v3.23.7 — FIT-TO-WIDTH (task §3/§4): (a) floor keterbacaan
+        # min_w adaptif zoom (84px @100% diskalakan font aktif — di
+        # 200% kolom tak digencet ke 84px dgn font 24px; di 70%
+        # boleh lebih sempit), (b) pass-3: bila total lebar MASIH
+        # melebihi viewport setelah skala proporsional (floor menang
+        # atas proporsi), kolom narrow_hide LANJUT disembunyikan satu
+        # per satu + skala ulang — tabel sedapat mungkin FIT lebar
+        # viewport tanpa mengorbankan keterbacaan/kolom prioritas.
+        from .theme import UI_FONT_PX, current_font_px
+        if min_w is None:
+            min_w = max(64, round(84 * current_font_px() / UI_FONT_PX))
         self._pending_fit = False
         model = self._model
         df = model.dataframe
@@ -1015,22 +1054,46 @@ class DataTable(QTableView):
                     total -= floors[c]
                     hidden_now.add(c)
         vis2 = [c for c in visible if c not in hidden_now]
-        # Skala proporsional bila total lebar melebihi viewport
-        total_w = sum(widths[c] for c in vis2)
-        if total_w > avail and vis2:
-            scale = avail / total_w
-            final = {c: max(int(widths[c] * scale), floors[c])
-                     for c in vis2}
-            # pass-2: buang kelebihan proporsional dari kolom > floor
-            over = sum(final.values()) - avail
-            if over > 0:
-                slack = {c: final[c] - floors[c] for c in vis2}
-                slack_total = sum(slack.values())
-                if slack_total > 0:
-                    for c in vis2:
-                        final[c] -= int(over * slack[c] / slack_total)
-            for c in vis2:
-                widths[c] = max(min_w, final[c])
+
+        def _rescale() -> int:
+            """Skala proporsional ke avail dgn floor keterbacaan;
+            return total lebar akhir."""
+            total_w = sum(widths[c] for c in vis2)
+            if total_w > avail and vis2:
+                scale = avail / total_w
+                final = {c: max(int(widths[c] * scale), floors[c])
+                         for c in vis2}
+                # pass-2: buang kelebihan proporsional dari kolom > floor
+                over = sum(final.values()) - avail
+                if over > 0:
+                    slack = {c: final[c] - floors[c] for c in vis2}
+                    slack_total = sum(slack.values())
+                    if slack_total > 0:
+                        for c in vis2:
+                            final[c] -= int(over * slack[c] / slack_total)
+                for c in vis2:
+                    widths[c] = max(min_w, final[c])
+            return sum(widths[c] for c in vis2)
+
+        _rescale()
+        # v3.23.7 — pass-3 FIT-TO-WIDTH: floor keterbacaan bisa membuat
+        # total tetap > avail setelah skala proporsional → sembunyikan
+        # narrow_hide TERSISA satu per satu (prioritas rendah dulu)
+        # sampai muat; kolom prioritas + floor tetap dijaga. Tabel tanpa
+        # narrow_hide (mis. pivot matrix tanggal — semua kolom = data
+        # bisnis) mempertahankan scrollbar horizontal internal.
+        if sum(widths[c] for c in vis2) > avail + 2 and self._narrow_hide:
+            for nh in self._narrow_hide:
+                if sum(widths[c] for c in vis2) <= avail + 2 or not vis2:
+                    break
+                match = [c for c in vis2
+                         if str(df.columns[c]) == nh
+                         and c not in hidden_now]
+                if match:
+                    c = match[0]
+                    hidden_now.add(c)
+                    vis2 = [c2 for c2 in vis2 if c2 != c]
+                    _rescale()
         # Pasang
         self.setUpdatesEnabled(False)
         self._in_fit = True
