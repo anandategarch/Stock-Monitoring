@@ -280,8 +280,13 @@ class DeviasiPopup(tk.Toplevel):
         self._mark_label = (_fmt_tanggal(mark_tgl)
                             if mark_tgl is not None else "")
         # v3.20.0 — rincian temuan CEK per-segmen (kartu di atas tabel).
+        # v3.23.5 — split PAREN-AWARE via helper engine (_cek_segments
+        # cek_filter_base): label ber-kurung 'Beda dari Resto Lain
+        # (Surplus · 3/3 resto lain Defisit)' satu chip UTUH (dulu
+        # terbelah '…(Surplus' + '3/3 resto…)' + hitungan (n) palsu).
+        from .cek_filter import _cek_segments as _split_cek_segments
         _ct = str(cek_text or "").strip()
-        self._cek_segments = ([s.strip() for s in _ct.split(" \u00b7")
+        self._cek_segments = ([s.strip() for s in _split_cek_segments(_ct)
                                if s.strip()]
                               if _ct and _ct != "-" else [])
         self._shift_cells: list = []   # [(iid, "Tanggal")] — Tk 9 per-cell

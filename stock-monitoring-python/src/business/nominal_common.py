@@ -31,6 +31,7 @@ import re
 import numpy as np
 import pandas as pd
 
+from src.pipeline.helpers import norm_nama_barang_key, norm_nama_resto_key
 from src.pipeline.konversi_satuan import lookup_rasio
 
 
@@ -254,21 +255,32 @@ def lookup_harga_pair(harga_map: dict | None,
 # NORMALISASI KUNCI FILE DEVIASI (mirror komparasi — v3.9.36)
 # ---------------------------------------------------------------------------
 def _norm_resto_lalu(v) -> str:
-    """Mirror komparasi_deviasi_view._norm_resto: '1041.BDGUKU' /
-    'B.1001.MLGPAR' / 'BDGUKU' → 'BDGUKU' (upper + strip + segmen
-    setelah titik TERAKHIR). Duplikat LOKAL — nominal_common tidak
-    boleh import komparasi_deviasi_view (komparasi sudah meng-import
-    nominal_common sejak v3.9.34 → circular)."""
-    s = str(v).strip().upper()
-    if "." in s:
-        s = s.split(".")[-1].strip()
-    return s
+    """'1041.BDGUKU' / 'B.1001.MLGPAR' / 'BDGUKU' → 'BDGUKU' (upper +
+    strip + segmen setelah titik TERAKHIR).
+
+    v3.23.5 — AUDIT FIX 1-b#3 (deep audit): kini mendelegasi ke
+    helpers.norm_nama_resto_key KANONIK (tambah: bentuk numerik
+    '100383.0'/float 100383.0 → '100383' — kelas bug v3.16.0 E-1 yang
+    diperbaiki di pivot TAPI TIDAK di jalur peta saldo sistem 42.17:
+    nama barang numerik via reader .xlsb float → kunci peta '100383.0'
+    tak pernah cocok pasangan pivot '100383' → override sistem senyap
+    gagal + CEK 'Tanpa Sistem' salah label). Semua konsumen peta saldo
+    (deviasi_engine / nominal_common / deviasi_popup_rows /
+    nominal_resto_engine / saldo_minus_engine / anomali_shift mirror)
+    menormalisasi KEDUA sisi via fungsi ini — satu perubahan,
+    konsisten semua. Pipeline.helpers murni pandas — bebas siklus.
+    (Duplikat lokal lama dihapus — alasannya circular dgn
+    komparasi_deviasi_view, bukan dgn pipeline.)"""
+    return norm_nama_resto_key(v)
 
 
 def _norm_name_lalu(v) -> str:
-    """Mirror komparasi_deviasi_view._norm_name: upper + rapat spasi
-    ganda (duplikat lokal — alasan _norm_resto_lalu)."""
-    return re.sub(r"\s+", " ", str(v).strip().upper())
+    """upper + rapat spasi ganda + kanonik numerik (v3.23.5 — lihat
+    _norm_resto_lalu: delegasi ke helpers.norm_nama_barang_key).
+
+    Perilaku nama STRING biasa identik dengan versi lama — hanya
+    bentuk float/'%d.0' yang kini dikanonikkan."""
+    return norm_nama_barang_key(v)
 
 
 def _norm_sat_lalu(v) -> str:

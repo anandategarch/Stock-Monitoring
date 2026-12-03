@@ -318,8 +318,11 @@ class AnomaliRadarView(RadarEngineMixin, tk.Frame):
         legend = LegendRow(self.content, [
             (("Shift Deviasi · |dev| ≥ ×2 baseline (median dua-jendela "
               "per pasangan) & ≥2 hari di level baru"), "#c026d3"),
-            (("Naik BERTAHAP (ramp) ≠ shift — jendela level masih "
-              "memanjat ≥35% × Δ → dilewati (v3.18.4)"), "#475569"),
+            # v3.23.5 — teks legenda sinkron engine v4.0.0 (gerbong G2
+            # lompatan mendadak ≥50% Δ — Theil-Sen/35% era v3.18 sudah
+            # tak ada di engine; teks lama menyesatkan)
+            (("Naik BERTAHAP (ramp) ≠ shift — lompatan 1-hari < 50% Δ "
+              "atau level belum ≥×2 baseline → dilewati"), "#475569"),
             ("Deviasi = nilai tanggal H (terkini) — BUKAN akumulasi",
              "#475569"),
             (("Dipicu IN · Δ ≈ kiriman sistem ±1 hari — cut-off input? "

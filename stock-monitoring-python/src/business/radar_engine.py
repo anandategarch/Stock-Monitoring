@@ -11,6 +11,9 @@ v3.21.0; daftar lengkap di laporan ekstraksi tools/).
 from __future__ import annotations
 
 __all__ = ["RadarEngineMixin"]
+import math
+
+import numpy as np
 import pandas as pd
 
 from ..pipeline.helpers import (
@@ -122,6 +125,13 @@ def _pair_series_maps(df, h) -> tuple[dict, dict, dict]:
     cols = set(df.columns)
     if not {"Nama Barang", "NAMA RESTO", "JENIS", "NILAI"} <= cols:
         return empty
+    # v3.23.5 — AUDIT FIX 1-e#5 (deep audit): guard kolom Tanggal —
+    # duplikat guard engine _pair_frames (anomali_shift.py): tanpa ini
+    # frame tanpa Tanggal → KeyError mematikan refresh radar; Tanggal
+    # fraksional (mis. 4.5) → TypeError astype Int64 — engine sendiri
+    # memotong via int(t), di sini disamakan (round dulu).
+    if "Tanggal" not in cols:
+        return empty
     tnum = pd.to_numeric(df["Tanggal"], errors="coerce")
     nilai = pd.to_numeric(df["NILAI"], errors="coerce").fillna(0)
     jenis = df["JENIS"].astype(str)
@@ -138,7 +148,7 @@ def _pair_series_maps(df, h) -> tuple[dict, dict, dict]:
             continue
         for k, t, v in zip(zip(kb_s[m].tolist(), kr_s[m].tolist(),
                                _sat[m].tolist()),
-                           tnum[m].astype("Int64").tolist(),
+                           np.trunc(tnum[m]).astype("Int64").tolist(),
                            nilai[m].tolist()):
             target.setdefault(k, {})[int(t)] = float(v)
     return out
@@ -190,6 +200,11 @@ class RadarEngineMixin:
             v = float(val)
         except (TypeError, ValueError):
             return str(val)
+        # v3.23.5 — AUDIT FIX 1-e#11 (deep audit): guard inf —
+        # float('inf') == int(...) → OverflowError (crash latent;
+        # _fmt_ratio/_fmt_z sudah punya guard masing-masing).
+        if not math.isfinite(v):
+            return "∞" if v > 0 else "-∞"
         if v == int(v):
             return fmt_int_id(v)
         s = f"{v:,.1f}".replace(",", "\u00a0").replace(

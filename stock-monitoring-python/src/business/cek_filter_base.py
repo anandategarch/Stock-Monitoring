@@ -42,6 +42,40 @@ CEK_LABEL_COLORS = {
     "Berubah Arah": "#475569",
 }
 
+def _cek_segments(txt: str) -> list[str]:
+    """v3.23.5 — potong teks CEK jadi segmen-label pada pemisah ' · '
+    HANYA di LUAR tanda kurung (paren-aware).
+
+    Dua label CEK mem-embed ' · ' DI DALAM kurung — split polos
+    memotongnya di tengah: 'Beda dari Resto Lain (Surplus · 3/3 resto
+    lain Defisit)' → '…(Surplus' + '3/3 resto…)' (badge +n salah hitung,
+    kartu TEMUAN CEK terbelah, snapshot follow-up terpotong). Satu
+    sumber kebenaran utk engine (badge ringkas / label utama popup ⧩ /
+    footer count / warna baris) DAN kedua UI (kartu TEMUAN CEK)."""
+    t = str(txt or "")
+    segs: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    i = 0
+    n = len(t)
+    sep = " \u00b7 "
+    while i < n:
+        ch = t[i]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+        if depth == 0 and t.startswith(sep, i):
+            segs.append("".join(buf))
+            buf = []
+            i += len(sep)
+            continue
+        buf.append(ch)
+        i += 1
+    segs.append("".join(buf))
+    return segs
+
+
 def _cek_segment_color(seg: str) -> str | None:
     """Warna segmen teks CEK (prefix-match — 'COM Tinggi (+25)' →
     warna 'COM Tinggi'; segmen detail ber-angka tak ber-warna khusus →
@@ -62,7 +96,13 @@ def cek_label_hit(txt: str, lab: str) -> bool:
     (tak disyaratkan). Case-insensitive (label kanonik & segmen
     dinormalisasi lower).
     """
-    for seg in str(txt).split(" \u00b7 "):
+    # v3.23.5 — AUDIT FIX 1-d#2 + 1-g#3 (deep audit): split paren-aware
+    # (segmen dgn ' · ' di dalam kurung utuh) + label dinormalisasi
+    # lower SESUAI docstring (dulu label campuran-case tak pernah cocok
+    # bila dipanggil langsung — hanya aman karena deviasi_engine
+    # pre-lower kuncinya).
+    lab = str(lab).strip().lower()
+    for seg in _cek_segments(txt):
         s = seg.strip().lower()
         if (s == lab or s.startswith((f"{lab} (", f"{lab} +",
                                       f"{lab} -"))):

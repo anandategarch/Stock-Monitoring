@@ -46,7 +46,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.business.cek_filter_base import TANPA_CEK
+from src.business.cek_filter_base import TANPA_CEK, _cek_segments
 from src.business.deviasi_engine import (
     DeviasiEngineMixin as TkDeviasi,  # v3.23.0 — engine murni (DECOUPLING P1)
 )
@@ -79,7 +79,7 @@ CEK_FILTER_LABELS = tuple(TkDeviasi._CEK_FILTER_LABELS) + (TANPA_CEK,)
 def _cek_row_color(cek_raw: str):
     """(fg, bg) baris dari LABEL UTAMA teks CEK mentah — parity tag
     cek_* Tk (fg saja; zebra bg via alternatingRowColors)."""
-    first = str(cek_raw or "").split(" \u00b7 ")[0].strip()
+    first = _cek_segments(cek_raw)[0].strip()
     col = CEK_LABEL_COLORS.get(first)
     return (col, None) if col else (None, None)
 
@@ -218,7 +218,10 @@ class DeviasiDetailDialog(QDialog):
             w = item.widget() if item.widget() else None
             if w is not None:
                 w.deleteLater()
-        segs = [s.strip() for s in str(cek_text or "").split(" \u00b7 ")
+        # v3.23.5 — split paren-aware (parity engine _cek_segments):
+        # label 'Beda dari Resto Lain (… · …)' satu chip UTUH, badge
+        # count akurat (dulu terbelah 2 chip palsu).
+        segs = [s.strip() for s in _cek_segments(cek_text)
                 if s.strip()] if cek_text else []
         if segs:
             head = QLabel("TEMUAN CEK")

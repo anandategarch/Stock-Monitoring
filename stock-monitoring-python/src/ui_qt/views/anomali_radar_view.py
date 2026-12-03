@@ -140,8 +140,9 @@ class AnomaliRadarViewQt(QWidget):
         cl.addWidget(icon_header(
             "Radar Anomali — Shift Deviasi", "radar",
             tooltip="Deteksi pergeseran level deviasi (≥2 hari di level "
-                    "baru, lompatan mendadak ≥50%, masih aktif di H, "
-                    "aman ≥×2 baseline & Δ≥5; ramp Theil-Sen ditolak)"))
+                    "baru, lompatan mendadak ≥50% Δ, masih aktif di H, "
+                    "aman ≥×2 baseline & Δ≥5; ramp bertahap < 50% Δ "
+                    "dilewati)"))
         desc = WLabel(
             "Baris = pasangan (barang × resto) yang deviasinya bergeser "
             "ke level baru dan masih aktif di tanggal H. Rasio = level "

@@ -378,6 +378,141 @@ def sec_kategori() -> None:
 
 
 # ============================================================
+# §J kunci peta saldo-sistem kanonik (audit 1-b#3 + 1-e#1)
+# ============================================================
+def sec_saldo_keys() -> None:
+    section("J. kunci peta saldo 42.17 kanonik — nama numerik (v3.23.5)")
+    from src.business.anomali_shift import (
+        _norm_barang,
+        _norm_resto,
+        _norm_ss_name,
+        _norm_ss_resto,
+        detect_shift_anomalies,
+    )
+    from src.business.nominal_common import _norm_name_lalu, _norm_resto_lalu
+    from src.pipeline.helpers import norm_nama_barang_key
+
+    # J1 — bentuk float/string-float dikanonikkan (kelas v3.16.0 E-1):
+    # peta dibangun append1 dgn astype(str) mentah ('100383.0' dari sel
+    # numeric .xlsb) — lookup pasangan pivot ('100383') kini COCOK.
+    assert _norm_name_lalu("100383.0") == "100383" == _norm_name_lalu(100383.0)
+    check("J1: _norm_name_lalu('100383.0') == _norm_name_lalu(100383.0) == '100383'",
+          _norm_name_lalu("100383.0") == _norm_name_lalu("100383"))
+    check("J2: nama string biasa tak berubah (parity versi lama)",
+          _norm_name_lalu("  gula (v.20) ") == "GULA (V.20)"
+          and _norm_resto_lalu("B.1001.MLGPAR") == "MLGPAR"
+          and _norm_resto_lalu("MLGPAR") == "MLGPAR")
+    check("J3: mirror anomali_shift ikut kanonik (kb engine == kunci helpers)",
+          _norm_barang("100383.0") == norm_nama_barang_key("100383")
+          and _norm_ss_name("100383.0") == "100383"
+          and _norm_ss_resto("1041.BDGUKU") == "BDGUKU"
+          and _norm_resto("B.1001.MLGPAR") == "MLGPAR")
+
+    # J4 — E2E radar: pasangan nama-numerik kini terdeteksi DAN
+    # snapshot so/sistem terisi dari peta (dulu kb beda → snapshot
+    # kosong + kategori salah bucket). Deret: baseline 1..9 @5,
+    # shift 10..25 @100 (lolos 4 gerbong), SO@25=200, peta sistem=140.
+    rows = []
+    for t in range(1, 26):
+        rows.append({"Nama Barang": "100383.0", "NAMA RESTO": "BDGUKU",
+                     "JENIS": "3.DEVIASI", "NILAI": 5.0 if t < 10 else 100.0,
+                     "Tanggal": t, "SATUAN": "PCS", "KATEGORI": "DEVIASI"})
+        rows.append({"Nama Barang": "100383.0", "NAMA RESTO": "BDGUKU",
+                     "JENIS": "1.SO", "NILAI": 200.0 if t == 25 else 0.0,
+                     "Tanggal": t, "SATUAN": "PCS", "KATEGORI": "DEVIASI"})
+    df = pd.DataFrame(rows)
+    ss_map = {("100383.0", "BDGUKU"): 140.0}   # kunci mentah ala append1
+    rec = detect_shift_anomalies(df, 25, ss_map, "4217")
+    check("J4: pasangan nama-numerik terdeteksi (kb kanonik)",
+          len(rec) == 1, f"rows={len(rec)}")
+    if len(rec) == 1:
+        r0 = rec.iloc[0]
+        # titik H = abs(SO_H − saldo sistem) = |200−140| = 60
+        check("J5: titik H override peta saldo (v4.1.0) utk pasangan numerik",
+              abs(float(r0["dev_h"]) - 60.0) < 1e-9,
+              f"dev_h={r0['dev_h']}")
+
+
+# ============================================================
+# §K radar_engine guards (audit 1-e#5, #11)
+# ============================================================
+def sec_radar_guards() -> None:
+    section("K. radar_engine — guard input & inf (v3.23.5)")
+    from src.business.radar_engine import RadarEngineMixin, _pair_series_maps
+
+    base = {"Nama Barang": ["A"], "NAMA RESTO": ["R"], "JENIS": ["3.DEVIASI"],
+            "NILAI": [10.0], "SATUAN": ["GR"]}
+    # K1 — frame TANPA kolom Tanggal → kosong (dulu KeyError crash)
+    df = pd.DataFrame(base)
+    try:
+        out = _pair_series_maps(df, 25)
+        check("K1: tanpa kolom Tanggal → empty maps (dulu KeyError)",
+              out == ({}, {}, {}))
+    except KeyError as e:
+        check("K1: tanpa kolom Tanggal → empty maps (dulu KeyError)",
+              False, f"KeyError {e}")
+    # K2 — Tanggal fraksional → dipotong (dulu TypeError)
+    df2 = pd.DataFrame({**base, "Tanggal": [4.5]})
+    try:
+        out2 = _pair_series_maps(df2, 25)
+        k = list(out2[2].keys())
+        check("K2: Tanggal fraksional dipotong ke 4 (dulu TypeError)",
+              out2[2] and 4 in out2[2][k[0]], f"tgl={list(out2[2][k[0]])}")
+    except TypeError as e:
+        check("K2: Tanggal fraksional dipotong ke 4 (dulu TypeError)",
+              False, f"TypeError {e}")
+    # K3 — _fmt_num inf tak crash
+    check("K3: _fmt_num(inf) → '∞' (dulu OverflowError)",
+          RadarEngineMixin._fmt_num(float("inf")) == "∞"
+          and RadarEngineMixin._fmt_num(float("-inf")) == "-∞")
+
+
+# ============================================================
+# §L CEK paren-aware split + clamp display (audit 1-d#2, #7; 1-g#3)
+# ============================================================
+def sec_cek_split() -> None:
+    section("L. CEK split paren-aware + clamp (v3.23.5)")
+    from src.business.cek_filter_base import _cek_segments, cek_label_hit
+    from src.business.deviasi_engine import DeviasiEngineMixin
+
+    t_bedaresto = "Beda dari Resto Lain (Surplus · 3/3 resto lain Defisit)"
+    t_shift = ("Shift Deviasi · BOM 0 · "
+               "Level ×130,0 tgl 23 (10 → 1.300 · 3 hari)")
+    check("L1: segmen ber-kurung utuh (dulu terbelah '…(Surplus')",
+          _cek_segments(t_bedaresto) == [t_bedaresto]
+          and len(_cek_segments(t_shift)) == 3
+          and _cek_segments(t_shift)[0] == "Shift Deviasi")
+    check("L2: split polos tetap identik",
+          _cek_segments("Turun Drastis · Penurunan Qty -25,3%")
+          == ["Turun Drastis", "Penurunan Qty -25,3%"])
+
+    class _H(DeviasiEngineMixin):
+        cek_ringkas = True
+    h = _H()
+    check("L3: ringkas utuh utk segmen tunggal (dulu '(Surplus +1' rusak)",
+          h._cek_display_text(t_bedaresto) == t_bedaresto)
+    check("L4: badge +n akurat (dulu +3 utk 3 temuan)",
+          h._cek_display_text(t_shift) == "Shift Deviasi +2")
+    h.cek_ringkas = False
+    check("L5: mode lengkap = teks utuh (perilaku lama)",
+          h._cek_display_text(t_shift) == t_shift)
+    # label utama popup ⧩ = segmen pertama utuh
+    s = h._format_col_series("CEK", pd.Series([t_bedaresto, "BOM 0"]))
+    check("L6: label utama popup ⧩ utuh",
+          s.tolist() == [t_bedaresto, "BOM 0"], f"{s.tolist()}")
+    # cek_label_hit case-insensitive + paren-aware (1-g#3)
+    check("L7: cek_label_hit label campuran-case cocok (docstring)",
+          cek_label_hit("COM Tinggi (+25)", "COM Tinggi")
+          and cek_label_hit(f"x · {t_bedaresto}", "Beda dari Resto Lain")
+          and not cek_label_hit("COM Rendah (-2)", "COM Tinggi"))
+    # clamp _fmt_dev_lalu
+    check("L8: _fmt_dev_lalu(-0.04) → '0' (bukan '(0,0)')",
+          _H._fmt_dev_lalu(-0.04) == "0"
+          and _H._fmt_dev_lalu(-0.5) == "(0,5)"
+          and _H._fmt_dev_lalu(float("nan")) == "-")
+
+
+# ============================================================
 # §I fn_audit.detect_data_period — guard kode masa-depan (audit 1-a#4)
 # ============================================================
 def sec_period() -> None:
@@ -401,12 +536,12 @@ def sec_period() -> None:
 
 def main() -> int:
     print("=" * 64)
-    print("  REGRESSION SUITE — DEEP AUDIT v3.23.5 (STAGE 1: PIPELINE)")
+    print("  REGRESSION SUITE — DEEP AUDIT v3.23.5 (STAGE 1-2: PIPELINE + DEVIASI/RADAR)")
     print("=" * 64)
     t0 = pd.Timestamp.now()
     for fn in (sec_fn_4205, sec_fn_dbs, sec_fn_4217, sec_fn_4109,
                sec_fn_9901, sec_fn_rekap, sec_value_text, sec_kategori,
-               sec_period):
+               sec_period, sec_saldo_keys, sec_radar_guards, sec_cek_split):
         try:
             fn()
         except Exception:
@@ -423,7 +558,7 @@ def main() -> int:
         for f in _FAILS:
             print(f"   - {f}")
         return 1
-    print("  SEMUA TES AUDIT CALC STAGE-1 LULUS ✓")
+    print("  SEMUA TES AUDIT CALC LULUS ✓")
     return 0
 
 
