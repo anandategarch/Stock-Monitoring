@@ -24,7 +24,6 @@ from typing import ClassVar
 import pandas as pd
 from PySide6.QtWidgets import (
     QComboBox,
-    QHBoxLayout,
     QLabel,
     QPushButton,
     QTabWidget,
@@ -44,7 +43,7 @@ from src.business.saldo_minus_engine import (
 )
 
 from ..theme import NEG_FG
-from ..widgets import Card, DataTable, EmptyState, icon_header
+from ..widgets import Card, DataTable, EmptyState, FlowLayout, icon_header
 from .common import payload_to_df
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt.nominal")
@@ -142,7 +141,8 @@ class NominalViewQt(QWidget):
             "Nominal Deviasi per Resto", "coins",
             tooltip="Rp deviasi (harga 41.09 × deviasi kuantitas) per "
                     "resto — COM Deviasi + Biaya Packaging"))
-        r1 = QHBoxLayout()
+        # v3.23.6 — AUDIT UI: baris filter me-wrap saat sempit.
+        r1 = FlowLayout()
         self._lbl_h = QLabel("TANGGAL H · atur di 📦 Deviasi GR")
         self._lbl_h.setObjectName("muted")
         r1.addWidget(self._lbl_h)

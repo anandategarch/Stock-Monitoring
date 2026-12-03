@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import time
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QLabel,
+    QProgressBar,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -78,6 +79,17 @@ class ProcessViewQt(QWidget):
         self._btn_stop.setEnabled(False)
         self._btn_stop.clicked.connect(self._stop)
         row.addWidget(self._btn_stop)
+        # v3.23.6 — AUDIT LOADING (task §5): indikator indeterminate saat
+        # pipeline berjalan — progres file-per-file TAK dapat dihitung
+        # persen (reader pandas satu file besar) → indeterminate jujur,
+        # TIDAK ada persentase palsu; berhenti (hidden) saat selesai/gagal
+        # sehingga tak ada "spinner yang tak pernah selesai".
+        self._prog = QProgressBar()
+        self._prog.setRange(0, 0)
+        self._prog.setTextVisible(False)
+        self._prog.setFixedWidth(120)
+        self._prog.hide()
+        row.addWidget(self._prog)
         self._lbl_status = QLabel("Siap.")
         self._lbl_status.setObjectName("muted")
         row.addWidget(self._lbl_status, 1)
@@ -92,6 +104,13 @@ class ProcessViewQt(QWidget):
             tooltip="Nilai dibagi dgn tab 📦/🧩 Deviasi (shared state) "
                     "dan dipersist ke settings.json"))
         form = QFormLayout()
+        # v3.23.6 — AUDIT UI: field jangan melebarkan diri selebar kartu
+        # (dulu spin 1122px di bawah label — jelek & memicu hitung ulang
+        # layout); FieldsStayAtSizeHint menjaga kolom field ringkas.
+        form.setFieldGrowthPolicy(
+            QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
+        form.setLabelAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self._spin_h = QSpinBox()
         self._spin_h.setRange(1, 31)
         self._spin_h.setValue(load_h_preset() or 26)
@@ -162,6 +181,8 @@ class ProcessViewQt(QWidget):
         l3 = c3._lay
         l3.addWidget(icon_header("Log Proses", "info"))
         self._log = make_log_console()
+        # v3.23.6 — AUDIT UI: log dijamin tak tergencet di bawah 140px.
+        self._log.setMinimumHeight(140)
         l3.addWidget(self._log, 1)
         rowl = QHBoxLayout()
         bl = QPushButton("🧹 Bersihkan Log")
@@ -221,6 +242,7 @@ class ProcessViewQt(QWidget):
         self._btn_run.setEnabled(False)
         self._btn_stop.setEnabled(True)
         self._kpi_status.set_value("BERJALAN")
+        self._prog.show()          # v3.23.6 — loading indeterminate ON
         self._t0 = time.monotonic()
         self._timer.start()
         self.ctx.is_running = True
@@ -242,6 +264,7 @@ class ProcessViewQt(QWidget):
         self._worker = None
         self._btn_run.setEnabled(True)
         self._btn_stop.setEnabled(False)
+        self._prog.hide()          # v3.23.6 — loading indeterminate OFF
         self._timer.stop()
         self.ctx.is_running = False
 

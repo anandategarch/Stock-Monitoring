@@ -30,7 +30,6 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
-    QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
@@ -45,6 +44,7 @@ from ..widgets import (
     Card,
     DataTable,
     EmptyState,
+    FlowLayout,
     WLabel,
     icon_header,
     info_box,
@@ -146,7 +146,8 @@ class InSelisihViewQt(QWidget):
             tooltip="Rekonsiliasi barang masuk resto vs penerimaan "
                     "sistem (42.05+32.24+99.01) — hasil audit per "
                     "tanggal"))
-        row = QHBoxLayout()
+        # v3.23.6 — AUDIT UI: baris filter me-wrap saat sempit.
+        row = FlowLayout()
         self._cb_mode = QComboBox()
         self._cb_mode.addItem("📋 Tabel", "tabel")
         self._cb_mode.addItem("📈 Analisa", "analisa")

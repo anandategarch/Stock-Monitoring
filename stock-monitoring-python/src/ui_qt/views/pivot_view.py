@@ -51,6 +51,7 @@ from ..widgets import (
     Card,
     DataTable,
     EmptyState,
+    FlowLayout,
     icon_header,
     info_box,
     warn_box,
@@ -135,7 +136,9 @@ class PivotViewQt(QWidget):
         fc = Card()
         fl = fc._lay
         fl.addWidget(icon_header("Filter Pivot", "funnel"))
-        row = QHBoxLayout()
+        # v3.23.6 — AUDIT UI: baris filter me-wrap saat sempit (dulu
+        # 1-line → combo menimpa field tanggal di layar laptop).
+        row = FlowLayout(spacing=6)
         row.addWidget(QLabel("MODE"))
         self._cb_mode = QComboBox()
         self._cb_mode.addItem("Resto", "resto")

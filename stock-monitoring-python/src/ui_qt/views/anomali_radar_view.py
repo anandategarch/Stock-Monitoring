@@ -13,7 +13,6 @@ import pandas as pd
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
-    QHBoxLayout,
     QLabel,
     QPushButton,
     QVBoxLayout,
@@ -43,6 +42,7 @@ from ..widgets import (
     Card,
     DataTable,
     EmptyState,
+    FlowLayout,
     WLabel,
     icon_header,
     install_iid_tooltip,
@@ -152,7 +152,8 @@ class AnomaliRadarViewQt(QWidget):
             "mengikuti saldo sistem 42.17 (parity tabel 📦/🧩).")
         desc.setObjectName("hint")
         cl.addWidget(desc)
-        row = QHBoxLayout()
+        # v3.23.6 — AUDIT UI: baris kontrol me-wrap saat sempit.
+        row = FlowLayout()
         row.addWidget(QLabel("KATEGORI"))
         self._cb_kategori = QComboBox()
         self._cb_kategori.setMinimumWidth(170)

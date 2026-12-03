@@ -16,7 +16,6 @@ import logging
 import pandas as pd
 from PySide6.QtWidgets import (
     QComboBox,
-    QHBoxLayout,
     QLabel,
     QPushButton,
     QVBoxLayout,
@@ -30,7 +29,7 @@ from src.business.rincian_po_engine import (
     RincianPoEngineMixin as TkRincian,  # v3.23.0 — engine murni (DECOUPLING P1)
 )
 
-from ..widgets import Card, DataTable, EmptyState, icon_header
+from ..widgets import Card, DataTable, EmptyState, FlowLayout, icon_header
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt.rincian_po")
 
@@ -79,8 +78,8 @@ class RincianPoViewQt(QWidget):
             "Rincian PO", "cart",
             tooltip="Hierarki pesanan pembelian → item (32.43); "
                     "filter cabang/status + ⧩ per kolom"))
-        row = QHBoxLayout()
-        row.setSpacing(8)
+        # v3.23.6 — AUDIT UI: baris filter me-wrap saat sempit.
+        row = FlowLayout(spacing=8)
         row.addWidget(QLabel("CABANG PO"))
         self._cb_cabang = QComboBox()
         self._cb_cabang.setMinimumWidth(150)

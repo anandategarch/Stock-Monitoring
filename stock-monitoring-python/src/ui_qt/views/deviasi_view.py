@@ -60,6 +60,7 @@ from ..widgets import (
     Card,
     DataTable,
     EmptyState,
+    FlowLayout,
     WLabel,
     ask_yes_no,
     icon_header,
@@ -526,8 +527,10 @@ class DeviasiViewQt(QWidget):
             tooltip="Filter tampilan tabel (ambang memicu hitung ulang "
                     "pivot — dibagi dgn tab satuan-saudara)")
         fl.addWidget(head)
-        grid = QHBoxLayout()
-        grid.setSpacing(8)
+        # v3.23.6 — AUDIT UI: baris filter me-wrap saat sempit (dulu
+        # total minimum-width > lebar window → widget saling menimpa;
+        # audit before: overlap 'Apply H'/'CEK ▾' di 1024-1366px).
+        grid = FlowLayout(spacing=8)
 
         # TANGGAL H (editable di GR; chip di PCS)
         if self.h_editable:
@@ -614,8 +617,8 @@ class DeviasiViewQt(QWidget):
         self._table_card = Card()
         tl = self._table_card._lay
         tl.setSpacing(6)
-        tb = QHBoxLayout()
-        tb.setSpacing(6)
+        # v3.23.6 — AUDIT UI: toolbar tabel me-wrap saat sempit.
+        tb = FlowLayout(spacing=6)
         self._btn_naik = QPushButton("▲ Kenaikan Qty")
         self._btn_naik.setToolTip(
             "Urutkan berdasar segmen analisa Peningkatan Qty (vs bulan "
