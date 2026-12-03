@@ -1016,6 +1016,24 @@ class DataTable(QTableView):
             return
         self._last_fit_w = self.viewport().width()
         avail = self.viewport().width()
+        # v3.23.7 — CADANGAN SCROLLBAR VERTIKAL (task §4): tinggi baris
+        # dihitung _refit_rows SETELAH lebar kolom dipasang — scrollbar
+        # vertikal yang muncul PASCA fit menyempitkan viewport ±14px →
+        # total lebar yang 'pas' tadi kini ±15px lebih besar → scrollbar
+        # horizontal tipis yang mengganggu (temuan nyata: rekap selisih
+        # IN @1366 z70 meluber 15px). Prediksi munculnya vscroll SULIT
+        # (baris wrap lebih tinggi dari 26px default) → cadangkan LEBAR
+        # SCROLLBAR SELALU saat ada baris: bila vscroll akhirnya TIDAK
+        # muncul, stretchLastSection menyerap sisanya (kolom terakhir
+        # melebar) — cadangan ini JADI GRATIS, tanpa kolom yang bocor.
+        try:
+            from PySide6.QtWidgets import QStyle
+            sb_w = self.style().pixelMetric(
+                QStyle.PixelMetric.PM_ScrollBarExtent, None, self)
+        except Exception:
+            sb_w = 14
+        if model.rowCount() > 0 and sb_w > 0:
+            avail = max(100, avail - sb_w)
         n_cols = len(df.columns)
         visible = [i for i in range(n_cols) if not self.isColumnHidden(i)]
 

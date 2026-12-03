@@ -219,7 +219,17 @@ class FollowUpViewQt(QWidget):
             [c for c in col_ids if c not in
              ("✓", "Resto", "Nama Barang", "Keterangan", "Asal",
               "Status TL", "PIC", "Ditambahkan", "Cek FU")])
-        self._table.set_dataframe(df, narrow_hide=["SO", "DEVIASI"])
+        # v3.23.7 — FIT-TO-WIDTH (task §4): profil narrow_hide DIPANJANGKAN
+        # (urut prioritas rendah→tinggi). 18 kolom follow-up tak muat di
+        # 1366×768 z70 (Σ lebar ≈ 1569 > 1320 → hscroll) — kolom INTI
+        # pemantauan (✓/Resto/Nama Barang/T-2..T+2/Sistem/Deviasi/
+        # Keterangan/Status/PIC) dijaga; kolom sekunder (SO, DEVIASI
+        # duplikat metrik deviasi · Asal provenance · Cek FU info asal
+        # cek · Loss Surplus to BOM metrik detail) disembunyikan HANYA
+        # saat ruang kurang — kembali otomatis di layar lebih lebar.
+        self._table.set_dataframe(
+            df, narrow_hide=["SO", "DEVIASI", "Asal", "Cek FU",
+                             "Loss Surplus to BOM"])
         # heading tanggal dinamis ('23'..'27' / '31•' — parity v3.9.6)
         self._refresh_date_headings(rows)
         n_res = sum(1 for v in resolved_iid.values() if v)

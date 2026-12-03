@@ -525,8 +525,12 @@ class InSelisihViewQt(QWidget):
              "Selisih IN", "Saldo", "PO Menunggu"])
         # Tanggal sort KRONOLOGIS ('25•' dulu — parity _parse_tgl_chrono)
         model.set_sort_parser("Tanggal", _tgl_chrono_key)
+        # v3.23.7 — FIT-TO-WIDTH (task §4): + 'Satuan' di profil
+        # narrow_hide (kolom sekunder — info satuan tersedia konteks
+        # Nama Barang; dulu Σ lebar 15px melebihi viewport 1366×768 z70
+        # → scrollbar horizontal tipis yang mengganggu).
         self._table.set_dataframe(
-            df, narrow_hide=["Kode IT/RI", "Catatan Audit"])
+            df, narrow_hide=["Kode IT/RI", "Catatan Audit", "Satuan"])
         self._footer.setText(payload.get("status", ""))
         self._render_scores(payload.get("resto_scores") or [])
 
