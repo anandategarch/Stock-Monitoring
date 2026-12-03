@@ -254,6 +254,15 @@ class NominalViewQt(QWidget):
         self.saldo_sistem_map = saldo_sistem_map or {}
         self.rincian_po_df = rincian_po_df
         self._gen = getattr(self, "_gen", 0) + 1   # invalidasi in-flight
+        # v3.23.5 — AUDIT FIX 1-g#4: invalidasi cache saldo-minus saat
+        # data baru (parity Tk saldo_minus_view.load_data — dulu cache
+        # id(data) bertahan: 2+ run pipeline saat tab tersembunyi bisa
+        # menyajikan hasil compute data LAMA bila alamat objek terpakai
+        # ulang). _seng dibuat LAZY di _refresh — guard getattr.
+        _seng = getattr(self, "_seng", None)
+        if _seng is not None:
+            _seng._minus_df = None
+            _seng._minus_data_id = None
         # filter state di-reset saat data baru (parity Tk)
         self._col_sel1 = {}
         self._col_sel2 = {}
@@ -416,7 +425,12 @@ class NominalViewQt(QWidget):
 
         def done(payload):
             if gen != getattr(self, "_gen", 0):
-                self._busy = False   # superseded — buang hasil basi
+                # v3.23.5 — AUDIT FIX 2-a#3 (P1): flush antrean pending
+                # (dulu dibuang → render data baru tak pernah jalan).
+                self._busy = False
+                if self._pending:
+                    self._pending = False
+                    self._refresh()
                 return
             self._busy = False
             self._render_resto(payload)
@@ -427,12 +441,16 @@ class NominalViewQt(QWidget):
                 self._refresh()
 
         def on_fail(msg, _tb):
+            # v3.23.5 — AUDIT FIX 2-a#3: antrean request terbaru tetap
+            # dijalankan pasca-error worker lama (dulu dibuang).
             self._busy = False
-            self._pending = False
             _LOG.error("compute nominal gagal: %s", msg, exc_info=True)
             # audit FIX: jalur error jujur di SEMUA sub-tab
             for f in (self._foot1, self._foot2, self._foot3):
                 f.setText(f"⚠ Gagal menghitung nominal: {msg}")
+            if self._pending:
+                self._pending = False
+                self._refresh()
 
         from ..workers import FunctionWorker
         self._worker = FunctionWorker(work, parent=self)
@@ -616,17 +634,44 @@ class NominalViewQt(QWidget):
                     sub["Resto"].astype(str).map(_norm_resto_lalu),
                     sub["Nama Barang"].astype(str).map(_norm_name_lalu),
                     sub["Satuan"].astype(str).map(_norm_sat_lalu))}
+            # v3.23.5 — AUDIT FIX 1-g#5: FALLBACK satuan-drift (parity
+            # engine _assign_lalu_column + popup Tk): rekaman lalu yang
+            # MISS kunci eksak satuan tetap menempel bila pasangan
+            # SEKARANG satu-satuan & file lalu satu-satuan utk pasangan
+            # itu (drift rename KG↔GR antar bulan — dulu popup Qt
+            # menampilkan None/TOTAL 0 padahal kolom tabel terisi:
+            # popup ≠ tabel utk resto yang sama).
+            from src.business.nominal_common import lalu_fallback_keys
+            _rb_n = {}
+            for r, b in ((r, b) for r, b, _s in key_now):
+                _rb_n[(r, b)] = _rb_n.get((r, b), 0) + 1
+            key_now_rb = {rb for rb, n in _rb_n.items() if n == 1}
+            _fb_ok = lalu_fallback_keys(zip(
+                lalu["_resto_norm"].astype(str),
+                lalu["_bahan_norm"].astype(str),
+                lalu["Satuan"].astype(str).map(_norm_sat_lalu)))
             lmap = {}
+            fb_map = {}
             for r, b, s, v in zip(
                     lalu["_resto_norm"].astype(str),
                     lalu["_bahan_norm"].astype(str),
                     lalu["Satuan"].astype(str).map(_norm_sat_lalu),
                     pd.to_numeric(lalu["Nominal Lalu"], errors="coerce")):
+                _v = 0.0 if pd.isna(v) else float(v)
                 if (r, b, s) in key_now:
-                    lmap[(r, b, s)] = lmap.get((r, b, s), 0.0) + \
-                        (0.0 if pd.isna(v) else float(v))
+                    lmap[(r, b, s)] = lmap.get((r, b, s), 0.0) + _v
+                elif (r, b) in key_now_rb and (r, b) in _fb_ok:
+                    fb_map.setdefault((r, b), []).append(_v)
+
+            def _lalu_of(r, b, s):
+                v = lmap.get((r, b, s))
+                if v is not None:
+                    return v
+                vals = fb_map.get((r, b))
+                return sum(vals) if vals else None
+
             show["Nominal Deviasi Bulan Lalu"] = [
-                lmap.get((r, b, s)) for r, b, s in zip(
+                _lalu_of(r, b, s) for r, b, s in zip(
                     sub["Resto"].astype(str).map(_norm_resto_lalu),
                     sub["Nama Barang"].astype(str).map(_norm_name_lalu),
                     sub["Satuan"].astype(str).map(_norm_sat_lalu))]

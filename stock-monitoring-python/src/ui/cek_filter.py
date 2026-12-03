@@ -32,6 +32,7 @@ from ..business.cek_filter_base import (
     CEK_LABEL_COLORS,
     TANPA_CEK,
     _cek_segment_color,
+    _cek_segments,  # v3.23.5 — re-export (split paren-aware — popup)
     cek_label_hit,
 )
 from .theme import C_BG, C_CARD, C_HEADER, C_TEXT_MUTED, font

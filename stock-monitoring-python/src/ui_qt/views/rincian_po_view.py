@@ -62,6 +62,12 @@ class RincianPoViewQt(QWidget):
         self._status: str | None = None
         self._dirty = False
         self._worker = None
+        # v3.23.5 — AUDIT FIX 2-a#14: debounce busy/pending (parity
+        # pola view lain — dulu tiap perubahan filter/combo mem-spawn
+        # QThread PARALEL; worker lama tertimpa self._worker dan lolos
+        # dari sweep closeEvent)
+        self._busy = False
+        self._pending = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 8, 8, 8)
@@ -188,6 +194,10 @@ class RincianPoViewQt(QWidget):
         eng = self.engine
         if eng.data is None or eng.data.empty:
             return
+        if self._busy:
+            self._pending = True      # antre — worker tunggal (debounce)
+            return
+        self._busy = True
         self._gen = getattr(self, "_gen", 0) + 1
         gen = self._gen
         st = {
@@ -201,14 +211,26 @@ class RincianPoViewQt(QWidget):
             return eng._prepare_rows(st)
 
         def done(payload):
+            self._busy = False
             if gen != getattr(self, "_gen", 0):
-                return   # superseded — buang hasil basi
+                # superseded — buang hasil basi + flush antrean
+                if self._pending:
+                    self._pending = False
+                    self._refresh()
+                return
             self._render(payload)
+            if self._pending:
+                self._pending = False
+                self._refresh()
 
         def on_fail(msg, _tb):
+            self._busy = False
             _LOG.error("compute rincian PO gagal: %s", msg,
                        exc_info=True)
             self._footer.setText(f"⚠ Gagal menghitung: {msg}")
+            if self._pending:
+                self._pending = False
+                self._refresh()
 
         from ..workers import FunctionWorker
         self._worker = FunctionWorker(work, parent=self)

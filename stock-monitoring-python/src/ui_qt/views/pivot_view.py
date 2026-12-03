@@ -410,7 +410,15 @@ class PivotViewQt(QWidget):
             # AUDIT FIX (race): job ini superseded (data baru / load
             # kosong) → buang hasil basi, jangan render ulang dataset lama
             if gen != getattr(self, "_gen", 0):
+                # v3.23.5 — AUDIT FIX 2-a#3 (P1): hasil basi dibuang
+                # TAPI antrean pending di-FLUSH (worker baru utk data/
+                # state TERBARU — dulu antrean ikut dibuang → tabel
+                # menampilkan dataset LAMA/kosong sampai trigger
+                # berikutnya).
                 self._busy = False
+                if self._pending:
+                    self._pending = False
+                    self._refresh()
                 return
             self._busy = False
             self._payload = payload
@@ -420,10 +428,15 @@ class PivotViewQt(QWidget):
                 self._refresh()
 
         def on_fail(msg, _tb):
+            # v3.23.5 — AUDIT FIX 2-a#3: kegagalan worker TIDAK membatalkan
+            # antrean request terbaru (dulu _pending dibuang — request
+            # data baru tak pernah jalan setelah error worker lama).
             self._busy = False
-            self._pending = False
             _LOG.error("compute pivot gagal: %s", msg, exc_info=True)
             self._footer.setText(f"⚠ Gagal menghitung pivot: {msg}")
+            if self._pending:
+                self._pending = False
+                self._refresh()
 
         from ..workers import FunctionWorker
         self._worker = FunctionWorker(work, parent=self)

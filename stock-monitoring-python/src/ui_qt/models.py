@@ -98,6 +98,10 @@ class StockDataFrameModel(QAbstractTableModel):
         self._align_map: dict[str, int] = {}
         # Parser sort custom per kolom: {colname: fn(value)->key}
         self._sort_parsers: dict[str, Callable[[Any], Any]] = {}
+        # v3.23.5 — kunci sort dari kolom bantu: {colname: key_colname}
+        self._sort_key_cols: dict[str, str] = {}
+        # v3.23.5 — override nilai daftar ⧩ per kolom: {colname: Series}
+        self._filter_val_ov: dict[str, object] = {}
         # Urutan asli (pra-sort) utk apply_default_order
         self._src_df: pd.DataFrame | None = None
 
@@ -155,6 +159,44 @@ class StockDataFrameModel(QAbstractTableModel):
         utk kolom itu saja (parity _parse_tgl_chrono / tgl_chrono_key
         Tk)."""
         self._sort_parsers[col] = fn
+
+    def set_sort_key_column(self, col: str, key_col: str | None) -> None:
+        """v3.23.5 — AUDIT FIX 1-d#3: sort kolom `col` memakai NILAI
+        kolom `key_col` (kolom bantu tersembunyi di df) sbg kunci.
+
+        Kolom CEK menyimpan teks DISPLAY (ringkas 'Turun Drastis +1' /
+        lengkap ber-segmen) sementara kontrak terdokumentasi = sort
+        membaca teks MENTAH (parity Tk value_get=_cek_map) — kolom
+        bantu __cek_raw dibawa di df & dipakai sbg kunci sort."""
+        if key_col is None:
+            self._sort_key_cols.pop(col, None)
+        else:
+            self._sort_key_cols[col] = key_col
+
+    def set_filter_value_overrides(
+            self, mapping: dict[str, object] | None) -> None:
+        """v3.23.5 — AUDIT FIX 1-d#1 (P0): nilai daftar ⧩ per kolom.
+
+        Kolom CEK menyimpan teks DISPLAY di df, sedangkan engine
+        mencocokkan seleksi terhadap LABEL UTAMA (main label —
+        `_format_col_series('CEK')`, parity Tk `_filter_values`):
+        memfilter 'Turun Drastis +1' (display) dulu menghasilkan 0
+        baris. Override menyuplai Series label utama (sejajar baris
+        df) — funnel menawarkan & memilih nilai yang BENAR-BENAR
+        difilter engine."""
+        self._filter_val_ov = dict(mapping or {})
+
+    def filter_value_override(self, col: str):
+        """Series override nilai ⧩ kolom (None = pakai df mentah)."""
+        ov = self._filter_val_ov.get(col)
+        if ov is None:
+            return None
+        try:
+            if len(ov) != len(self._df):
+                return None        # df sudah berganti — override basi
+        except TypeError:
+            return None
+        return ov
 
     # ============================================================
     # Akses data
@@ -493,7 +535,12 @@ class StockDataFrameModel(QAbstractTableModel):
             self._src_df = self._df.copy(deep=False)
         try:
             col = self._df[name]
-            if name in self._sort_parsers:
+            if name in self._sort_key_cols and \
+                    self._sort_key_cols[name] in self._df.columns:
+                # v3.23.5 — kunci sort dari kolom bantu (CEK raw text)
+                key = self._df[
+                    self._sort_key_cols[name]].astype(str).str.lower()
+            elif name in self._sort_parsers:
                 # Parser custom (kronologi '25\u2022' / rasio '\u00d72,5')
                 key = col.astype(str).map(self._sort_parsers[name])
             elif name in self._numeric_cols:

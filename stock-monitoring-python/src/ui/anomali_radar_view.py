@@ -446,8 +446,15 @@ class AnomaliRadarView(RadarEngineMixin, tk.Frame):
 
     def _refresh(self, sync: bool = False):
         if self._busy:
+            # v3.23.5 — AUDIT FIX 1-e#10 (deep audit): permintaan saat
+            # worker berjalan di-ANTRE (dulu dibuang senyap — ubah H /
+            # saldo-mode / kategori di tengah deteksi = tabel basi
+            # sampai trigger berikutnya; mirror pola Qt v3.23.5).
+            self._pending_refresh = True
             return
         self._busy = True
+        self._gen = getattr(self, "_gen", 0) + 1
+        _gen = self._gen
         data, h = self.data, self.tanggal_h
         harga_map, konversi_map = self.harga_map, self.konversi_map
         # v4.1.0 — basis Deviasi H deret engine mengikuti peta saldo
@@ -482,13 +489,25 @@ class AnomaliRadarView(RadarEngineMixin, tk.Frame):
 
         def done(payload):
             self._busy = False
+            # v3.23.5 — hasil basi dibuang + antrean di-flush
+            if _gen != getattr(self, "_gen", 0):
+                if getattr(self, "_pending_refresh", False):
+                    self._pending_refresh = False
+                    self._refresh()
+                return
             self._rows_all = payload["rows"]
             self._apply_filters(render=True)
             self._notify_count(len(self._rows_all))
+            if getattr(self, "_pending_refresh", False):
+                self._pending_refresh = False
+                self._refresh()
 
         def on_error(err):
             self._busy = False
             self.status_var.set(f"⚠ Gagal menghitung radar: {err}")
+            if getattr(self, "_pending_refresh", False):
+                self._pending_refresh = False
+                self._refresh()
 
         run_async(self, work, done, on_error=on_error, sync=sync)
 

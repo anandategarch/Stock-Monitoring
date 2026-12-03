@@ -496,8 +496,9 @@ class InSelisihEngineMixin:
             sheet kembar (gejala audit 37-a R2 — fn_9901 membaca
             semua sheet): "Nomor dobel: IT.2026.09.00123 ×2".
         B3 · Selisih IN — BM (input rekap harian) ≠ IN (penerimaan
-            sistem): "Selisih IN −3 (IN 13 > BM 10)" — tanda & arah
-            perbedaan langsung terbaca tanpa buka popup.
+            sistem): "Selisih IN (3) (IN 13 > BM 10)" — tanda & arah
+            perbedaan langsung terbaca tanpa buka popup (minus gaya
+            kurung akuntan _fmt_num — kontrak §B2 test_ui_redesign).
         B4 · BM kosong — BM 0 padahal IN sistem > 0 (input rekap
             belum diisi — data quality, mirror temuan audit 37-a
             R1): "BM 0 padahal IN 13 (input rekap belum diisi)".
@@ -641,14 +642,13 @@ class InSelisihEngineMixin:
                     arah = (f"IN {_nz(ins[i])} > BM {_nz(bm[i])}"
                             if sel[i] < 0 else
                             f"BM {_nz(bm[i])} > IN {_nz(ins[i])}")
-                # v3.23.5 — AUDIT FIX 1-f#3 (deep audit): minus gaya
-                # '-n' di NARASI (mirror FIX P2 COM v3.10.1 — kurung
-                # akuntan tabel jadi aneh di kalimat; docstring baris
-                # B3 memang menuliskan 'Selisih IN −3').
-                _sel_txt = (f"-{_fmt_num(abs(sel[i]))}" if sel[i] < 0
-                            else _fmt_num(sel[i]))
+                # v3.23.5 — AUDIT 1-f#3 DITOLAK: format minus '(3)'
+                # adalah KONTRAK terkunci test_ui_redesign §B2
+                # ("Selisih IN (3) (IN 13 > BM 10)") — docstring B3
+                # ('Selisih IN −3') yang basi; docstring diperbaiki,
+                # perilaku TIDAK berubah.
                 _add(r, t, b,
-                     f"Selisih IN {_sel_txt} ({arah})")
+                     f"Selisih IN {_fmt_num(sel[i])} ({arah})")
         return notes
 
     # ---------------------------------------------- ANALISA MODE (v3.10)

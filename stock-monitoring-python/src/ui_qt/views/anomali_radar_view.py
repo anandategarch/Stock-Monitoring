@@ -10,6 +10,7 @@ import logging
 import math
 
 import pandas as pd
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -34,7 +35,7 @@ from src.business.radar_engine import (
 from src.pipeline.helpers import (
     KATEGORI_BLANK_LABEL,
     KATEGORI_DEFAULT_LABEL,
-    kategori_multi_values,
+    kategori_match_mask,
 )
 
 from ..shared import parse_num_id
@@ -73,21 +74,18 @@ class _RadarFu:
 
 def _kategori_match(val: str, sel) -> bool:
     """Semantik kategori_match_mask utk satu nilai (gabungan virtual /
-    blank / passthrough / exact)."""
-    if sel is None:
+    blank / passthrough / exact).
+
+    v3.23.5 — AUDIT FIX 1-e#8: didelegasikan ke kategori_match_mask
+    KANONIK (implementasi lokal dulu menyimpang: seleksi 'Deviasi'
+    case-insensitive vs kanonik exact-case + blank; label gabungan
+    LEGACY 49-karakter tak dikenali → 0 baris). Radar row values sudah
+    ternormalisasi sehingga kasus umum sama — kini perilaku DIJAMIN
+    identik dgn tab 📦/🧩/🧮."""
+    m = kategori_match_mask(pd.Series([val]), sel)
+    if m is None:
         return True
-    s = str(sel)
-    if not s.strip() or s in ("(All)", "Semua"):
-        return True
-    v = str(val or "").strip()
-    if s == KATEGORI_BLANK_LABEL:
-        return not v or v.lower() == "nan"
-    if s == KATEGORI_DEFAULT_LABEL:
-        vals = kategori_multi_values(s)
-        return v.upper() in {x.upper() for x in vals} if vals else False
-    if s == "Deviasi":
-        return v.upper() == "DEVIASI" or not v
-    return v == s
+    return bool(m.iloc[0])
 
 
 def _rasio_heat(v) -> str | None:
@@ -129,6 +127,10 @@ class AnomaliRadarViewQt(QWidget):
         self._col_sel: dict[str, list | None] = {}
         self._dirty = False
         self._busy = False
+        # v3.23.5 — antrean refresh + generasi worker (parity pola
+        # busy/pending view deviasi/pivot — audit 2-a#4)
+        self._pending = False
+        self._gen = 0
         self._on_count_cb = on_count_changed
         self._fu = _RadarFu(ctx.followup_store)
 
@@ -174,6 +176,14 @@ class AnomaliRadarViewQt(QWidget):
         self._table.setup_header_filters(
             [c[0] for c in COLUMNS if c[0] != "✓"],
             self._on_header_filter, lambda c: self._col_sel.get(c))
+        # v3.23.5 — AUDIT FIX 2-a#10: context-menu deep-link 'Buka di
+        # Deviasi GR' (parity Tk app.py focus_pair — dulu fokus
+        # _consume_pending_focus ada tapi TAK PERNAH ada produsen di
+        # jalur Qt).
+        self._table.setContextMenuPolicy(
+            Qt.ContextMenuPolicy.CustomContextMenu)
+        self._table.customContextMenuRequested.connect(
+            self._on_context_menu)
         cl.addWidget(self._table, 1)
         self._footer = QLabel("Belum ada data.")
         self._footer.setObjectName("hint")
@@ -308,6 +318,13 @@ class AnomaliRadarViewQt(QWidget):
             i = self._cb_kategori.findData(self._kategori_sel)
             if i >= 0:
                 sel = i
+            else:
+                # v3.23.5 — AUDIT FIX 1-e#9: seleksi tak ada lagi di
+                # data BARU → reset ke None (combo 'Semua'); dulu
+                # _kategori_sel basi bertahan → _apply_filters diam-
+                # diam memfilter 0 baris sementara combo menampilkan
+                # 'Semua' (tampilan ≠ perilaku).
+                self._kategori_sel = None
         self._cb_kategori.setCurrentIndex(sel)
         self._cb_kategori.blockSignals(False)
         # parity Tk: seleksi aktif mengikuti default combo
@@ -336,9 +353,18 @@ class AnomaliRadarViewQt(QWidget):
 
     # ------------------------------------------------------------
     def _refresh(self) -> None:
-        if self._busy or self.data is None or self.data.empty:
+        if self.data is None or self.data.empty:
+            return
+        if self._busy:
+            # v3.23.5 — AUDIT FIX 2-a#4/1-e#10: permintaan refresh saat
+            # worker berjalan di-ANTRE (dulu DIBUANG SENYAP — ubah
+            # H/saldo-mode/kategori di tengah deteksi = tabel basi
+            # sampai trigger berikutnya).
+            self._pending = True
             return
         self._busy = True
+        self._gen = getattr(self, "_gen", 0) + 1
+        _gen = self._gen
         data, h = self.data, self.tanggal_h
         ss_map, ss_mode = self.saldo_sistem_map, self.saldo_sistem_mode
         harga_map, konversi_map = self.harga_map, self.konversi_map
@@ -364,6 +390,13 @@ class AnomaliRadarViewQt(QWidget):
 
         def done(payload):
             self._busy = False
+            # v3.23.5 — hasil basi (data/parameter berganti saat worker
+            # berjalan) dibuang + antrean di-flush
+            if _gen != getattr(self, "_gen", 0):
+                if self._pending:
+                    self._pending = False
+                    self._refresh()
+                return
             self._rows_all = payload["rows"]
             self._apply_filters()
             if self._on_count_cb is not None:
@@ -371,10 +404,16 @@ class AnomaliRadarViewQt(QWidget):
                     self._on_count_cb(len(self._rows_all))
                 except Exception:
                     pass
+            if self._pending:
+                self._pending = False
+                self._refresh()
 
         def on_fail(msg, _tb):
             self._busy = False
             self._footer.setText(f"⚠ Gagal menghitung radar: {msg}")
+            if self._pending:
+                self._pending = False
+                self._refresh()
 
         from ..workers import FunctionWorker
         self._worker = FunctionWorker(work, parent=self)
@@ -463,6 +502,37 @@ class AnomaliRadarViewQt(QWidget):
             self._table, lambda iid: tip_of.get(iid, ""))
 
     # ------------------------------------------------------------
+    def _on_context_menu(self, pos) -> None:
+        """Menu klik-kanan baris radar: deep-link ke tab 📦 Deviasi GR
+        (parity Tk context menu — focus_pair + pindah tab)."""
+        from PySide6.QtWidgets import QMenu
+        idx = self._table.indexAt(pos)
+        if not idx.isValid():
+            return
+        df = self._table.model_().dataframe
+        if df is None or df.empty or "Resto" not in df.columns \
+                or "Nama Barang" not in df.columns:
+            return
+        r = idx.row()
+        resto = str(df.iat[r, list(df.columns).index("Resto")])
+        barang = str(df.iat[r, list(df.columns).index("Nama Barang")])
+        menu = QMenu(self._table)
+        act = menu.addAction(f"Buka di Deviasi GR — {barang} · {resto}")
+        chosen = menu.exec(self._table.viewport().mapToGlobal(pos))
+        if chosen is not act:
+            return
+        win = self.window()
+        views = getattr(win, "_views", None) or {}
+        dev = views.get("dev_gr")
+        tabs = getattr(win, "_tabs", None)
+        if dev is None or tabs is None:
+            return
+        tabs.setCurrentWidget(dev)
+        try:
+            dev.focus_pair(resto, barang)
+        except Exception:
+            pass
+
     def _on_check_toggled(self, row: int, checked: bool, _k) -> None:
         """AUDIT FIX: resolve baris via __iid (dulu model-row index —
         setelah sort header, toggle ✓ mengubah PASANGAN YANG SALAH)."""

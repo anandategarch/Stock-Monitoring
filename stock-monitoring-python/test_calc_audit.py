@@ -698,8 +698,9 @@ def sec_nominal_misc() -> None:
     check("N6: kunci notes ternormalisasi ('mlgpar'→'MLGPAR')",
           key == ("MLGPAR", 5, "GULA (V.20)"), f"key={key}")
     b3 = [n for n in (notes.get(key) or []) if n.startswith("Selisih IN")]
-    check("N7: B3 minus gaya '-3' (bukan '(3)') + arah IN>BM",
-          b3 and b3[0] == "Selisih IN -3 (IN 13 > BM 10)", f"b3={b3}")
+    check("N7: B3 format terkunci kontrak '(3)' + arah IN>BM (audit "
+          "1-f#3: docstring basi diperbaiki, perilaku dipertahankan)",
+          b3 and b3[0] == "Selisih IN (3) (IN 13 > BM 10)", f"b3={b3}")
 
 
 # ============================================================
