@@ -335,8 +335,20 @@ analisa penuh + UI produksi PySide6 + jalur persistensi data.
 Catatan lingkungan: host sandbox pengerjaan TANPA libEGL sistem →
 parity §3 (subprocess import 11 modul ui_qt) diverifikasi dengan preload
 glvnd `vendor/qt-libs` — setara CI yang meng-install `libegl1 libgl1`
-via apt; bukan regresi kode. CI GitHub Actions pada push branch adalah
-gerbang final tambahan.
+via apt; bukan regresi kode.
+
+### Bukti CI aktual (GitHub Actions, HEAD `2caacc8`)
+
+- Push branch: run **47046896247** SUCCESS — job *Gerbang tes* 6m01s
+  semua step hijau (ruff 113 ≤ 201 · py_compile · validasi config ·
+  suite Tk penuh · mock · test_ui_qt · parity · filter · calc_audit ·
+  thread hygiene · smoke 3 entry).
+- Dispatch build Windows dari HEAD: run **47047821396** SUCCESS —
+  job *Build + verify + smoke EXE* hijau (build 3-lapis + verify paket
+  + smoke binary 10 tab); artefak `StockMonitor-windows-x64` 74,3 MB +
+  `build-report` tersedia di tab Actions.
+- (Sebelumnya: stage-5 `ddbd236` run 47044444569 SUCCESS — seluruh
+  stage branch teruji CI.)
 
 ## E. Remaining Issues
 
@@ -348,9 +360,10 @@ gerbang final tambahan.
 
 ## F. Rekomendasi
 
-- **Layak merge ke main**: YA — seluruh gerbang lokal hijau; menunggu
-  CI branch hijau + review PR user. UAT produksi tetap disarankan
-  sebelum tag/rilis (lihat issue #1).
+- **Layak merge ke main**: YA — seluruh gerbang lokal hijau + CI hijau
+  di HEAD final (tests 47046896247 + build Windows 47047821396,
+  binary teruji BENAR-BENAR dari HEAD `2caacc8`). UAT produksi tetap
+  disarankan sebelum tag/rilis (lihat issue #1).
 - **Langkah berikutnya**: (1) user review PR; (2) CI hijau; (3) merge;
   (4) tag v3.23.5 + GitHub Release (butuh persetujuan user).
 
