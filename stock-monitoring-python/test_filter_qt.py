@@ -470,6 +470,40 @@ def main() -> int:
     else:
         skip("H01 radar tanggal", "kolom Tanggal Kejadian kosong/absen")
 
+    # H02 — REGRESSION BUG BASELINE (ditemukan UAT v3.23.4, fix terpisah
+    # §8): kategori link 2-arah deviasi→radar. SharedKategori.value
+    # adalah @property — dulu dipanggil .value() (method) → TypeError
+    # ditelan suppress listener → radar._kategori_sel TIDAK ikut
+    # berubah. Fix: .value (property). Uji via JALUR USER (combo →
+    # _on_kategori → shared.set) dengan nilai yang BENAR-BENAR beda
+    # dari shared saat ini (set() no-op bila sama — tidak dispatch).
+    cb_k = dev._cb_kategori
+    target_i, target = -1, None
+    cur_shared = win.ctx.shared_kategori.value
+    for i in range(cb_k.count()):
+        d = cb_k.itemData(i)
+        if d is not None and d != cur_shared:
+            target_i, target = i, d
+            break
+    if target_i < 0:
+        # semua item bernilai == shared → pakai 'Semua' (None → 'Semua')
+        target_i = next((i for i in range(cb_k.count())
+                         if cb_k.itemText(i) == "Semua"), 0)
+        target = cb_k.itemData(target_i)
+    cb_k.setCurrentIndex(target_i)
+    wait_settled(dev)
+    pump(50)
+    shared_val = win.ctx.shared_kategori.value
+    check("H02 radar kategori ikut perubahan deviasi (link 2-arah)",
+          radar._kategori_sel == shared_val,
+          f"pilih={target!r} · radar={radar._kategori_sel!r} == "
+          f"shared={shared_val!r}")
+    # kembalikan ke Semua (None) via jalur user
+    i_semua = next((i for i in range(cb_k.count())
+                    if cb_k.itemText(i) == "Semua"), 0)
+    cb_k.setCurrentIndex(i_semua)
+    wait_settled(dev)
+
     # ==============================================================
     # §I CLEANUP
     # ==============================================================

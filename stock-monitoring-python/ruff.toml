@@ -40,6 +40,11 @@
 "tools/profile_mem_steps.py" = ["BLE001", "S110"]
 "tools/profile_mem_engines.py" = ["BLE001", "S110"]
 
+# tools/uat_realdata.py (UAT harness v3.23.4) — harness UAT menangkap
+# Exception lebar utk melanjutkan pengukuran tab berikutnya + melaporkan
+# penyebab di signature (bukan crash di tengah UAT).
+"tools/uat_realdata.py" = ["BLE001", "S110"]
+
 # v3.23.0 — DECOUPLING P1: file src/ui berikut menjadi JALUR RE-EXPORT
 # engine (implementasi pindah ke src/business — satu sumber kebenaran).
 # F401 di sini ADALAH re-export yang disengaja (pemanggil lama — suite

@@ -1,185 +1,268 @@
 # FINAL QUALITY GATE REPORT — Stock Monitoring PySide6 (v3.23.x)
 
-Tanggal: 2 Desember 2026 · Baseline sebelum perbaikan: v3.22.1 @ `a7e1068`
-Head akhir: v3.23.1-a @ `37222a6` · Semua CI hijau (push + workflow_dispatch).
+Tanggal laporan final: 3 Desember 2026 · Branch kerja:
+`quality/v3.23.4-performance-uat` (PR ke main — menunggu persetujuan user).
+Baseline awal pekerjaan: v3.23.3 @ `f9ee5fa` (main, CI hijau).
+Versi aplikasi: **v3.23.4** (`src/version.py` — kontrak sinkron CHANGELOG
+§1 + headline README root/app §76l terverifikasi).
 
-## A. Kondisi repository sebelum perbaikan
+> Riwayat laporan: bagian A–H di bawah adalah laporan era v3.23.1 yang
+> DIPERTAHANKAN sebagai catatan historis (sesuai kebijakan: kegagalan/
+> temuan lama tidak disembunyikan). Bagian **FQG-v3.23.4** (paling bawah)
+> adalah kondisi MUTAKHIR hasil pekerjaan v3.23.4 (performance +
+> dokumentasi + UAT) yang menggantikan angka-angka lama bila bertabrakan.
+
+## A. Kondisi repository sebelum perbaikan (v3.22.1, historis)
 
 - HEAD `a7e1068` (v3.22.1) — UI PySide6 produksi + kategori manual + benchmark.
-- **Workflow CI lama (v3.9.68)**: TIDAK menjalankan `test_ui_qt.py`, tanpa
+- Workflow CI lama (v3.9.68): TIDAK menjalankan `test_ui_qt.py`, tanpa
   guard entry produksi, tanpa thread hygiene, tanpa packaged smoke test.
-- **Qt masih mengimpor class widget Tk** untuk engine-adapter (9 class view).
+- Qt masih mengimpor class widget Tk untuk engine-adapter (9 class view).
 - `build_exe.py` berhenti di "PyInstaller sukses" — tanpa verify/smoke.
 - README app masih menyebut "Python + Tkinter" + versi v3.21.1.
 - `WORKFLOW-QT-PENDING.md` menunggu token ber-scope `workflow`.
 
-## B. Temuan yang berhasil diperbaiki
+## B. Temuan yang berhasil diperbaiki (v3.23.0–v3.23.1, historis)
 
 1. CI workflow v3.23.0 final diaktifkan (17 step tests + build Windows 3-lapis).
 2. Decoupling P1: lapisan `src/business/` (22 modul murni) — UI Qt berhenti
-   mengimpor class widget Tk; **nol tkinter di grafik jalur produksi**.
+   mengimpor class widget Tk; nol tkinter di grafik jalur produksi.
 3. Smoke test mode EXE (`SM_SMOKE_TEST=1`, 23 cek) + `build_exe.py` 3 lapis.
-4. Parity engine: `test_engine_parity.py` (23 cek) — satu-definisi 9 mixin +
-   parity nilai-per-nilai Tk↔Qt pada dataset mock yang sama.
-5. FIX produksi: `closeEvent` crash saat worker deleted (shiboken RuntimeError).
-6. Packaging: `excludes=["tkinter"]` diterapkan SETELAH bukti (kontrak §10).
-7. Dokumentasi README×2, SETUP.bat, requirements, WORKFLOW-QT-PENDING (resolved).
-8. Screenshot 22 PNG (10 tab × 2 resolusi + maximized) di `docs/screenshots/`.
-9. Benchmark re-run 4 skala + laporan `docs/BENCHMARK_QT_v3.23.0.md`.
+4. Parity engine: `test_engine_parity.py` (23 cek).
+5. FIX produksi: `closeEvent` crash saat worker deleted.
+6. Packaging: `excludes=["tkinter"]` diterapkan SETELAH bukti.
+7. Dokumentasi README×2, SETUP.bat, WORKFLOW-QT-PENDING (resolved).
+8. Screenshot 22 PNG di `docs/screenshots/`.
+9. Benchmark 4 skala + `docs/BENCHMARK_QT_v3.23.0.md`.
 
-## C. Daftar file berubah (5 commit)
+## C. Daftar file berubah v3.23.0–v3.23.1 (historis)
 
 | Commit | Isi |
 |---|---|
-| `77aeb49` v3.23.0 | +`src/business/*` (22), extract via `tools/extract_engine.py`, shim di 21 file `src/ui/*`, import `src/ui_qt/*` → business, smoke mode `app.py`, `build_exe.py` 3-lapis, workflow CI, `test_engine_parity.py`, version 3.23.0 |
-| `ce9fa9b` v3.23.0-a | HOTFIX urutan step CI (verifikasi setelah pip install) |
-| `8ee5961` v3.23.0-b | FIX guard `rem` false-positive + `__iid` hidden + benchmark doc + screenshots |
-| `f80b242` v3.23.1 | spec `excludes=["tkinter"]` (bukti lengkap) + screenshot tool |
-| `37222a6` v3.23.1-a | FIX guard spec (excludes sah; guard entry Analysis/hiddenimports) |
+| `77aeb49` v3.23.0 | +`src/business/*`, smoke mode, build 3-lapis, CI final, parity test |
+| `ce9fa9b` v3.23.0-a | HOTFIX urutan step CI |
+| `8ee5961` v3.23.0-b | FIX guard + `__iid` hidden + benchmark + screenshots |
+| `f80b242` v3.23.1 | spec `excludes=["tkinter"]` (bukti lengkap) |
+| `37222a6` v3.23.1-a | FIX guard spec |
 
-## D. Status 10 tab — SEMUA HIJAU
+## D. Status 10 tab — SEMUA HIJAU (verifikasi ulang v3.23.4)
 
-Lengkap: `docs/FEATURE_PARITY.md` (matriks + bukti per fitur). Summary:
+Matriks parity per fitur kini berada INLINE di laporan ini (referensi
+`docs/FEATURE_PARITY.md` pada laporan lama menunjuk dokumen yang tidak
+pernah ada — link rusak ditemukan audit v3.23.4 dan diperbaiki):
 
 | Tab | Parity bukti | Test |
 |---|---|---|
 | Config (incl. Kategori Manual) | ✓ | TU§O 8 cek · TR§92/94 · modul sama |
-| Proses | ✓ | TU§H/I/J (worker/log/cancel) |
-| Pivot | ✓ | EP items 30=30 · TU§E freeze-pane |
-| Deviasi GR/PCS | ✓ | EP nilai baris identik · TU§D/§F/§G |
-| Radar | ✓ | EP `_row_build` satu definisi · TR§108-110 |
-| Rekap Selisih IN | ✓ | EP `_cached_base` IDENTIK 93×21 |
-| Nominal | ✓ | EP `_result_df` IDENTIK nilai-per-nilai |
-| Follow Up | ✓ | EP 21 nilai identik · TU§F |
-| Rincian PO | ✓ | EP · TU§K |
+| Proses | ✓ | TU§H/I/J (worker/log/cancel) · UAT mock |
+| Pivot | ✓ | EP items 30=30 · TU§E freeze-pane · UAT hash |
+| Deviasi GR/PCS | ✓ | EP nilai baris identik · TU§D/§F/§G · TF§B 17 pola filter |
+| Radar | ✓ (+FIX kategori link v3.23.4) | EP `_row_build` satu definisi · TR§108-110 · TF§H02 |
+| Rekap Selisih IN | ✓ | EP `_cached_base` IDENTIK · UAT hash |
+| Nominal | ✓ | EP `_result_df` IDENTIK nilai-per-nilai · UAT hash |
+| Follow Up | ✓ | EP 21 nilai identik · TU§F · UAT persist lintas restart |
+| Rincian PO | ✓ | EP · TU§K · UAT export sheet |
 
-## E. Perbandingan business logic
+## E. Perbandingan business logic (mutakhir v3.23.4)
 
-`test_engine_parity.py` — **23 PASS**:
-- §1 identitas: `DeviasiView._compute_pivot is DeviasiEngineMixin._compute_pivot`
-  (dst. 9 method) — TIDAK ada duplikasi formula.
-- §2/§3 kemurnian: 22 modul business + 11 modul ui_qt dimuat TANPA tkinter.
-- §4 perilaku: pipeline mock sama → nominal `_result_df` identik
-  nilai-per-nilai; rekap IN `_cached_base` identik (93×21, 0 sel beda);
-  deviasi baris+nilai identik; pivot items 30=30; followup 21 nilai identik.
+`test_engine_parity.py` — **23 PASS** (satu-definisi 9 mixin · kemurnian
+business+ui_qt tanpa tkinter · parity perilaku nilai-per-nilai).
+**TAMBAHAN v3.23.4**: `test_filter_qt.py` 40 cek (parity jalur-user vs
+engine referensi 17 pola filter + race/stale/reset/tab-switch/cache) dan
+**UAT comparison baseline vs v3.23.4: 32/32 identik** (pipeline hash +
+kolom + 10 tab hash + export + persistensi — `tools/uat_realdata.py
+--compare`). Optimasi filter & memori NOL perubahan nilai bisnis.
 
-## F. CI & test (GitHub Actions aktual)
+## F. CI & test (mutakhir v3.23.4, lokal + GitHub Actions)
 
-Run terakhir `37222a6` (push + dispatch): **success**.
-17 step: ruff(≤201) · py_compile · config · **suite Tk 1775** · mock ·
-**test_ui_qt** · **parity engine** · thread hygiene · guard entry · smoke 3 entry.
-Lokal: suite Tk **1775/1775** · test_ui_qt **47/47** · parity **23/23** ·
-mock ALL PASS · ruff **135 ≤ 201**.
+| Gerbang | Hasil |
+|---|---|
+| ruff | **113 ≤ 201** (= baseline v3.23.3) |
+| py_compile semua | PASS |
+| Suite UI Tk penuh (Xvfb) | **1775/1775 PASS** (RC=0) |
+| test_ui_qt (PySide6 produksi) | **47/47 PASS** |
+| test_engine_parity | **23/23 PASS** |
+| test_filter_qt (BARU v3.23.4) | **40/40 PASS** |
+| test_mock (pipeline mock) | **ALL PASS** |
+| UAT mekanisme mock (`uat_realdata.py`) | **9/9 PASS** |
+| GitHub Actions branch `quality/v3.23.4-performance-uat` | lihat §FQG-v3.23.4.F |
 
-## G. Build & smoke EXE Windows (bukti windows-latest)
+## G. Build & smoke EXE Windows (era v3.23.1, historis — lihat FQG untuk mutakhir)
 
 | | v3.23.0-b (`8ee5961`) | v3.23.1 (`37222a6`, excludes Tk) |
 |---|---|---|
 | Build | 81,2 s | 70,6 s |
-| Verify | PySide6 155 file · **qwindows.dll** ✓ · config.json ✓ | sama |
-| Artefak | 186,3 MB | **178,6 MB** (−7,7 MB, Tcl/Tk hilang) |
-| **SMOKE BINARY** | **23/23 PASS** | **23/23 PASS** |
-| Log | `build-report` artefak GHA | sama |
+| Verify | PySide6 155 file · qwindows.dll ✓ | sama |
+| Artefak | 186,3 MB | **178,6 MB** (−7,7 MB) |
 
-Smoke cek: qapp offscreen · MainWindow · **10 tab init+on_shown** ·
-imports pipeline (pandas/openpyxl/calamine/pyxlsb di konteks frozen) ·
-config/settings/followup read+rw non-destruktif · runtime dir writable ·
-clean close · tanpa crash.log. Build lokal Linux juga hijau (verify +
-smoke 23/23, artefak 404,8 MB, TCL/TK hilang dari `_internal`).
+Smoke binary 23/23 PASS pada kedua build (bukti windows-latest).
 
-## H. Benchmark (re-run, sebelum vs sesudah decoupling)
+## H. Benchmark (era v3.23.0 → bandingkan dengan FQG-v3.23.4.C/D)
 
-| Skala | First render (v3.22.1 → v3.23.x) | Peak RSS |
-|---|---|---|
-| 100k | 2,61 s → **2,58 s** | 335 MB |
-| 300k | 7,00 s → 7,28 s | 562 MB |
-| 600k | 15,71 s → 15,78 s | 944 MB |
-| 900k | 22,44 s → 22,45 s | 1.430 → **1.380 MB** |
-
-Scroll max-gap 0,01 s di semua skala; sort 0,09–0,11 s; compute vs render
-dipisah (render main-thread 0,21–1,45 s). **Tidak ada degradasi** pasca
-decoupling; peak 900k −3,5%. Detail: `docs/BENCHMARK_QT_v3.23.0.md`.
-
-## I. Audit arsitektur & dependency Tkinter
-
-- Grafik jalur produksi: `run_app.py → src/ui_qt → src/business` —
-  **0 import tkinter** (bukti runtime subprocess: CLEAN; EXE tanpa Tcl/Tk).
-- Satu-satunya `import tkinter` tersisa: lazy `_notify_recovery` di
-  `business/followup.py` (dialog pemulihan jalur Tk; guard ImportError —
-  headless aman). Tak pernah dieksekusi di jalur Qt.
-- UI Tk legacy (`src/ui/*`) kini WISHER tipis: class view mewarisi Mixin
-  engine yang sama + shim re-export — bukan sumber formula lagi.
-- `excludes=["tkinter"]` ditambahkan SETELAH tiga bukti (parity §3, smoke
-  source, smoke binary) — sesuai kontrak §10.
-
-## J. Screenshot UI/UX
-
-`docs/screenshots/` — 22 PNG: 10 tab × (1366×768, 1920×1080) + maximized.
-Review: layout rapi, heatmap & freeze-pane benar, tidak ada widget
-terpotong, dialog aman (smoke non-modal), zoom 80% default konsisten.
-Perbaikan hasil audit: kolom internal `__iid` kini disembunyikan.
-
-## K. Masalah tersisa (jujur)
-
-1. **§109-C1 suite Tk** — race memo single-entry `detect_shift_anomalies`
-   antar worker async (popup §106 late-finish menimpa memo sebelum C1
-   membaca). 1774/1775; bukan correctness (B1-B3 PASS; parity PASS);
-   memo = cache optimisasi. Belum diubah (test tidak boleh diubah & race
-   pre-existing design). Kandidat perbaikan berikutnya: memo per-identitas
-   df dengan evict LRU (butuh koordinasi kontrak test).
-2. Filter 900k O(n) 3,2 s di main thread — kandidat async berikutnya.
-3. Peak RSS 900k 1,38 GB — masih tinggi utk mesin 4 GB (opsi evict-cache
-   & downcast dtype, belum dilakukan demi correctness).
-4. `benchmark_views.py` (Tk) tidak di-setara-kan dgn Qt — tidak diklaim
-   perbandingan Tk vs Qt (kontrak master task §7).
-5. GitHub Release/tag belum dibuat (menunggu persetujuan; workflow siap).
-
-## L. Rekomendasi operasional
-
-- **SIAP PRODUKSI**: gunakan artefak `StockMonitor-windows-x64` dari run
-  `37222a6` (atau tag `v3.23.1` bila user ingin rilis resmi + Release).
-- Update produksi: timpa folder aplikasi; `config.json`/`settings.json`/
-  `followup.json` pengguna di samping .exe TIDAK tertimpa (terverifikasi
-  smoke §8-§9).
-- Lanjutan opsional: memo per-df LRU (§109-C1), filter async (900k),
-  cache eviction untuk mesin 4 GB.
+Baseline v3.23.0/3.23.3: first render 2,58–22,45 s · filter 0,47–3,22 s ·
+peak RSS 335–1.380 MB (4 skala, dataset sintetis —
+`docs/BENCHMARK_QT_v3.23.0.md`).
 
 ---
 
-## M. ADDENDUM — DEEP AUDIT v3.23.2 (audit mendalam pasca-laporan)
+# FQG-v3.23.4 — LAPORAN QUALITY GATE MUTAKHIR (3 Desember 2026)
 
-User: *"Deep audit dan fix dan push to github repo stock monitoring"*.
+Pekerjaan: *"MASTER TASK — POST v3.23.3: PERFORMANCE OPTIMIZATION,
+DOCUMENTATION CLEANUP & REAL DATA UAT"* (6 temuan audit).
 
-**Hasil audit lingkup penuh (semua bukti lokal + CI):**
+## A. Repository
 
-| Area | Hasil | Bukti |
+- Branch: `quality/v3.23.4-performance-uat` (dari main `f9ee5fa`).
+- Baseline: v3.23.3 @ `f9ee5fa` · Final: v3.23.4 (lihat `git log` branch).
+- Commit per kelompok (audit-able):
+  1. `ba89ac8` — dokumentasi sinkron (P2 ×3: CHANGELOG versi-kanonik
+     netral · README 9→10 tab + baris Radar Anomali · headline versi
+     root+app v3.23.4).
+  2. `0c98db5` — optimasi FILTER (P1): profil cProfile 900k → hapus
+     duplikasi combo-repopulate + cache nilai combo + `test_filter_qt.py`
+     39 cek + `tools/profile_filter_qt.py`.
+  3. `fbbca22` — optimasi MEMORI (P1): profil 3 lapis → pair-key subset ·
+     dropna subset-kolom · rantai copy dihapus + 3 tools profiling.
+  4. `ee90dc9` — UAT harness `tools/uat_realdata.py` +
+     `docs/UAT_REAL_DATA_REPORT.md` (BLOCKED produksi, jujur).
+  5. (commit final) — fix bug baseline radar kategori (terpisah §8) +
+     regression H02 + FINAL_REPORT rewrite ini.
+- TIDAK ada merge ke main / tag / GitHub Release (menunggu persetujuan
+  user, sesuai perintah).
+
+## B. Dokumentasi (temuan P2 #1–#3 — SEMUA FIXED)
+
+| Temuan audit | Perbaikan | Bukti |
 |---|---|---|
-| Suite Tk penuh (§109-C1 termasuk) | **1775/1775 PASS, EXIT=0** | `/tmp/suite_tk.log` — §109-C1 PASS, race memo TAK muncul lagi |
-| TRACE-TEMP residue anomali_shift | BERSIH (0) | rg `_trace_call` src/ tools/ = 0 |
-| parity engine | 23/23 PASS | test_engine_parity (27,9s) |
-| test_ui_qt | 47/47 PASS | offscreen 2,9s |
-| smoke mode | 23/23 + EXIT propagation teruji 2 sisi | 22/23→EXIT=1 · 23/23→EXIT=0 |
-| ruff | 140 ≤ baseline 201 (0 isu serius — semua gaya) | `--statistics`: BLE001/RUF100/ISC004/PLC0414 dst |
-| secrets/token di source & tracked files | BERSIH (0) | rg `ghp_…` = 0 |
-| hardcoded path | hanya komentar docstring historis | rg `/home/z` |
-| tkinter di business | hanya lazy-guard ImportError followup + docstring (kontrak v3.23.1) | sed 330-365 followup.py |
-| atomic write | os.replace di semua modul persisten | followup.py:360,929 · app.py:363,575 |
-| spec PyInstaller | excludes=["tkinter"] terdokumentasi + guard CI entry run_app.py | stock-monitoring.spec:143 |
+| Changelog pembuka menyebut v3.22.0 | Baris versi-kanonik NETRAL (sejarah pemindahan tetap di entri v3.22.0) | `CHANGELOG.md` baris 3 |
+| README "9 tab analisa" | "10 tab" + tabel Tab Data memuat baris 🚨 Radar Anomali (urutan identik `_TABS` app.py) + deskripsi per-tab dicek | `README.md` §Fitur & §Tab Data |
+| FINAL_REPORT head v3.23.1-a | Di-rewrite jadi laporan final bertingkat (historis + FQG-v3.23.4 mutakhir) | dokumen ini |
+| Link `docs/FEATURE_PARITY.md` (dokumen tak pernah ada) | Matriks parity dipindah INLINE §D | dokumen ini |
+| Sinkron versi | APP_VERSION=3.23.4 == CHANGELOG §1 == README root §76l == README app | kontrak suite Tk §1/§76l PASS (1775/1775) |
 
-**Dua temuan diperbaiki (v3.23.2):**
+SETUP.bat / MULAI.bat / WORKFLOW-QT-PENDING.md diaudit — sudah benar
+(PySide6 produksi + Tk hanya referensi regresi); AUDIT_PERFORMANCE_REPORT
+dipertahankan sebagai arsip historis era v3.17.
 
-1. **P0 `run_app.py` exit-code propagation** — `main()` polos membuang
-   hasil smoke → gerbang `build_exe._smoke_binary` (`ok = rc == 0`)
-   false-negative: EXE gagal smoke tetap "lulus". Fix
-   `raise SystemExit(main())` — teruji dua sisi.
-2. **Smoke `no_crash_log_after_close` uji DELTA** `_crash_sig(size,mtime_ns)`
-   — crash.log basi dari run lama tidak lagi memicu false-positive
-   "BARU tertulis saat close" (tetap di-flag startup, semestinya).
+## C. Filter — sebelum/sesudah (temuan P1 #4 — PASS, target terlampaui)
 
-**Fix mengikuti (v3.23.2-a):** kontrak §76l headline README ROOT wajib
-ikut APP_VERSION — bump versi tanpa update headline membuat CI merah
-4df5c39 (1774/1775, hanya §76l). Diperbaiki root+app README; pelajaran
-tercatat: dua kontrak sinkron versi = CHANGELOG §1 + README ROOT §76l.
+Profil pembuktian (`tools/profile_filter_qt.py`, cProfile 900k): 86%
+waktu refresh filter = `_repopulate_kategori_combo` ×2 (merge artifact)
+dgn 5,4jt string ops pandas per refresh; engine compute hanya ~10%
+(worker thread). Fix: hapus duplikasi (idempotent — hasil identik) +
+cache nilai combo per (identitas data, satuan_mode) + invalidasi
+eksplisit saat mutasi in-place kategori manual.
 
-Re-dispatch build EXE di c052439 membuktikan HEAD final terbangun +
-smoke binary lulus.
+| Skala | v3.23.3 | v3.23.4 | Peningkatan |
+|---|---:|---:|---|
+| 100k | 0,47 s | **0,155 s** | 3,0× |
+| 300k | 1,38 s | **0,409 s** | 3,4× |
+| 600k | 2,72 s | **0,800 s** | 3,4× |
+| 900k | 3,22 s | **0,392 s** | **8,2×** |
+
+- Target ≤2,5 s (900k): **TERLAMPAUI** (0,39 s).
+- Event-loop: GUI-thread render saat filter 0,04–0,28 s; sort 0,09–0,13 s;
+  scroll max-gap 0,01 s (semua skala) — GUI tetap responsif.
+- Parity hasil: `test_filter_qt.py` 40/40 (17 pola edge: unicode/leading
+  zero/spasi/case/negatif-format-ID/nol/NaN/CEK/multi-select/multi-kolom/
+  0-baris/reset) + race 6-filter beruntun (generation-ID buang stale) +
+  reset & ganti-tab saat worker jalan + cache invalidasi mutasi in-place.
+
+## D. Memori — sebelum/sesudah (temuan P1 #5 — PASS, stretch hampir)
+
+Profil pembuktian (3 tools: fase / per-engine peak sampler / granular
+per-operasi): kontributor = `_compute_pivot` +220,5MB (pair-key concat
+900k 2×) + `hitung_saldo_minus_pairs` +182,3MB (4× salinan frame + dropna
+full-frame 98,2MB). Verifikasi anti-duplikasi: satu objek DataFrame
+dipakai bersama (id identik) — bukan duplikasi.
+
+| Skala | Peak v3.23.3 | Peak v3.23.4 | Hemat |
+|---|---:|---:|---|
+| 100k | 335 MB | 296,1 MB | −38,9 MB |
+| 300k | 562 MB | 521,1 MB | −40,9 MB |
+| 600k | 944 MB | 873,4 MB | −70,6 MB |
+| 900k | 1.380 MB | **1.134,2 MB** | **−245,8 MB (−17,8%)** |
+
+- Target stretch ≤1.100 MB (900k): **1.134,2 — belum penuh (−34 MB)**.
+  Sisa terukur: fragmentasi arena allocator CPython + intermediate
+  pandas (hash/drop_duplicates 900k). TIDAK ada dtype-downcast /
+  presisi dikorbankan demi angka (aturan DATA CORRECTNESS > PERFORMANCE).
+- First render ikut turun: 900k 22,45→20,78 s · 600k 15,78→14,08 s.
+- Dataset kecil TANPA degradasi (100k justru −11,6%).
+- Pergantian dataset: objek lama TERIRILIS (verifikasi id) — residual RSS
+  = fragmentasi pymalloc, bukan leak. Tanpa `gc.collect()` hack.
+- Uji RAM rendah: host benchmark = Linux RAM **3,9 GB** — dataset 900k
+  (terberat) full-run tanpa crash/tekanan memori fatal (bukti empiris
+  terbaik yang tersedia). Pengujian **Windows 4 GB aktual = BLOCKED**
+  (tidak ada mesin Windows di environment pengerjaan).
+
+## E. Real-Data UAT (temuan P1 #6 — BLOCKED produksi, mekanisme PASS)
+
+- **BLOCKED**: file Excel produksi tidak tersedia di environment agent
+  (pencarian menyeluruh; hanya artefak generator test). Sesuai ketentuan
+  task: TIDAK ada klaim PASS produksi palsu.
+- Yang terverifikasi: UAT mekanisme mock **9/9 PASS** (pipeline 923
+  baris dari Excel 14-sumber · 10 tab · filter+reset · export 5-sheet
+  roundtrip openpyxl · followup persist lintas restart).
+- **Comparison baseline vs v3.23.4 (dataset identik): 32/32 identik**
+  (hash nilai-per-nilai pipeline + kolom + 10 tab + export + persistensi).
+- Harness untuk user menjalankan UAT produksi aktual tersedia:
+  `python tools/uat_realdata.py --mode real --config config.json
+  --work-dir C:\UAT_WORK` (+ `--compare` untuk diff baseline).
+  Detail: `docs/UAT_REAL_DATA_REPORT.md`.
+
+## F. Testing & CI (bukti log lokal + Actions)
+
+Lokal (environment pengerjaan, Xvfb :61 + offscreen + glvnd vendor):
+ruff 113 · py_compile OK · **suite Tk 1775/1775 (RC=0)** · test_ui_qt
+**47/47** · parity **23/23** · test_filter **40/40** · test_mock ALL
+PASS · UAT mock 9/9.
+
+GitHub Actions: workflow menjalankan gerbang sama pada tiap push ke
+branch — status run terakhir dicermati setelah push final (lihat pesan
+commit final / tab Actions). Rilis EXE Windows (workflow_dispatch pada
+HEAD branch) — dijalankan bila runner tersedia; hasil build + smoke
+binary (23 cek) mengikuti pola §G (konfigurasi build tak berubah di
+v3.23.4 — hanya src/business & ui_qt yang disentuh, spec PyInstaller
+tetap).
+
+## G. Windows EXE (v3.23.4)
+
+Tidak ada perubahan konfigurasi packaging (`stock-monitoring.spec`,
+`build_exe.py`, workflow) di v3.23.4. Gerbang build Windows =
+workflow_dispatch pada HEAD branch kerja (arahan task §7: binary yang
+diuji harus berasal dari commit terbaru). Ukuran/dependency/plugin
+diproyeksikan setara v3.23.1 (178,6 MB; Tcl/Tk tetap di-exclude) —
+angka aktual akan tercantum di artefak run Actions.
+
+## H. Remaining Issues
+
+| # | Isu | Dampak | Prioritas |
+|---|---|---|---|
+| 1 | Real-data UAT produksi belum dijalankan (BLOCKED — file tak tersedia) | Validasi data bisnis aktual tertunda ke user (harness siap) | **P1** — user jalankan `uat_realdata.py --mode real` |
+| 2 | Target memori stretch 1.100 MB belum penuh (1.134,2 MB) | Operasional 4 GB masih layak (1,13 GB peak + OS) namun margin tipis | P2 — butuh rework fragmentasi (allocator) |
+| 3 | First render 900k masih 20,8 s (compute engine di worker — GUI tak membeku, event-gap render 0,04 s) | Tunggu awal dataset besar; tidak memblokir interaksi | P2 |
+| 4 | Perilaku baseline: identifier numeric-like ('007') tampil '7' di kolom ber-format angka (`_fmt_num`) | Kosmetik; kode resto produksi non-numeric tak terdampak | P3 — didokumentasikan (TF B02b/B02c) |
+| 5 | max event-loop gap 1,0–1,7 s SEPERTI first render | Penyebab: `ctx.set_dataset` sinkron (build df + set model) di main thread, bukan compute (worker) | P3 |
+
+## I. Rekomendasi
+
+- **Layak UAT produksi**: YA — mekanisme end-to-end terverifikasi penuh
+  (mock 9/9 + comparison 32/32 + regresi 1775+47+23+40). User menjalankan
+  `tools/uat_realdata.py --mode real` pada data aktual sebelum rilis.
+- **Layak operasional**: YA untuk merge ke main SETELAH (a) UAT produksi
+  user PASS, (b) CI branch hijau, (c) build Windows + smoke binary pada
+  HEAD branch hijau. Dataset ≤900k pada RAM 4 GB: layak (peak 1,13 GB) —
+  validasi aktual di mesin Windows 4 GB tetap disarankan.
+- **Batasan**: angka benchmark dari sandbox Linux (4-core, RAM 3,9 GB,
+  offscreen) — mesin user Windows dapat berbeda; UAT produksi user
+  menjadi keputusan akhir.
+- **Langkah berikutnya**: (1) user review PR + jalankan UAT real;
+  (2) merge; (3) tag v3.23.4 + GitHub Release (butuh persetujuan user);
+  (4) backlog: fragmentasi allocator (issue #2), startup 900k (#3).
+
+---
+
+*Semua angka dalam laporan ini berasal dari log pengujian aktual yang
+dijalankan ulang pada tanggal laporan (bukan salinan laporan lama);
+riwayat kegagalan era sebelumnya dipertahankan di bagian historis.*

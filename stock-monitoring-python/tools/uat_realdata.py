@@ -45,9 +45,8 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import psutil
-
 import pandas as pd
+import psutil
 
 PROC = psutil.Process()
 
@@ -140,6 +139,7 @@ def main() -> int:
         sig["dataset"] = {"kind": "real", "RootPath": cfg.get("RootPath")}
 
     from src.main import run_pipeline
+
     t0 = time.perf_counter()
     app1, rincian_po, in_detail, audit = run_pipeline(
         config_path=str(cfg_path), verbose=False)
@@ -168,8 +168,8 @@ def main() -> int:
     # ==============================================================
     print("§2 UI 10 tab (offscreen):")
     import src.business.followup as _fub
-    import src.ui.followup as _fui
     import src.business.shared_state as _sst
+    import src.ui.followup as _fui
     _fub._BASE = work
     _fui._BASE = work
     _sst._SETTINGS_BASE = work
