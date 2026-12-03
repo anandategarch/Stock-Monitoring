@@ -194,6 +194,15 @@ Verifikasi visual (VLM): klaster zoom lengkap terlihat (minus + chip 70% + plus 
 
 ---
 
+## 7b. BUKTI CI AKTUAL (GitHub Actions, branch `quality/v3.23.7-zoom-fit-progress`)
+
+| Run | Isi | Hasil |
+|---|---|---|
+| `47093347839` (push ff58605, event pull_request) | **Gerbang tes** penuh: ruff 113 baseline · suite Tk 1775/1775 · mock end-to-end · calc_audit 71/71 · test_ui_qt 58/58 · test_ui_layout 22/22 · **test_zoom_fit 32/32 (step BARU)** · screenshot audit 10 tab 3-reso×**4-zoom (70/80/100/120)** · **screenshot zoom-fit v3.23.7 (step BARU)** · parity 23/23 · smoke 3 entry | **SUCCESS** (semua step hijau) |
+| `47094832047` (workflow_dispatch dari HEAD) | **Build + verify + smoke EXE Windows** — `build_exe.py` 3 lapis (build PyInstaller → verify paket → SMOKE TEST binary: 10 tab init + dependensi + config + runtime writable + clean close) | **SUCCESS** — artefak `StockMonitor-windows-x64` **78,0 MB** + `build-report` |
+
+Artefak run: `ui-zoom-fit-v3.23.7` (6,5 MB — 99 screenshot bukti zoom 70/80/100/120 × 3 resolusi + state kosong + kontrol toolbar) · `ui-audit-v3.23.6` (16,0 MB — kini memuat zoom 70) · `StockMonitor-windows-x64` + `build-report`.
+
 ## 8. TEMUAN TERSISA / BATASAN JUJUR
 
 1. **DPI fisik Windows nyata (125/150% pada monitor aktual)**: diverifikasi via emulasi area kerja 1092×583 (test_ui_layout §B) + matriks offscreen — **NOT TESTED pada monitor fisik Windows** di environment pengerjaan (warisan batasan v3.23.6); disarankan verifikasi singkat di mesin user.
