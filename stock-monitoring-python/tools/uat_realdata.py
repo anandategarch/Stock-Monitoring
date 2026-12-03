@@ -230,7 +230,7 @@ def main() -> int:
             except Exception as e:
                 check(f"tab {key} on_shown", False, str(e))
                 continue
-            ok = wait_view(v)
+            wait_view(v)
             dfs = _view_dfs(v)
             best = max(dfs, key=len, default=None)
             tabs_sig[key] = {
