@@ -229,7 +229,11 @@ def _extract_4109(raw: pd.DataFrame) -> pd.DataFrame | None:
     out = pd.DataFrame({
         "Kategori": kat,
         "Nama Barang": nama,
+        # v3.23.5 — AUDIT FIX 1-b#8 (deep audit): satuan kosong jangan
+        # bocor sbg literal 'nan' (astype(str) NaN → 'nan' — key sampah
+        # di drop_duplicates & konsumen; pola pembersih fn_4217:442).
         "Satuan": (sat.astype(str).str.strip()
+                   .replace({"nan": "", "None": "", "NaN": ""})
                    if sat is not None else ""),
     }, index=data.index)
     # harga = Nilai Saldo Akhir ÷ Kuantitas Saldo Akhir
@@ -286,6 +290,12 @@ def fn_4109(folder_path: str, sheet_name: str = SHEET_4109_DEFAULT,
             print(f"  [WARNING] Skip file harga {f}: {e}")
             continue
         if raw is None or raw.empty:
+            # v3.23.5 — AUDIT FIX 1-b#11 (deep audit): file dgn nama
+            # sheet tak mirip 41.09 / sheet kosong dulu dilewati SENYAP
+            # oleh _buka_4109 → None (hanya baris '0 baris terbaca'
+            # agregat — file bermasalah tak terlacak per-file).
+            print(f"  [WARNING] File harga {f}: sheet '{sheet_name}' "
+                  "kosong/tak ditemukan/tak mirip 41.09 — dilewati")
             continue
         extracted = _extract_4109(raw)
         if extracted is not None and not extracted.empty:

@@ -41,6 +41,13 @@ from .helpers import (
 # v3.11.10 — FIX (audit 3-b, bug #5): kolom tag SUMBER sementara (file ×
 # sheet) untuk dedup LINTAS SUMBER — dibuang lagi sebelum pencarian kolom
 # supaya tak pernah bocor ke output/log kolom tersedia.
+# v3.23.5 — schema kosong standar 6-kolom (pola _EMPTY_COLUMNS_3224;
+# dulu 4 kolom di jalur kosong vs 6 kolom di jalur sukses — kontrak
+# schema inkonsisten utk konsumen langsung)
+_EMPTY_COLUMNS_9901 = ["Tanggal", "NAMA RESTO", "Nama Barang",
+                       "Value", "Nomor", "Nomor PO"]
+
+
 _SRC_9901 = "__src_9901"
 
 
@@ -100,7 +107,7 @@ def fn_9901(folder_path: str, stop_event=None) -> pd.DataFrame:
     files = _list_excel_files(folder_path)
     if not files:
         print(f"  [fn_9901] No Excel files found in: {folder_path}")
-        return pd.DataFrame(columns=["Tanggal", "NAMA RESTO", "Nama Barang", "Value"])
+        return pd.DataFrame(columns=_EMPTY_COLUMNS_9901)
 
     dfs = []
     for f in files:
@@ -170,7 +177,7 @@ def fn_9901(folder_path: str, stop_event=None) -> pd.DataFrame:
                       f"'{sn}': {len(df)} baris")
 
     if not dfs:
-        return pd.DataFrame(columns=["Tanggal", "NAMA RESTO", "Nama Barang", "Value"])
+        return pd.DataFrame(columns=_EMPTY_COLUMNS_9901)
 
     prom = pd.concat(dfs, ignore_index=True, sort=False)
 
@@ -215,7 +222,7 @@ def fn_9901(folder_path: str, stop_event=None) -> pd.DataFrame:
     prom = prom.drop(columns=[_SRC_9901])
 
     if prom.empty:
-        return pd.DataFrame(columns=["Tanggal", "NAMA RESTO", "Nama Barang", "Value"])
+        return pd.DataFrame(columns=_EMPTY_COLUMNS_9901)
 
     # --- Locate columns (flexible matching) ---
     # Per screenshot from user: actual headers seen = 'Nomor # Penerimaan' (no 'Barang' suffix), 'Barang'
@@ -365,7 +372,7 @@ def fn_9901(folder_path: str, stop_event=None) -> pd.DataFrame:
               f"32.24)")
 
     if prom.empty:
-        return pd.DataFrame(columns=["Tanggal", "NAMA RESTO", "Nama Barang", "Value"])
+        return pd.DataFrame(columns=_EMPTY_COLUMNS_9901)
 
     # --- Build output ---
     out = pd.DataFrame()
@@ -433,11 +440,31 @@ def fn_9901(folder_path: str, stop_event=None) -> pd.DataFrame:
     # menang; baris identik SE-SUMBER dipertahankan — PO multi-baris
     # legit, janji v3.11.10 tetap terpenuhi).
     if _SRC_9901 in out.columns:
+        # v3.23.5 — AUDIT FIX 1-b#5 (deep audit): kunci dedup kini 5
+        # kolom YANG SELALU ADA (Tanggal, NAMA RESTO, Nama Barang,
+        # Value, Nomor) + normalisasi NaN→''. Dulu 'Nomor PO' ikut kunci
+        # dgn dropna=False (NaN = nilai key TERPISAH): salinan export
+        # yang kehilangan kolom 'Nomor # Pesanan Pembelian' (schema
+        # beda, isi sama — persis target FIX S-4 "isi sama, schema
+        # beda — salinan export?") LOLOS dedup → baris IN terhitung
+        # DOBEL. Kontrak "baris identik SE-SUMBER dipertahankan (PO
+        # multi-baris legit)" TETAP terpenuhi via tag sumber: baris
+        # se-sheet dgn kunci 5-kolom sama tak dibuang (sumber sama).
+        # 'Nomor PO' keluar dari kunci: 2 baris lintas-sumber dgn
+        # (Tgl,Resto,Barang,Qty,Nomor) identik = salinan, bukan 2
+        # transaksi berbeda.
         _key_cols = [c for c in ("Tanggal", "NAMA RESTO", "Nama Barang",
-                                 "Value", "Nomor", "Nomor PO")
+                                 "Value", "Nomor")
                      if c in out.columns]
-        _first_src = out.groupby(_key_cols, dropna=False,
+        _kcols = []
+        for _i, _c in enumerate(_key_cols):
+            _kn = f"__dedup_k{_i}"
+            _s = out[_c]
+            out[_kn] = _s if not bool(_s.isna().any()) else _s.fillna("")
+            _kcols.append(_kn)
+        _first_src = out.groupby(_kcols, dropna=False,
                                  sort=False)[_SRC_9901].transform("first")
+        out = out.drop(columns=_kcols)
         _drop_dup = out[_SRC_9901] != _first_src
         if bool(_drop_dup.any()):
             _n_dup = int(_drop_dup.sum())

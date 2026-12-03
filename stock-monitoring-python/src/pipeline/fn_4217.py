@@ -95,8 +95,32 @@ _VERSI_UJUNG = re.compile(r"V\.?\d+(BARU)?$")
 # 'SEMUA GUDANG' + saldo dobel). Word-boundary + case-insensitive
 # supaya nama gudang legit ('GUDANG BDGUKU (BDGUKU)',
 # 'RESTO MALANG (MLGPAR)') TIDAK kena.
+# v3.23.5 — AUDIT FIX 1-b#6 (deep audit): FALSE-POSITIVE — header gudang
+# legit yang kebetulan memuat token ringkasan sbg KATA nama
+# ('GRAND RESTO (GRD)', 'GUDANG JUMLAH (JML)') ikut terbuang → saldo
+# resto itu LENYAP senyap. Diskriminator kini ISI KURUNG: kolom
+# gudang resto membawa KODE resto (tanpa spasi, bukan token ringkasan)
+# — kolom ringkasan membawa frasa/token ('SEMUA GUDANG', 'ALL').
+# Header tanpa kurung → perilaku lama (token word-boundary).
 _SUMMARY_COL_RE = re.compile(r"\b(TOTAL|JUMLAH|SUB\s?TOTAL|GRAND|SEMUA)\b",
                              re.IGNORECASE)
+_SUMMARY_INNER_RE = re.compile(
+    r"^(TOTAL|JUMLAH|SUBTOTAL|GRAND|SEMUA|ALL)$", re.IGNORECASE)
+
+
+def _is_summary_col(nm: str) -> bool:
+    """v3.23.5 — True bila kolom adalah kolom RINGKASAN (total/jumlah).
+
+    Konten kurung ber-KODE resto (tanpa spasi, bukan token) → kolom
+    gudang LEGIT (mis. 'GRAND RESTO (GRD)') meski nama luarnya memuat
+    token ringkasan. Konten kurung frasa / token ringkasan, atau header
+    tanpa kurung ber-token → ringkasan (dibuang)."""
+    m = re.search(r"\(([^)]*)\)", nm)
+    if m and m.group(1).strip():
+        inner = m.group(1).strip()
+        if " " not in inner and not _SUMMARY_INNER_RE.match(inner):
+            return False          # kode resto → kolom gudang legit
+    return bool(_SUMMARY_COL_RE.search(nm))
 
 
 def _fam_kat(v_norm: str) -> str:
@@ -421,7 +445,7 @@ def fn_4217(folder_path: str, kategori_whitelist: list | None = None,
         if c in id_vars:
             continue
         _nm = re.sub(r"\s+", " ", str(c)).strip().upper()
-        if _SUMMARY_COL_RE.search(_nm):
+        if _is_summary_col(_nm):
             _summary_cols.append(c)
     if _summary_cols:
         prom = prom.drop(columns=_summary_cols)
@@ -473,11 +497,19 @@ def fn_4217(folder_path: str, kategori_whitelist: list | None = None,
     # v3.11 — keep_zero=True (baca SALDO SISTEM 42.17): syarat Value ≠ 0
     # DILEPAS (0 = saldo sistem kosong — informasi sah); NaN Value &
     # NAMA RESTO kosong tetap dibuang.
+    # v3.23.5 — AUDIT FIX 1-b#7 (deep audit): 'Nama Barang' kosong/NA
+    # kini ikut dibuang (mirror syarat NAMA RESTO — kontrak identitas
+    # semua reader lain). Dulu baris blank-nama lolos → pasangan
+    # (NA, resto) phantom di pivot append1 (groupby dropna=False) +
+    # key sampah ('nan', resto) di peta saldo-sistem.
+    _nb = up["Nama Barang"] if "Nama Barang" in up.columns else None
     mask = (
         up["Value"].notna()
         & (keep_zero | (up["Value"] != 0))
         & up["NAMA RESTO"].notna()
         & (up["NAMA RESTO"].astype(str).str.strip() != "")
+        & (_nb.notna() & (_nb.astype(str).str.strip() != "")
+           .fillna(False) if _nb is not None else True)
     )
     fil = up[mask].reset_index(drop=True)
 

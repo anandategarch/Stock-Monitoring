@@ -551,6 +551,22 @@ def fn_rekap_mentah(folder_path: str, mode: str, jenis_filter: list[str] | None 
             # memang tak ada di sheet user).
             print("  [WARNING] fn_rekap_mentah: sheet per-resto tanpa "
                   "kolom JENIS — jenis_filter dilewati utk folder ini")
+            # v3.23.5 — AUDIT FIX 1-a#5 (deep audit): tanpa filter JENIS,
+            # baris HEADER file ke-2+ (promote_headers hanya memakai
+            # header file pertama — header file lain tetap jadi BARIS
+            # DATA) lolos sbg data phantom (NAMA BARANG='NAMA BARANG',
+            # hari ter-parse sbg qty). Buang baris yang kolom NAMA
+            # BARANG-nya = literal header (case/whitespace-insensitive).
+            if "NAMA BARANG" in sel.columns:
+                _nb_hdr = (sel["NAMA BARANG"].fillna("")
+                           .astype(str).str.strip().str.upper())
+                _phantom = _nb_hdr == "NAMA BARANG"
+                if bool(_phantom.any()):
+                    _n_ph = int(_phantom.sum())
+                    sel = sel[~_phantom].copy()
+                    print(f"  [WARNING] fn_rekap_mentah: {_n_ph} baris "
+                          "header-file (phantom) dibuang (header file "
+                          "ke-2+ tanpa kolom JENIS)")
         else:
             # v3.9.42 — AUDIT FIX (61-a, F6): normalisasi KEDUA sisi
             # (fillna→strip→upper — mirror _combined_to_long jalur

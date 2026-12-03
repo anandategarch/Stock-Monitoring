@@ -146,6 +146,15 @@ def detect_data_period(in_detail_df: pd.DataFrame | None):
         if not t.empty:
             best = (int(t.max().year), int(t.max().month))
     if best is None and "Nomor" in cols:
+        # v3.23.5 — AUDIT FIX 1-a#4 (deep audit): fallback kode dokumen
+        # kini memakai guard bulan-DEPAN yang SAMA dgn jalur timestamp
+        # di atas (v3.10.1): 1 kode 'RI.2027.01.1' nyasar (typo tahun di
+        # dokumen) dulu langsung membalik periode → bulan dianggap
+        # TERTUTUP (reference_day=None) padahal data bulan BERJALAN →
+        # window ujung grup diberi DEVIASI MURNI alih-alih PENDING
+        # CUT-OFF. Bulan ≥ bulan-sistem dibuang; data lampau tetap sah.
+        _now = pd.Timestamp.now()
+        _now_ym = _now.year * 12 + _now.month
         for v in in_detail_df["Nomor"]:
             m = _PERIOD_CODE_RE.match(str(v or "").strip())
             if m:
@@ -153,7 +162,8 @@ def detect_data_period(in_detail_df: pd.DataFrame | None):
                     y, mo = int(m.group(1)), int(m.group(2))
                 except ValueError:
                     continue
-                if 1 <= mo <= 12 and (best is None or (y, mo) > best):
+                if 1 <= mo <= 12 and (y * 12 + mo) <= _now_ym and (
+                        best is None or (y, mo) > best):
                     best = (y, mo)
     return best
 

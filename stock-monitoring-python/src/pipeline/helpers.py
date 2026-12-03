@@ -234,8 +234,19 @@ def kategori_match_mask(kat, sel):
         return m
     if kategori_passthrough(sel_s):
         blank = kategori_blank_mask(kat)
-        return (kat.astype(str) == sel_s) | blank
-    return kat.astype(str) == sel_s
+        # v3.23.5 — normalisasi case/strip kedua sisi (konsisten dgn
+        # kategori_passthrough yang case-insensitive — lihat catatan
+        # cabang exact di bawah)
+        _sel_up = sel_s.strip().upper()
+        return (kat.astype(str).str.strip().str.upper() == _sel_up) | blank
+    # v3.23.5 — AUDIT FIX 1-a#6 (deep audit): cabang exact-match kini
+    # case/whitespace-insensitive (upper+strip kedua sisi — konsisten
+    # dgn kategori_passthrough/kategori_filter_mask di atas yang
+    # menormalkan case; dulu pemanggil programatik dgn 'deviasi' hanya
+    # memfilter baris blank). Seleksi dari combobox UI tetap nilai data
+    # persis — hasil identik.
+    _sel_up = sel_s.strip().upper()
+    return kat.astype(str).str.strip().str.upper() == _sel_up
 
 
 def kategori_has_default_values(series) -> bool:

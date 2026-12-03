@@ -90,12 +90,25 @@ def _value_to_text_series(series: pd.Series) -> pd.Series:
         is_nan = series.isna()
         # Use modulo to check integer-valued floats (avoid astype crash)
         is_int = ~is_nan & (series % 1 == 0)
+        # v3.23.5 — AUDIT FIX 1-a#1 (deep audit): guard overflow — nilai
+        # whole-float ≥ 2^63 (mis. 1e20 hasil sel numeric salah ketik)
+        # membuat astype('Int64') TypeError → MEMATIKAN pipeline. Nilai
+        # sebesar itu jatuh ke jalur float-string (degradasi per-nilai,
+        # bukan crash — paritas _value_to_text skalar yang meng-Overflow-
+        # Error pun kini aman di sini).
+        _MAX_I64 = float(2 ** 63 - 1)
+        if hasattr(series, "abs"):
+            is_int &= series.abs() <= _MAX_I64
         result = pd.Series(None, index=series.index, dtype=object)
         int_vals = series[is_int].astype('Int64').astype(str)
         result[is_int] = int_vals
         float_vals = series[~is_nan & ~is_int].astype(str)
         result[~is_nan & ~is_int] = float_vals
-        return result
+        # v3.23.5 — AUDIT FIX 1-a#2 (deep audit): nilai hilang → None
+        # (paritas jalur object & _value_to_text skalar — dulu Series
+        # object ber-init 'nan' float). Konsumen saat ini mem-mask notna
+        # ulang, jadi tak ada perubahan hasil — kontrak konsisten.
+        return result.where(~is_nan, other=None)
     # Object/mixed dtype: convert to str, preserve None
     # v3.11.10 — FIX (audit 3-b, bug #8): path OBJECT kini mem-format
     # whole-float PERSIS jalur skalar _value_to_text (0.0 → "0", 5.0 →

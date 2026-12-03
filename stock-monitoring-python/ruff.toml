@@ -27,6 +27,11 @@
 # dengan test_ui_qt.py: harness defensif melaporkan cek FAIL dgn detail.
 "test_engine_parity.py" = ["BLE001", "S110"]
 
+# test_calc_audit.py (regression suite deep audit v3.23.5) — harness
+# cek ala suite lain: menangkap Exception lebar utk melaporkan CRASH
+# per-seksi dgn traceback (bukan menghentikan seluruh suite).
+"test_calc_audit.py" = ["BLE001", "S110"]
+
 # test_filter_qt.py (suite parity filter v3.23.4) — gaya sama dengan
 # test_ui_qt.py: harness defensif menangkap Exception lebar utk melaporkan
 # cek FAIL dgn detail; guard bootstrap/cleanup best-effort senyap.

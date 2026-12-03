@@ -115,7 +115,7 @@ jobs:
         run: |
           .venv/bin/python -m compileall -q src run_app.py build_exe.py \
             test_ui_redesign.py test_mock.py test_ui_qt.py \
-            test_engine_parity.py screenshot_ui.py
+            test_engine_parity.py test_calc_audit.py screenshot_ui.py
           echo "py_compile OK"
 
       - name: Validasi config.json
@@ -128,6 +128,10 @@ jobs:
       - name: Pipeline mock end-to-end (Xvfb)
         timeout-minutes: 10
         run: xvfb-run -a --server-args="-screen 0 1920x1080x24" .venv/bin/python test_mock.py
+
+      - name: Regression deep-audit calc (v3.23.5 — pipeline hardening & kebenaran perhitungan; murni pandas, tanpa display)
+        timeout-minutes: 10
+        run: .venv/bin/python test_calc_audit.py
 
       - name: Suite UI PySide6 offscreen (UI PRODUKSI — 10 tab + filter/sort + freeze-pane + followup + popup + pipeline mock + cancel + export + thread hygiene + kategori manual)
         timeout-minutes: 10
