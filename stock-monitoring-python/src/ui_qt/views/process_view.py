@@ -3,10 +3,17 @@
 Kontrol pipeline (MULAI/⏹ Stop), kartu pra-pipeline (H, ambang —
 shared state + persist settings.json), KPI, ringkasan, log konsol.
 Pipeline via PipelineWorker (QThread — tanpa blokir GUI thread).
+
+v3.23.7 — LOADING UX INFORMATIF (task §5): progres pipeline menampilkan
+TAHAP AKTIF (parser marker ``[1/3]/[2/3]/[3/3]`` dari output pipeline)
++ waktu berjalan di baris kontrol & statusbar saat tahap berganti —
+TANPA persentase palsu (reader pandas satu file besar tak bisa
+dihitung persen; indeterminate bar tetap jujur).
 """
 from __future__ import annotations
 
 import logging
+import re
 import time
 
 from PySide6.QtCore import Qt, QTimer
@@ -47,6 +54,11 @@ from ..widgets import (
 from ..workers import PipelineWorker
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt.proses")
+
+# v3.23.7 — parser tahap pipeline dari baris log run_pipeline
+# (src/main.py): "  [1/3] Building Append1 (main pipeline)..." dst.
+_STAGE_RE = re.compile(r"\[(\d)\s*/\s*3\]\s*(.+?)\s*(?:\.\.\.|$)")
+_STAGE_PREPARE = "Tahap 0/3: persiapan"
 
 
 class ProcessViewQt(QWidget):
@@ -100,10 +112,12 @@ class ProcessViewQt(QWidget):
         # persen (reader pandas satu file besar) → indeterminate jujur,
         # TIDAK ada persentase palsu; berhenti (hidden) saat selesai/gagal
         # sehingga tak ada "spinner yang tak pernah selesai".
+        # v3.23.7 — bar diperlebar 120→180px & teks ON ("NN s") supaya
+        # area progres sendiri sudah menyampaikan durasi.
         self._prog = QProgressBar()
         self._prog.setRange(0, 0)
         self._prog.setTextVisible(False)
-        self._prog.setFixedWidth(120)
+        self._prog.setFixedWidth(180)
         self._prog.hide()
         row.addWidget(self._prog)
         self._lbl_status = QLabel("Siap.")
@@ -268,10 +282,17 @@ class ProcessViewQt(QWidget):
         self._kpi_status.set_value("BERJALAN")
         self._prog.show()          # v3.23.6 — loading indeterminate ON
         self._t0 = time.monotonic()
+        # v3.23.7 — LOADING UX: reset tahap + langsung tampil durasi 0 s
+        # (_t0 HARUS lebih dulu — _set_stage_text menghitung durasi).
+        self._stage = _STAGE_PREPARE
+        self._set_stage_text()
         self._timer.start()
         self.ctx.is_running = True
         self._worker = PipelineWorker(parent=self)
         self._worker.log_line.connect(self.ctx.log)
+        # v3.23.7 — parser tahap: baris log pipeline ber-marker [k/3]
+        # mengubah "Tahap k/3: …" di baris kontrol + statusbar.
+        self._worker.log_line.connect(self._on_pipe_log)
         self._worker.done.connect(self._on_done)
         self._worker.failed.connect(self._on_failed)
         self._worker.stopped.connect(self._on_stopped)
@@ -330,8 +351,41 @@ class ProcessViewQt(QWidget):
 
     def _tick(self) -> None:
         if self._t0 is not None:
-            self._kpi_waktu.set_value(
-                f"{time.monotonic() - self._t0:.0f} s")
+            elapsed = time.monotonic() - self._t0
+            self._kpi_waktu.set_value(f"{elapsed:.0f} s")
+            # v3.23.7 — baris progres: tahap aktif + durasi (bukan hanya
+            # KPI card di sebelah — area progres sendiri informatif).
+            if self._worker is not None:
+                self._set_stage_text()
+
+    def _on_pipe_log(self, line: str) -> None:
+        """v3.23.7 — update TAHAP dari baris log pipeline (marker
+        ``[k/3]`` dari src/main.py). Hanya berjalan saat worker aktif
+        (signal terputus otomatis saat objek worker di-delete)."""
+        if self._worker is None:
+            return
+        m = _STAGE_RE.search(line)
+        if not m:
+            return
+        stage = f"Tahap {m.group(1)}/3: {m.group(2).strip()}"
+        if stage == self._stage:
+            return
+        self._stage = stage
+        # Statusbar ikut tahap berganti (3× per run — bukan spam per
+        # detik) supaya user di tab LAIN tetap tahu progres maju.
+        self.ctx.set_status(f"Menjalankan pipeline — {stage}…", "running")
+        self._set_stage_text()
+
+    def _set_stage_text(self) -> None:
+        """Tulis 'Menjalankan pipeline · <tahap> · NN s' ke label
+        status baris kontrol (warna muted — bukan error/done)."""
+        if self._t0 is None:
+            return
+        elapsed = time.monotonic() - self._t0
+        self._lbl_status.setStyleSheet(
+            "color: #64748b; border: none;")
+        self._lbl_status.setText(
+            f"Menjalankan pipeline · {self._stage} · {elapsed:.0f} s")
 
     def _on_status(self, text: str, kind: str) -> None:
         colors = {"done": "#16a34a", "error": "#dc2626"}

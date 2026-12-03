@@ -154,8 +154,22 @@ class FunctionWorker(QThread):
         self._kwargs = kwargs
 
     def run(self) -> None:
+        # v3.23.7 — kontrak with_report (dokumen lama menjanjikan tapi
+        # tak pernah diimplementasikan): kwargs ``with_report=True`` +
+        # fn menerima parameter ``report`` → disuntikkan emitter
+        # ``log_line`` (signal emit dari thread worker = queued ke main
+        # thread — AMAN utk update label; fn TIDAK pernah menyentuh
+        # widget). Dipakai loader dev-bulanan ('Memuat file i/N').
+        kwargs = dict(self._kwargs)
+        if kwargs.pop("with_report", False):
+            try:
+                import inspect
+                if "report" in inspect.signature(self._fn).parameters:
+                    kwargs["report"] = self.log_line.emit
+            except (TypeError, ValueError):
+                pass
         try:
-            result = self._fn(*self._args, **self._kwargs)
+            result = self._fn(*self._args, **kwargs)
             self.done.emit(result)
         except Exception as exc:
             self.failed.emit(str(exc), traceback.format_exc())

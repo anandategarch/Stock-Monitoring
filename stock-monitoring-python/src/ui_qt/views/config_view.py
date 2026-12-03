@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -185,9 +186,21 @@ class ConfigViewQt(QWidget):
         b_load.clicked.connect(self._load_dev)
         row2.addWidget(b_load)
         l2.addLayout(row2)
+        # v3.23.7 — LOADING UX (task §5): indikator lokal loader dev
+        # bulanan — bar indeterminate kecil (jujur, tanpa persen palsu)
+        # + label 'Memuat file i/N: <nama>' live per file + ringkasan
+        # sukses/gagal di akhir. Non-modal & lokal (bukan dialog global).
+        prog_row = QHBoxLayout()
+        self._prog_dev = QProgressBar()
+        self._prog_dev.setRange(0, 0)
+        self._prog_dev.setTextVisible(False)
+        self._prog_dev.setFixedWidth(120)
+        self._prog_dev.hide()
+        prog_row.addWidget(self._prog_dev)
         self._lbl_dev = QLabel("Belum ada file dimuat.")
         self._lbl_dev.setObjectName("hint")
-        l2.addWidget(self._lbl_dev)
+        prog_row.addWidget(self._lbl_dev, 1)
+        l2.addLayout(prog_row)
         root_v.addWidget(c2)
 
         # --- Identifikasi Kategori Manual (v3.22.1 — parity Tk) ----
@@ -799,18 +812,44 @@ class ConfigViewQt(QWidget):
                      "Tidak ada file deviasi ditemukan di folder itu.")
             return
         frames_expected = len(paths)   # v3.23.5 — status jujur done()
+        # v3.23.7 — GUARD GENERASI (task §5 anti stale-result): klik
+        # 'Muat Sekarang' lagi saat load lama masih jalan → hasil load
+        # LAMA dibuang (generasi tak cocok), load BARU menang; label &
+        # bar progres milik load terbaru saja.
+        gen = self._dev_load_gen = getattr(self, "_dev_load_gen", 0) + 1
         self._lbl_dev.setText(f"Memuat {len(paths)} file…")
+        self._prog_dev.show()
 
-        def work():
+        def work(report=None):
+            # v3.23.7 — LAPORAN PER-FILE (task §5): 'Memuat file i/N:
+            # <nama>' via reporter FunctionWorker (signal log_line —
+            # emit dari thread worker = queued aman ke main thread).
             frames = []
-            for p in paths:
-                r = parse_deviasi_file_job(p)
+            n_ok = 0
+            n_fail = 0
+            for i, p in enumerate(paths, 1):
+                if report is not None:
+                    report(f"Memuat file {i}/{len(paths)}: "
+                            f"{os.path.basename(p)}")
+                try:
+                    r = parse_deviasi_file_job(p)
+                except Exception:
+                    n_fail += 1
+                    continue
                 if r.get("ok"):
                     frames.append(r["df"])
-            return pd.concat(frames, ignore_index=True) if frames else None
+                    n_ok += 1
+                else:
+                    n_fail += 1
+            return (pd.concat(frames, ignore_index=True)
+                    if frames else None, n_ok, n_fail)
 
-        def done(df):
+        def done(res):
+            if gen != self._dev_load_gen:
+                return   # v3.23.7 — hasil basi: load baru menang
             self._worker = None
+            self._prog_dev.hide()
+            df, n_ok, n_fail = res
             self.ctx.set_lalu_file(df)
             n = len(df) if df is not None else 0
             # v3.23.5 — AUDIT FIX 2-a#15: SEMUA file gagal di-parse →
@@ -821,15 +860,25 @@ class ConfigViewQt(QWidget):
                     f"⚠ 0 baris — SEMUA {frames_expected} file deviasi "
                     "bulan lalu gagal di-parse (lihat log tab 🚀 Proses)")
             else:
+                # v3.23.7 — ringkasan sukses/gagal eksplisit (task §5:
+                # 'jumlah berhasil/gagal') — dulu hanya total file,
+                # file gagal senyap terhitung sama dgn sukses.
+                fail_sfx = f" · {n_fail} gagal" if n_fail else ""
                 self._lbl_dev.setText(
-                    f"✓ {n} baris dari {len(paths)} file deviasi "
-                    "bulan lalu.")
+                    f"✓ {n} baris dari {n_ok}/{len(paths)} file "
+                    f"deviasi bulan lalu{fail_sfx}.")
 
         def on_fail(msg, _tb):
+            if gen != self._dev_load_gen:
+                return   # v3.23.7 — kegagalan load basi tak menimpa baru
             self._worker = None
+            self._prog_dev.hide()
             self._lbl_dev.setText(f"⚠ Gagal memuat: {msg}")
 
-        self._worker = FunctionWorker(work, parent=self)
+        self._worker = FunctionWorker(work, with_report=True, parent=self)
+        # v3.23.7 — label live mengikuti laporan per-file (queued
+        # connection: setText dieksekusi di main thread).
+        self._worker.log_line.connect(self._lbl_dev.setText)
         self._worker.done.connect(done)
         self._worker.failed.connect(on_fail)
         self._worker.finished.connect(self._worker.deleteLater)
