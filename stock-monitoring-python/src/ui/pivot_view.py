@@ -129,7 +129,10 @@ class PivotTableView(PivotEngineMixin, tk.Frame):
     # → keluarga HIJAU. Skala material-design 50..400 — teks gelap default
     # tetap terbaca di semua level. Sel 0,0% / KOSONG (kolom pertama &
     # pembagi-0) TANPA heat (jatuh ke bg pastel teal baris METRIC_BG).
-    GROWTH_HEAT_EDGES = (5.0, 25.0, 100.0)
+    # v3.23.5 — AUDIT FIX 1-c#8: konstanta KANONIK pindah ke engine
+    # (pivot_engine.GROWTH_HEAT_EDGES — _growth_heat_tag membacanya);
+    # salinan lokal dulu MATI (mengubahnya tanpa efek).
+    GROWTH_HEAT_EDGES = PivotEngineMixin.GROWTH_HEAT_EDGES
 
     def __init__(self, parent, data: pd.DataFrame = None,
                  go_to_proses: Callable | None = None):

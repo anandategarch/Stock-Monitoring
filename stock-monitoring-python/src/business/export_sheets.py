@@ -504,7 +504,13 @@ def add_pivot_sheet(writer, append1_df: pd.DataFrame,
             formula=[f'$A{a}="3.DEVIASI"'],
             border=Border(bottom=Side(style="thin"))))
 
-    # p7: baris 1.SO + B8>A8 → bold hijau (rumus user, verbatim)
+    # p7: baris 1.SO naik vs kolom tanggal SEBELUMNYA → bold hijau
+    # (rumus user, verbatim). v3.23.5 catatan audit 1-h#4: formula
+    # anchor 'B>A' membandingkan angka vs TEKS label → sel KOLOM
+    # PERTAMA memang tak pernah berlaku — DAN ITU SEMANTIK YANG BENAR
+    # (tanggal pertama tak punya pembanding); propagasi relatif CF
+    # membuat C>B, D>C, … membandingkan angka-vs-angka dan bekerja.
+    # Tak diubah (verbatim file user).
     ws.conditional_formatting.add(
         data_range,
         FormulaRule(

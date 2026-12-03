@@ -17,18 +17,24 @@ import numpy as np
 import pandas as pd
 
 from .widgets_base import (
-    KATEGORI_BLANK_LABEL,
     filter_disp_mask,
     fmt_int_id,
-    kategori_blank_mask,
-    kategori_filter_mask,
-    kategori_passthrough,
+    kategori_match_mask,
     zero_row_filter_message,
 )
+
+# v3.23.5 — AUDIT FIX 1-c#8 (deep audit): ambang heatmap growth KANONIK
+# (dulu hanya konstanta mati di ui/pivot_view.py — nilai hardcode di
+# _growth_heat_tag; mengubah konstanta tanpa efek).
+GROWTH_HEAT_EDGES = (5.0, 25.0, 100.0)
 
 
 class PivotEngineMixin:
     """Engine pivot (matrix per resto/tanggal + % growth + heatmap + COM) — ekstraksi verbatim dari PivotTableView Tk; dipakai Tk & Qt."""
+
+    # v3.23.5 — alias kelas → konstanta modul GROWTH_HEAT_EDGES (dibaca
+    # ui/pivot_view.py; _growth_heat_tag staticmethod membaca modul).
+    GROWTH_HEAT_EDGES = GROWTH_HEAT_EDGES
 
     # Metric order — fixed (identik versi lama):
     # v3.17.0 — + "10.% Growth Deviasi" (user: "ada row baru yaitu 10.%
@@ -78,13 +84,20 @@ class PivotEngineMixin:
           mentah utk tombol 💾 Export Excel sesuai tampilan.
         - filters  : snapshot filter aktif (resto/source/kategori/tgl/mode).
         """
-        empty = {"columns": [], "col_kind": st["mode"], "items": [],
-                 "kpi": (0, 0, 0), "status": "Belum ada data.",
-                 "filtered_rows": 0, "red_cells": [], "rows_data": [],
-                 "filters": dict(st)}
+        # v3.23.5 — AUDIT FIX 1-c#6 (defensive): list SEGAR per return
+        # — dulu semua jalur kosong berbagi objek list template yang
+        # sama (aliasing laten bila konsumen memutasi). + heat_cells
+        # (dulu absen dari template kosong).
+        def _empty_payload(status: str = "Belum ada data.",
+                           filtered: int = 0) -> dict:
+            return {"columns": [], "col_kind": st["mode"], "items": [],
+                    "kpi": (0, 0, 0), "status": status,
+                    "filtered_rows": filtered, "red_cells": [],
+                    "rows_data": [], "heat_cells": {},
+                    "filters": dict(st)}
         df = self.data
         if df is None or df.empty:
-            return empty
+            return _empty_payload()
 
         # v3.9.13: seleksi kosong (set()) = 0 baris (semantik Excel) —
         # dulu truthiness menelan set() sebagai "tanpa filter".
@@ -106,23 +119,14 @@ class PivotEngineMixin:
             # v3.9.45 — passthrough HANYA seleksi default 'Deviasi';
             # seleksi eksplisit lain STRICT; KATEGORI_BLANK_LABEL
             # khusus baris tanpa kategori master (mirror _col_values).
-            if st["kategori"] == KATEGORI_BLANK_LABEL:
-                df = df[kategori_blank_mask(df["KATEGORI"])]
-            elif kategori_filter_mask(df["KATEGORI"],
-                                      st["kategori"]) is not None:
-                # v3.9.49 — entri GABUNGAN default (kategori Rekap
-                # Mentah). v3.9.53 — kini STRICT (hanya nilai gabungan;
-                # passthrough blank DIHAPUS — mirror titik _col_values
-                # di atas; kelas tanpa kategori = entry
-                # '(Tanpa Kategori)').
-                df = df[kategori_filter_mask(
-                    df["KATEGORI"], st["kategori"])]
-            elif kategori_passthrough(st["kategori"]):
-                _blank = kategori_blank_mask(df["KATEGORI"])
-                df = df[(df["KATEGORI"].astype(str) == st["kategori"])
-                        | _blank]
-            else:
-                df = df[df["KATEGORI"].astype(str) == st["kategori"]]
+            # v3.23.5 — AUDIT FIX 1-a#6 (konsistensi): rantai lokal
+            # diganti kategori_match_mask KANONIK (semantik cabang
+            # identik — blank-label / filter-mask gabungan / passthrough
+            # / exact — kini juga case/whitespace-insensitive; seleksi
+            # combobox = nilai data persis → hasil identik).
+            _km = kategori_match_mask(df["KATEGORI"], st["kategori"])
+            if _km is not None:
+                df = df[_km]
 
         # FIX 6c-01 — snapshot df PRA-filter-rentang (kartu name/resto/
         # source/kategori tetap berlaku): matrix COM dihitung dari tanggal
@@ -152,14 +156,13 @@ class PivotEngineMixin:
                                    st["tgl_end"])]
 
         if df.empty:
-            out = dict(empty)
             # v3.9.68 — TRI-STATE (audit eksternal T1): seleksi #0
             # KOSONG = filter aktif 0 baris — pesan jujur + cara keluar
             # (bukan pesan generik "Tidak ada data setelah filter.").
-            out["status"] = (zero_row_filter_message(
-                {"Nama Barang": st.get("name_selected")})
-                or "Tidak ada data setelah filter.")
-            return out
+            return _empty_payload(
+                zero_row_filter_message(
+                    {"Nama Barang": st.get("name_selected")})
+                or "Tidak ada data setelah filter.", len(df))
 
         mode = st["mode"]
         hide_empty = st["hide_empty"]
@@ -190,17 +193,17 @@ class PivotEngineMixin:
                     values="NILAI",
                     aggfunc="sum",
                 )
-                pivot = pivot_raw.fillna(0)
+                # v3.23.5 — AUDIT FIX 1-c#7: infer_objects usai fillna
+                # (pandas 2.2 FutureWarning downcasting object —
+                # perilaku identik, bersih di bawah
+                # future.no_silent_downcasting).
+                pivot = pivot_raw.fillna(0).infer_objects(copy=False)
         except Exception as e:
-            out = dict(empty)
-            out["status"] = f"Error pivot: {e}"
-            return out
+            return _empty_payload(f"Error pivot: {e}")
 
         if pivot.empty:
-            out = dict(empty)
-            out["status"] = "Tidak ada data setelah pivot."
-            out["filtered_rows"] = len(df)
-            return out
+            return _empty_payload("Tidak ada data setelah pivot.",
+                                  len(df))
 
         # v3.6: urut KRONOLOGIS — hari negatif (bulan lalu) diurut -25 → -31
         # lalu 1..31 (ascending naif meletakkan -31 sebelum -25 = terbalik;
@@ -228,6 +231,18 @@ class PivotEngineMixin:
             return str(c)
 
         columns = [_col_id(c) for c in col_keys]
+        # v3.23.5 — AUDIT FIX 1-c#4 (defensive): id kolom duplikat
+        # (Tanggal campuran int -25 & string '-25') membuat red_cells/
+        # heat_cells ambigu & heading dobel — pipeline selalu koersi
+        # Tanggal Int64 (append1 LANGKAH 10), ini jalur data-kotor;
+        # duplikat diberi suffix pembanding.
+        _seen_cols: dict[str, int] = {}
+        for _ci, _cid in enumerate(columns):
+            if _cid in _seen_cols:
+                _seen_cols[_cid] += 1
+                columns[_ci] = f"{_cid}'{_seen_cols[_cid]}"
+            else:
+                _seen_cols[_cid] = 0
         # v3.16.0 — FIX (audit V3 P-9): sorted TANPA key meledak pada nama
         # barang campuran int+str (TypeError '<' not supported) → seluruh
         # tab pivot mati utk data itu; key=str stabil (identik utk data
@@ -264,9 +279,21 @@ class PivotEngineMixin:
         if mode == "tanggal" and "Tanggal" in getattr(
                 df_predate, "columns", []) and not df_predate.empty:
             _tall = pd.to_numeric(df_predate["Tanggal"], errors="coerce")
-            _tmin = _tall.min()
-            if pd.notna(_tmin) \
-                    and _chrono(st["tgl_start"]) > _chrono(_tmin):
+            # v3.23.5 — AUDIT FIX 1-c#1 (deep audit): minimum
+            # KRONOLOGIS, bukan numerik — min() numerik di blok negatif
+            # (-31) adalah hari TERAKHIR bulan lalu (kronologis
+            # TERBELAKANG di blok negatif), bukan hari terawal data:
+            # rentang mulai 26• (start=-26) dulu tak memicu matrix
+            # penuh pra-rentang → growth/COM kolom pertama KOSONG
+            # padahal konteks 25• tersedia (kontrak v3.17.0). Default
+            # -25 & start positif tak terpengaruh.
+            _cmin = None
+            for _v in _tall.dropna().unique():
+                _ck = _chrono(_v)
+                if _cmin is None or _ck < _cmin:
+                    _cmin = _ck
+            if _cmin is not None \
+                    and _chrono(st["tgl_start"]) > _cmin:
                 try:
                     # v3.11.59 — FIX (audit 3-a): TANPA fill_value — NaN
                     # = sel tanpa baris asli (presence utk _compute_com;
@@ -314,6 +341,7 @@ class PivotEngineMixin:
         for item in items:
             item_iid = f"item_{n_items_shown}"
             child_rows = []
+            item_rows_data = []
             # v3.2: SATU .loc per item (DataFrame metric×kolom) — bukan
             # satu .loc per (item × metric) — 10× lebih sedikit lookup
             try:
@@ -435,7 +463,13 @@ class PivotEngineMixin:
                         if _heat:
                             heat_cells.setdefault(_heat, []).append(
                                 (iid, _col_id(c)))
-                rows_data.append((iid, metric, False, metric, raw_vals))
+                # v3.23.5 — AUDIT FIX 1-c#2 (deep audit): baris anak
+                # di-BUFFER — parent item di-emit SEBELUM anaknya di
+                # rows_data (dulu anak menempel SEBELUM header item →
+                # export Excel menampilkan nama barang SETELAH 10 baris
+                # metricnya; tree_items sudah benar urutnya).
+                item_rows_data.append(
+                    (iid, metric, False, metric, raw_vals))
 
             if not child_rows:
                 continue  # item tanpa metric bernilai → sembunyikan parent
@@ -445,6 +479,7 @@ class PivotEngineMixin:
                                 "values": ["" for _ in columns],
                                 "tags": ("item_header",), "open": True}))
             rows_data.append((item_iid, item, True, None, None))
+            rows_data.extend(item_rows_data)
             tree_items.extend(child_rows)
             n_items_shown += 1
             n_rows += 1 + len(child_rows)
@@ -472,8 +507,20 @@ class PivotEngineMixin:
         - 'selisih_anomaly' fg+bg   → bg saja ('selisih_anomaly_bg');
           font merah dipasang per-cell pada nilai ≠ 0.
         """
+        # v3.23.5 — AUDIT FIX 1-c#5 (deep audit): koersi numerik guard
+        # — nilai string yang lolos pivot_table (grup satu-elemen) dulu
+        # TypeError '<' str vs int DI LUAR try/except pivot → seluruh
+        # tab mati; pipeline selalu koersi NILAI numeric, ini jalur
+        # defensif data kotor.
+        def _num(v):
+            try:
+                v = float(v)
+            except (TypeError, ValueError):
+                return None
+            return v if pd.notna(v) else None
+
         has_negative = any(
-            (row_data.get(t, 0) or 0) < 0 for t in tanggals
+            ((_num(row_data.get(t, 0)) or 0) or 0) < 0 for t in tanggals
         )
 
         if metric == "4.IN":
@@ -588,12 +635,14 @@ class PivotEngineMixin:
             return None
         if not np.isfinite(v) or v == 0.0:
             return None
+        # v3.23.5 — ambang dari konstanta modul GROWTH_HEAT_EDGES
+        e1, e2, e3 = GROWTH_HEAT_EDGES
         mag = abs(v)
-        if mag < 5.0:
+        if mag < e1:
             lvl = 1
-        elif mag < 25.0:
+        elif mag < e2:
             lvl = 2
-        elif mag < 100.0:
+        elif mag < e3:
             lvl = 3
         else:
             lvl = 4

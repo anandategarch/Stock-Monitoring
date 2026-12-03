@@ -1796,6 +1796,20 @@ class NominalRestoView(NominalRestoEngineMixin, tk.Frame):
         export_rows = []
         sub = sub.reset_index(drop=True)
         _nolalu = 0
+        # v3.23.5 — AUDIT FIX 1-g#2 (deep audit): FALLBACK satuan-drift
+        # dibatasi ke pasangan SEKARANG ber-PERSIS-SATU satuan (mirror
+        # lingkup _assign_lalu_column engine): pasangan multi-satuan
+        # (GR+PCS dua baris) dulu menarik rekaman lalu SATU-satuan VIA
+        # fallback PADA KEDUA baris → baris PCS cocok eksak + baris GR
+        # cocok fallback = rekaman yang sama TERHITUNG 2× di TOTAL
+        # popup (tabel kolom menampilkan 1× — popup ≠ tabel utk resto
+        # yang sama).
+        _sat_n = {}
+        for _i in range(len(sub)):
+            _rb = (_norm_resto_lalu(resto),
+                   _norm_name_lalu(sub.iloc[_i]["Nama Barang"]))
+            _sat_n[_rb] = _sat_n.get(_rb, 0) + 1
+        _single_rb = {rb for rb, n in _sat_n.items() if n == 1}
         # v3.9.45 — Σ per bulan ≥2 (hanya pasangan yang TAMPIL — join
         # kiri dari pasangan sekarang, pola TOTAL LALU utama)
         totals_extra = [0.0] * len(_maps_extra)
@@ -1811,9 +1825,11 @@ class NominalRestoView(NominalRestoEngineMixin, tk.Frame):
                       _norm_name_lalu(row["Nama Barang"]),
                       _norm_sat_lalu(row["Satuan"]))
             lrow = lalu_map.get(_key_l)
-            if lrow is None:
+            if lrow is None and _key_l[:2] in _single_rb:
                 # K-2/T-4 FALLBACK — satuan file ≠ satuan sekarang →
-                # kunci (resto, barang) bila tak ambigu (satu satuan)
+                # kunci (resto, barang) bila tak ambigu (satu satuan
+                # KEDUA sisi — v3.23.5: pasangan sekarang multi-satuan
+                # TIDAK boleh fallback, lihat precompute _single_rb)
                 lrow = lalu_fb.get(_key_l[:2])
             nom_lalu = lrow.get("Nominal Lalu") if lrow is not None \
                 else None
@@ -1823,7 +1839,7 @@ class NominalRestoView(NominalRestoEngineMixin, tk.Frame):
             vals_extra = []
             for _mi, _m in enumerate(_maps_extra):
                 _r = _m.get(_key_l)
-                if _r is None:
+                if _r is None and _key_l[:2] in _single_rb:
                     _r = _fb_extra[_mi].get(_key_l[:2]) \
                         if _mi < len(_fb_extra) else None
                 _v = _r.get("Nominal Lalu") if _r is not None else None
@@ -1898,15 +1914,15 @@ class NominalRestoView(NominalRestoEngineMixin, tk.Frame):
             # satuan TEPAT SEKALI (dulu baris GR & PCS pasangan multi-
             # satuan mencocokkan rekaman (resto, barang) yang sama →
             # nominal lalu terhitung 2×).
+            _rb_i = (_norm_resto_lalu(resto),
+                     _norm_name_lalu(sub.iloc[i]["Nama Barang"]))
             lrow = lalu_map.get(
-                (_norm_resto_lalu(resto),
-                 _norm_name_lalu(sub.iloc[i]["Nama Barang"]),
+                (_rb_i[0], _rb_i[1],
                  _norm_sat_lalu(sub.iloc[i]["Satuan"])))
-            if lrow is None:
-                # K-2/T-4 FALLBACK — drift satuan (satu-satuan tak ambigu)
-                lrow = lalu_fb.get((
-                    _norm_resto_lalu(resto),
-                    _norm_name_lalu(sub.iloc[i]["Nama Barang"])))
+            if lrow is None and _rb_i in _single_rb:
+                # K-2/T-4 FALLBACK — drift satuan (satu-satuan tak
+                # ambigu KEDUA sisi — v3.23.5 guard _single_rb)
+                lrow = lalu_fb.get(_rb_i)
             if lrow is not None:
                 v = lrow.get("Nominal Lalu")
                 try:

@@ -340,8 +340,12 @@ def _po_nomor_map_3243_build(rincian_po_df) -> dict:
             rincian_po_df["Cabang PO"].map(resto_from_cabang_po)),
         "_p": rincian_po_df["Nomor #"].astype(str).str.strip(),
     })
+    # v3.23.5 — AUDIT FIX 1-f#1 (deep audit): 'None' string ikut
+    # dikecualikan — safe_to_str mempertahankan blank sbg None lalu
+    # astype(str) → 'None' (guard lama hanya 'nan'): nomor PO None
+    # dulu bocor sbg literal 'None' ke sub-tab Saldo Sistem Minus.
     mask = ((det["_p"] != "")
-            & (det["_p"].str.lower() != "nan")
+            & (~det["_p"].str.lower().isin(["nan", "none"]))
             & (det["_r"] != ""))
     det = det[mask]
     if det.empty:
@@ -387,7 +391,7 @@ def po_status_map_3243(rincian_po_df) -> dict:
                 .astype(str).str.strip(),
     })
     mask = ((det["_s"] != "")
-            & (det["_s"].str.lower() != "nan")
+            & (~det["_s"].str.lower().isin(["nan", "none"]))
             & (det["_r"] != ""))
     det = det[mask]
     if det.empty:

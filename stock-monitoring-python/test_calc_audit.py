@@ -534,6 +534,174 @@ def sec_period() -> None:
           detect_data_period(df3) == (2021, 1), f"got={detect_data_period(df3)}")
 
 
+
+
+# ============================================================
+# §M pivot_engine — guard kronologis + urutan export (audit 1-c#1,#2,#8)
+# ============================================================
+def sec_pivot_engine() -> None:
+    section("M. pivot_engine — matrix pra-rentang & urutan rows_data (v3.23.5)")
+    from src.business.pivot_engine import PivotEngineMixin
+
+    class _P(PivotEngineMixin):
+        _cell_tags = True   # kontrak host Tk/Qt (flag per-cell tags)
+
+    # data: hari 25•..31• (negatif) + 1..2; |dev| = 10*|d|
+    rows = []
+    for d in list(range(-31, -24)) + [1, 2]:
+        rows.append({"Nama Barang": "GULA", "NAMA RESTO": "MLGPAR",
+                     "JENIS": "3.DEVIASI", "Tanggal": d,
+                     "NILAI": 10.0 * abs(d), "SATUAN": "GR"})
+        rows.append({"Nama Barang": "GULA", "NAMA RESTO": "MLGPAR",
+                     "JENIS": "1.SO", "Tanggal": d, "NILAI": 5.0,
+                     "SATUAN": "GR"})
+    df = pd.DataFrame(rows)
+    h = _P()
+    h.data = df
+
+    st = {"name_selected": None, "resto": "(All)", "source": "(All)",
+          "kategori": "", "tgl_start": -26, "tgl_end": 2,
+          "mode": "tanggal", "hide_empty": False}
+    payload = h._compute_payload(st)
+    # M1 — kolom pertama (26•) growth/COM kini DIHITUNG dari matrix
+    # penuh pra-rentang (dulu blank: guard numerik terbalik di blok
+    # negatif)
+    first_col = payload["columns"][0]
+    check("M1: guard kronologis — kolom pertama 26• terhitung",
+          first_col == "-26", f"first={first_col}")
+    growth_rows = [r for r in payload["rows_data"]
+                   if r[1] == "10.% Growth Deviasi" and r[3] is not None]
+    check("M2: baris growth hadir utk item",
+          len(growth_rows) >= 1, f"n={len(growth_rows)}")
+    if growth_rows:
+        vals = growth_rows[0][4]
+        # |dev(26•)|=260 vs |dev(25•)|=250 → +4%
+        check("M3: growth kolom pertama = +4,0% (konteks 25• dari matrix penuh)",
+              vals and abs(vals[0] - 4.0) < 1e-9, f"v0={vals[0] if vals else None}")
+    # M4 — rows_data: PARENT sebelum anak (dulu anak menempel duluan)
+    rd = payload["rows_data"]
+    par = [i for i, r in enumerate(rd) if r[2] is True]
+    check("M4: parent item mendahului baris metric-nya di rows_data",
+          len(par) == 1 and all(r[2] is False for r in rd[:par[0]]),
+          f"idx_parent={par}")
+    # M5 — default -25 tetap tanpa matrix penuh (start == min kronologis)
+    st2 = dict(st, tgl_start=-25)
+    p2 = h._compute_payload(st2)
+    g2 = [r for r in p2["rows_data"]
+          if r[1] == "10.% Growth Deviasi" and r[3] is not None]
+    check("M5: kolom pertama default -25 tetap kosong (tanpa konteks)",
+          g2 and (g2[0][4][0] is None or pd.isna(g2[0][4][0])),
+          f"v0={g2[0][4][0] if g2 else 'n/a'}")
+
+    # M6 — GROWTH_HEAT_EDGES kanonik (dulu konstanta mati di view)
+    from src.business import pivot_engine as pe
+    check("M6: _growth_heat_tag membaca GROWTH_HEAT_EDGES modul",
+          pe.GROWTH_HEAT_EDGES == (5.0, 25.0, 100.0)
+          and _P._growth_heat_tag(4.99) == "hm_pos_1"
+          and _P._growth_heat_tag(5.0) == "hm_pos_2"
+          and _P._growth_heat_tag(-100.0) == "hm_neg_4")
+
+
+# ============================================================
+# §N nominal/com_analisa/po_keterangan/in_selisih (audit 1-c#9, 1-g#1,#6,
+#    1-f#1,#2,#3)
+# ============================================================
+def sec_nominal_misc() -> None:
+    section("N. com_analisa t=1 + nominal SATUAN + PO None + B3 (v3.23.5)")
+
+    # N1 — com_analisa t=1 presence-aware (dulu base-0 garbage)
+    from src.business.com_analisa import _build_matrices
+    rows = []
+    # SO tercatat t=1 (100) & t=2; SA HANYA di t=2 (bukan t=1)
+    for t, so in ((1, 100.0), (2, 90.0)):
+        rows.append({"Nama Barang": "X", "NAMA RESTO": "R", "JENIS": "1.SO",
+                     "Tanggal": t, "NILAI": so, "SATUAN": "GR"})
+    rows.append({"Nama Barang": "X", "NAMA RESTO": "R",
+                 "JENIS": "SALDO AWAL", "Tanggal": 2, "NILAI": 55.0,
+                 "SATUAN": "GR"})
+    rows.append({"Nama Barang": "X", "NAMA RESTO": "R", "JENIS": "4.IN",
+                 "Tanggal": 1, "NILAI": 10.0, "SATUAN": "GR"})
+    rows.append({"Nama Barang": "X", "NAMA RESTO": "R",
+                 "JENIS": "8.BARANG KELUAR", "Tanggal": 1, "NILAI": 5.0,
+                 "SATUAN": "GR"})
+    m = _build_matrices(pd.DataFrame(rows))
+    check("N0: matrices terbangun", m is not None)
+    if m:
+        com = m["com"]
+        key = com.index[0]
+        # com(1) = penutupan SA? TIDAK ada SA t=1 → basis closing SO
+        # (tak ada SO negatif → NaN) → com(1) NaN (bukan -95 garbage).
+        # Parity pivot engine (oracle): '' pada t=1.
+        v1 = float(com.loc[key, 1]) if 1 in com.columns else float("nan")
+        check("N1: com(1) NaN saat SA t=1 absen & tanpa SO penutupan (dulu -95)",
+              pd.isna(v1), f"com(1)={v1}")
+        # varian dengan SO penutupan: tambah hari -28 ber-SO 40 →
+        # com(1) = 40 + 10 − 5 − 100 = -55
+        rows2 = rows + [{"Nama Barang": "X", "NAMA RESTO": "R",
+                         "JENIS": "1.SO", "Tanggal": -28, "NILAI": 40.0,
+                         "SATUAN": "GR"}]
+        m2 = _build_matrices(pd.DataFrame(rows2))
+        v1b = float(m2["com"].loc[m2["com"].index[0], 1])
+        check("N2: com(1) pakai SO penutupan 40 → -55 (bukan 0-based -95)",
+              abs(v1b - (-55.0)) < 1e-9, f"com(1)={v1b}")
+
+    # N3 — hitung_nominal_pairs tanpa kolom SATUAN (dulu KeyError →
+    # seluruh tab 💰 mati)
+    from src.business.nominal_common import hitung_nominal_pairs
+    d = pd.DataFrame([
+        {"Nama Barang": "GULA", "NAMA RESTO": "MLGPAR", "JENIS": "3.DEVIASI",
+         "Tanggal": 25, "NILAI": -5.0},
+    ])
+    try:
+        out = hitung_nominal_pairs(d, 25, {}, {})
+        check("N3: frame tanpa SATUAN → jalan (Satuan kosong, bukan KeyError)",
+              isinstance(out, pd.DataFrame) and len(out) == 1,
+              f"rows={len(out)}")
+    except KeyError as e:
+        check("N3: frame tanpa SATUAN → jalan (Satuan kosong, bukan KeyError)",
+              False, f"KeyError {e}")
+
+    # N4 — saldo_minus _fmt_num clamp
+    from src.business.saldo_minus_engine import _fmt_num as _sm_fmt
+    check("N4: saldo-minus -0.04 → '0,0' (bukan '(0,0)')",
+          _sm_fmt(-0.04) == "0,0" and _sm_fmt(-0.5) == "(0,5)"
+          and _sm_fmt(-1234.5) == "(1.234,5)")
+
+    # N5 — po_keterangan None tidak bocor sbg literal 'None'
+    from src.business.po_keterangan import po_nomor_map_3243, po_status_map_3243
+    rp = pd.DataFrame([
+        {"Nama Barang": "AIR", "Cabang PO": "1137.MLGPAR",
+         "Nomor #": None, "Status Pesanan Pembelian": None},
+        {"Nama Barang": "GULA", "Cabang PO": "1137.MLGPAR",
+         "Nomor #": "PO-1", "Status Pesanan Pembelian": "Menunggu diproses"},
+    ])
+    nm = po_nomor_map_3243(rp)
+    sm = po_status_map_3243(rp)
+    check("N5: None nomor/status tak jadi key/nilai 'None'",
+          nm.get(("AIR", "MLGPAR"), "") != "None"
+          and nm.get(("GULA", "MLGPAR")) == "PO-1"
+          and sm.get(("GULA", "MLGPAR")) == "Menunggu diproses"
+          and sm.get(("AIR", "MLGPAR"), "") != "None",
+          f"nm={nm} sm={sm}")
+
+    # N6 — B3 narasi minus gaya '-n' + lookup notes ternormalisasi
+    from src.business.in_selisih_engine import InSelisihEngineMixin
+
+    class _IS(InSelisihEngineMixin):
+        pass
+    out = pd.DataFrame([{
+        "Resto": "mlgpar", "Tanggal": 5, "Nama Barang": "Gula (V.20)",
+        "Barang Masuk": 10.0, "IN": 13.0, "Selisih IN": -3.0,
+    }])
+    notes = _IS()._build_audit_notes(out, None, basis_v310=False)
+    key = next(iter(notes.keys()), None)
+    check("N6: kunci notes ternormalisasi ('mlgpar'→'MLGPAR')",
+          key == ("MLGPAR", 5, "GULA (V.20)"), f"key={key}")
+    b3 = [n for n in (notes.get(key) or []) if n.startswith("Selisih IN")]
+    check("N7: B3 minus gaya '-3' (bukan '(3)') + arah IN>BM",
+          b3 and b3[0] == "Selisih IN -3 (IN 13 > BM 10)", f"b3={b3}")
+
+
 def main() -> int:
     print("=" * 64)
     print("  REGRESSION SUITE — DEEP AUDIT v3.23.5 (STAGE 1-2: PIPELINE + DEVIASI/RADAR)")
@@ -541,7 +709,8 @@ def main() -> int:
     t0 = pd.Timestamp.now()
     for fn in (sec_fn_4205, sec_fn_dbs, sec_fn_4217, sec_fn_4109,
                sec_fn_9901, sec_fn_rekap, sec_value_text, sec_kategori,
-               sec_period, sec_saldo_keys, sec_radar_guards, sec_cek_split):
+               sec_period, sec_saldo_keys, sec_radar_guards, sec_cek_split,
+               sec_pivot_engine, sec_nominal_misc):
         try:
             fn()
         except Exception:

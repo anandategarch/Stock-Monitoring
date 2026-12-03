@@ -462,8 +462,16 @@ class InSelisihEngineMixin:
         _notes = self._build_audit_notes(out, in_detail,
                                          basis_v310=False)
         if _notes:
+            # v3.23.5 — AUDIT FIX 1-f#2 (deep audit): lookup kunci di-
+            # NORMALISASI (mirror _add — pipeline fn_audit mengirim nama
+            # kanonik, tapi pemanggil dgn frame format-lama ('mlgpar',
+            # 'Gula (V.20)') dulu kehilangan SEMUA catatan B1-B5 senyap;
+            # kelas drift yang di-fixed M-2 di sisi build tapi tidak di
+            # sisi baca).
             out["Catatan Audit"] = [
-                _join_notes(vba, _notes.get((r, t, b)))
+                _join_notes(vba, _notes.get(
+                    (norm_nama_resto_key(str(r)), _tgl_key(t),
+                     norm_nama_barang_key(str(b)))))
                 for vba, r, t, b in zip(out["Catatan Audit"],
                                         out["Resto"], out["Tanggal"],
                                         out["Nama Barang"])
@@ -633,8 +641,14 @@ class InSelisihEngineMixin:
                     arah = (f"IN {_nz(ins[i])} > BM {_nz(bm[i])}"
                             if sel[i] < 0 else
                             f"BM {_nz(bm[i])} > IN {_nz(ins[i])}")
+                # v3.23.5 — AUDIT FIX 1-f#3 (deep audit): minus gaya
+                # '-n' di NARASI (mirror FIX P2 COM v3.10.1 — kurung
+                # akuntan tabel jadi aneh di kalimat; docstring baris
+                # B3 memang menuliskan 'Selisih IN −3').
+                _sel_txt = (f"-{_fmt_num(abs(sel[i]))}" if sel[i] < 0
+                            else _fmt_num(sel[i]))
                 _add(r, t, b,
-                     f"Selisih IN {_fmt_num(sel[i])} ({arah})")
+                     f"Selisih IN {_sel_txt} ({arah})")
         return notes
 
     # ---------------------------------------------- ANALISA MODE (v3.10)

@@ -262,7 +262,12 @@ def whitelist(config_path) -> list:
         _KAT_WL_CACHE = (cache_key, wl)
         return wl
     except (OSError, ValueError):
-        return []
+        # v3.23.5 — AUDIT FIX 1-g#7 (deep audit): error baca (izin /
+        # race dgn replace atomik) dulu mengembalikan [] → whitelist
+        # filter TAMPILKAN NOTHING senyap; default dipakai (error ≠
+        # "user mengosongkan whitelist" — file hilang saja memakai
+        # default di cabang atas).
+        return list(DEFAULT_KATEGORI_WHITELIST)
 
 
 # ============================================================

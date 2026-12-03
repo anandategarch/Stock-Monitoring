@@ -435,9 +435,19 @@ def hitung_nominal_pairs(data: pd.DataFrame | None, h: int,
     # v3.9.42 — audit 61-a P3: SATUAN dinormalkan SEBELUM groupby —
     # 'GR' vs 'GR ' dulu membuat 2 grup → 2 baris pasangan KEMBAR di
     # popup per-resto (Σ tetap benar tapi baris dobel membingungkan).
+    # v3.23.5 — AUDIT FIX 1-g#1 (deep audit): frame TANPA kolom SATUAN
+    # (schema sah — fn_rekap_mentah 'SO BULAN LALU' tanpa SATUAN;
+    # append1 LANGKAH 8 hanya membuat SATUAN bila sumber membawanya)
+    # dulu KeyError di groupby → SELURUH tab 💰 mati ("⚠ Gagal
+    # menghitung nominal: 'SATUAN'") padahal tab 📦 tetap jalan —
+    # guard mirror deviasi_engine (kolom kosong → Satuan '-' → harga
+    # 41.09 langsung, jalur blank-satuan yang sama).
     if "SATUAN" in dev.columns:
         dev["SATUAN"] = dev["SATUAN"].map(
             lambda v: norm_sat(v) if norm_sat(v) else "")
+    else:
+        dev = dev.copy()
+        dev["SATUAN"] = ""
 
     grouped = (dev.groupby(["Nama Barang", "NAMA RESTO", "SATUAN"],
                            as_index=False, dropna=False)["NILAI"].sum())
