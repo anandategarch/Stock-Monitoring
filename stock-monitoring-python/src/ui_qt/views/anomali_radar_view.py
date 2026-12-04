@@ -178,7 +178,8 @@ class AnomaliRadarViewQt(QWidget):
         self._table.double_clicked.connect(self._on_double)
         self._table.setup_header_filters(
             [c[0] for c in COLUMNS if c[0] != "✓"],
-            self._on_header_filter, lambda c: self._col_sel.get(c))
+            self._on_header_filter, lambda c: self._col_sel.get(c),
+            self._hf_values)
         # v3.23.5 — AUDIT FIX 2-a#10: context-menu deep-link 'Buka di
         # Deviasi GR' (parity Tk app.py focus_pair — dulu fokus
         # _consume_pending_focus ada tapi TAK PERNAH ada produsen di
@@ -368,6 +369,39 @@ class AnomaliRadarViewQt(QWidget):
     def _on_header_filter(self, col: str, values) -> None:
         self._col_sel[col] = values
         self._apply_filters()
+
+    def _hf_values(self, col: str) -> list | None:
+        """v3.23.10 — provider nilai popup ⧩ (AutoFilter Excel; parity
+        deviasi _hf_values v3.23.9).
+
+        Daftar nilai = nilai TERFORMAT ``disp`` dari baris anomali yang
+        lolos filter LAIN (kategori + ⧩ kolom lain; kolom ``col``
+        sendiri DIKECUALIKAN). Tanpa provider, popup membaca df model =
+        hasil filter AKTIF termasuk filter kolom sendiri → setelah
+        memfilter satu kolom, nilai lain LENYAP dari popup (bug P0
+        v3.23.9 di deviasi — kini menular ke semua tab non-deviasi).
+        Return None = fallback df model (belum ada deteksi).
+        """
+        if not self._rows_all:
+            return None
+        rows = self._rows_all
+        if self._kategori_sel:
+            rows = [r for r in rows
+                    if _kategori_match(r.get("kategori", ""),
+                                       self._kategori_sel)]
+        for c, sel in self._col_sel.items():
+            if c == col or sel is None:
+                continue
+            want = {str(x) for x in sel}
+            rows = [r for r in rows
+                    if str(r.get("disp", {}).get(c, "")) in want]
+        if col not in {c[0] for c in COLUMNS}:
+            return None
+        counts: dict[str, int] = {}
+        for r in rows:
+            d = str(r.get("disp", {}).get(col, "") or "")
+            counts[d] = counts.get(d, 0) + 1
+        return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
 
     def _reset_filter(self) -> None:
         self._col_sel = {}

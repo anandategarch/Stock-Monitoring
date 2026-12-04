@@ -120,7 +120,8 @@ class FollowUpViewQt(QWidget):
         self._table.double_clicked.connect(self._on_double)
         self._table.setup_header_filters(
             [c[0] for c in self.engine.COLUMNS if c[0] != "✓"],
-            self._on_header_filter, lambda c: self._col_sel.get(c))
+            self._on_header_filter, lambda c: self._col_sel.get(c),
+            self._hf_values)
         cl.addWidget(self._table, 1)
         root.addWidget(self._card, 1)
         self._empty = EmptyState(
@@ -214,6 +215,10 @@ class FollowUpViewQt(QWidget):
         model.set_highlight_cells(hl)
 
         # filter ⧩ lokal
+        # v3.23.10 — simpan snapshot PRA-filter utk provider popup
+        # (_hf_values) — tanpa ini popup hanya melihat hasil filter
+        # AKTIF (nilai lain lenyap, bug P0 v3.23.9-parity).
+        self._fu_df_all = df
         for col, sel in self._col_sel.items():
             if col in df.columns and sel is not None:
                 df = df[df[col].astype(str).isin([str(x) for x in sel])]
@@ -310,6 +315,33 @@ class FollowUpViewQt(QWidget):
     def _on_header_filter(self, col: str, values) -> None:
         self._col_sel[col] = values
         self._refresh()
+
+    def _hf_values(self, col: str) -> list | None:
+        """v3.23.10 — provider nilai popup ⧩ (AutoFilter Excel; parity
+        deviasi _hf_values v3.23.9).
+
+        Daftar nilai dari snapshot PRA-filter (_fu_df_all — dibangun
+        di _refresh sebelum loop ⧩) yang lolos filter LAIN (kolom
+        ``col`` sendiri DIKECUALIKAN). Matching = astype(str).isin —
+        PERSIS semantik filter ⧩ followup (nilai mentah string, bukan
+        label terformat). Return None = fallback df model (store
+        kosong / belum render).
+        """
+        df = getattr(self, "_fu_df_all", None)
+        if df is None or df.empty or col not in df.columns:
+            return None
+        f = df
+        for c, sel in self._col_sel.items():
+            if c == col or sel is None or c not in f.columns:
+                continue
+            f = f[f[c].astype(str).isin([str(x) for x in sel])]
+        if f is None or f.empty:
+            return []   # empty-state popup (bukan 'semua terpilih')
+        vc = f[col].astype(str).value_counts(dropna=False)
+        out: list[tuple[str, int]] = []
+        for val, n in vc.items():
+            out.append(("" if val is None else str(val), int(n)))
+        return out
 
     # ------------------------------------------------------------
     def _closing_key(self):

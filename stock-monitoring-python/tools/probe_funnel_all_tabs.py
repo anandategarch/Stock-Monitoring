@@ -87,6 +87,64 @@ def main() -> int:
     restos = sorted(df["NAMA RESTO"].unique())
     df.loc[df["NAMA RESTO"] == restos[0], "NAMA RESTO"] = "R-ALPHA"
     df.loc[df["NAMA RESTO"] == restos[1], "NAMA RESTO"] = "R-BETA"
+    # v3.23.10 — multi-satuan (parity deep test): R-ALPHA=PCS, R-BETA=
+    # BOTOL utk tab PCS berdata; resto lain tetap GR.
+    df.loc[df["NAMA RESTO"] == "R-ALPHA", "SATUAN"] = "PCS"
+    df.loc[df["NAMA RESTO"] == "R-BETA", "SATUAN"] = "BOTOL"
+    # v3.23.10 — engine Saldo Sistem Minus membuang pasangan ber-SOURCE
+    # KIRIMAN 'Internal' (hanya Eksternal/Campuran/kosong tampil);
+    # tandai 2 resto Eksternal supaya tab t3 berdata utk E2E provider.
+    if "SOURCE KIRIMAN" in df.columns:
+        df.loc[df["NAMA RESTO"].isin(
+            ["R-ALPHA", "R-BETA", restos[2]]), "SOURCE KIRIMAN"] = "Eksternal"
+    # v3.23.10 — Rincian PO sintetis (2 cabang × 3 PO × 2 item)
+    po_df = pd.DataFrame({
+        "Nomor #": [f"PO-{i:03d}" for i in range(1, 7)],
+        "Tanggal": pd.to_datetime(
+            ["2026-01-05", "2026-01-06", "2026-01-07",
+             "2026-01-08", "2026-01-09", "2026-01-10"]),
+        "Cabang PO": ["1370.R-ALPHA", "1370.R-ALPHA", "1370.R-ALPHA",
+                      "9999.R-BETA", "9999.R-BETA", "7777.GAMMA"],
+        "Status Pesanan Pembelian": ["Menunggu diproses", "Selesai",
+                                     "Menunggu diproses", "Selesai",
+                                     "Dibatalkan", "Selesai"],
+        "Pemasok": ["PT Sumber", "PT Sumber", "CV Maju",
+                    "PT Sumber", "CV Maju", "PT Sumber"],
+        "Nama Barang": ["Gula", "Gula", "Teh", "Kopi", "Teh", "Gula"],
+        "Satuan": ["GR", "GR", "PCS", "GR", "PCS", "GR"],
+        "Kuantitas": [10.0, 5.5, 120.0, 8.0, 60.0, 12.5],
+        "Keterangan PO": ["reguler", "reguler", "khusus",
+                          "reguler", "khusus", "reguler"],
+        "Tgl/Jam Pembuatan IT": pd.to_datetime(
+            ["2026-01-04 09:00"] * 6),
+    })
+    # v3.23.10 — audit df sintetis utk tab Rekap Selisih IN (schema
+    # fn_audit: lihat in_selisih_engine._compute_base). PASANGAN diambil
+    # dari append1 NYATA supaya merge KATEGORI (_ensure_maps) mengenali
+    # dan filter default KATEGORI tidak membuang semua baris; Selisih
+    # Harian variasi (0 & ≠0 utk only_selisih).
+    _pairs = df[["Nama Barang", "NAMA RESTO"]].drop_duplicates()
+    _rs = [r for r in _pairs["NAMA RESTO"].unique() if r != "R-ALPHA"][:2]
+    _p = pd.concat(
+        [_pairs[_pairs["NAMA RESTO"] == r].head(2)
+         for r in (["R-ALPHA"] + _rs)]).reset_index(drop=True)
+    aud = pd.DataFrame({
+        "Resto": _p["NAMA RESTO"].tolist(),
+        "Tanggal": [24, 25, 25, 26, 24, 26],
+        "Nama Item": _p["Nama Barang"].tolist(),
+        "Hasil SO": [8.0, 6.5, 4.0, 7.0, 3.0, 5.5],
+        "Qty BM Rekap": [10.0, 6.5, 4.0, 7.0, 3.0, 5.5],
+        "Penerimaan Sistem": [9.5, 6.0, 4.0, 7.0, 3.0, 5.0],
+        "Selisih Harian": [0.5, 0.5, 0.5, 0.0, 0.5, 0.5],
+        "Saldo Kumulatif": [0.5, 1.0, 1.0, 1.0, 1.0, 1.5],
+        "Status Analisis Audit": ["SELISIH", "SELISIH", "SISTEM",
+                                  "SISTEM", "SISTEM", "SELISIH"],
+        "Detail & Catatan Audit": ["c-a", "c-b", "", "", "", "c-c"],
+    })
+    audit_result = {
+        "df": aud, "df_bulan_ini": aud,
+        "harga_map": {}, "konversi_map": {}, "saldo_sistem_map": {},
+    }
     win = MainWindow()
     win.show()
     win.resize(1366, 800)
@@ -107,21 +165,27 @@ def main() -> int:
         pump(30)
         return not dev._busy and not getattr(dev, "_pending", False)
 
-    win.ctx.set_dataset(df, pd.DataFrame(), pd.DataFrame(), None)
+    # PO dimuat LANGSUNG ke view rincian saat E2E (bukan via ctx —
+    # ctx.rincian_po_df terisi justru MENGUBAH hasil engine Saldo
+    # Sistem Minus t3: pasangan ber-sumber PO diklasifikasi ulang dan
+    # "dibuang sumber (Internal)" → t3 kosong; dgn ctx kosong t3 utuh).
+    win.ctx.set_dataset(df, pd.DataFrame(), pd.DataFrame(), audit_result)
     dev = win._views["dev_gr"]
     pcs = win._views["dev_pcs"]
     check("render awal GR+PCS selesai",
           wait_settled(dev) and wait_settled(pcs))
 
-    # Seed Follow Up via jalur user (centang ✓ baris pertama GR)
+    # Seed Follow Up via jalur user (centang ✓ 6 baris GR — supaya
+    # tab Follow Up berdata multi-resto utk E2E provider)
     win._go_tab("dev_gr")
     pump(60)
     model = dev._table.model_()
     df_dev = model.dataframe
     col_check = list(df_dev.columns).index("✓")
-    model.setData(model.index(0, col_check), Qt.CheckState.Checked,
-                  Qt.ItemDataRole.CheckStateRole)
-    pump(120)
+    for _r in range(6):
+        model.setData(model.index(_r, col_check), Qt.CheckState.Checked,
+                      Qt.ItemDataRole.CheckStateRole)
+    pump(200)
 
     # ----------------------------------------------------------------
     # Helper klik nyata pada funnel di header tabel
@@ -281,86 +345,161 @@ def main() -> int:
                           + probe_table("pivot/main", pv._tbl_main))
 
     # ----------------------------------------------------------------
-    # Skenario E2E dev_gr: klik nyata → centang → Selesai → hasil
+    # Skenario E2E PER TAB (klik nyata penuh): buka popup → kunci 1
+    # nilai → Selesai nyata → tabel BERUBAH → buka ulang: alternatif
+    # tetap tersedia → GANTI seleksi TANPA reset → tabel berubah lagi.
     # ----------------------------------------------------------------
-    print("\n  --- Skenario E2E dev_gr (klik nyata penuh) ---")
-    go("dev_gr")
-    wait_settled(dev)
-    tbl = dev._table
-    cols = [tbl.model().column_name(i)
-            for i in range(tbl.model().columnCount())]
-    logical = cols.index("Resto")
-    opened, pop, _stayed, _n_items, detail = click_funnel(tbl, logical)
-    check("E2E: popup Resto terbuka via klik", opened, detail)
-    if opened:
-        # centang HANYA satu resto (uncheck sisanya) via klik indikator nyata
-        target = None
-        for i in range(pop._list.count()):
-            it = pop._list.item(i)
-            if it.text().startswith("R-ALPHA"):
-                target = i
-                break
-        if target is None:
-            # pilih item ke-2 apa adanya
-            target = 1 if pop._list.count() > 1 else 0
-        n_before = len(tbl.model_().dataframe)
-        # uncheck semua dulu (kecuali target) via klik centang nyata
-        for i in range(pop._list.count()):
-            if i == target:
-                continue
-            it = pop._list.item(i)
-            if it.checkState() == Qt.CheckState.Checked:
-                click_list_item(pop, i)
-        check("E2E: seleksi dikunci 1 resto",
-              pop._list.item(target).checkState() == Qt.CheckState.Checked
-              and sum(1 for i in range(pop._list.count())
-                      if pop._list.item(i).checkState()
-                      == Qt.CheckState.Checked) == 1)
-        # klik Selesai nyata
-        ok_btn: QPushButton | None = None
+    print("\n  --- Skenario E2E per tab (klik nyata penuh) ---")
+
+    def wait_view(v, timeout: float = 40.0) -> bool:
+        t0 = time.perf_counter()
+        while getattr(v, "_busy", False) or getattr(v, "_pending", False):
+            pump(15)
+            if time.perf_counter() - t0 > timeout:
+                return False
+        pump(40)
+        return True
+
+    def click_btn(pop, prefix: str) -> None:
+        ok_btn = None
         for w in pop.findChildren(QPushButton):
-            if w.text().startswith("Selesai"):
+            if w.text().startswith(prefix):
                 ok_btn = w
                 break
-        if ok_btn:
-            bpt = QPointF(ok_btn.rect().center())
-            bg = QPointF(ok_btn.mapToGlobal(ok_btn.rect().center()))
-            ev = QMouseEvent(QEvent.Type.MouseButtonPress, bpt, bg,
-                             Qt.MouseButton.LeftButton,
-                             Qt.MouseButton.LeftButton,
-                             Qt.KeyboardModifier.NoModifier)
-            QApplication.sendEvent(ok_btn, ev)
-            ev = QMouseEvent(QEvent.Type.MouseButtonRelease, bpt, bg,
-                             Qt.MouseButton.LeftButton,
-                             Qt.MouseButton.NoButton,
-                             Qt.KeyboardModifier.NoModifier)
-            QApplication.sendEvent(ok_btn, ev)
-            pump(30)
-        wait_settled(dev)
-        n_after = len(tbl.model_().dataframe)
-        check("E2E: hasil tabel BERUBAH oleh seleksi",
-              n_after < n_before and n_after > 0,
-              f"{n_before} → {n_after} baris")
-        # buka ulang popup: nilai alternatif tetap tersedia?
-        opened2, pop2, stayed2, n2, _ = click_funnel(tbl, logical)
-        check("E2E: popup bisa dibuka ulang", opened2 and stayed2,
-              f"items={n2}")
-        if opened2:
-            n_checked = sum(1 for i in range(pop2._list.count())
-                             if pop2._list.item(i).checkState()
-                             == Qt.CheckState.Checked)
-            check("E2E: nilai alternatif TETAP tersedia (tidak lenyap)",
-                  n2 > 1 and n_checked == 1,
-                  f"total={n2} tercentang={n_checked}")
-            esc_close(pop2)
+        if ok_btn is None:
+            return
+        bpt = QPointF(ok_btn.rect().center())
+        bg = QPointF(ok_btn.mapToGlobal(ok_btn.rect().center()))
+        btn = Qt.MouseButton.LeftButton
+        mod = Qt.KeyboardModifier.NoModifier
+        for typ, ob in ((QEvent.Type.MouseButtonPress, btn),
+                        (QEvent.Type.MouseButtonRelease,
+                         Qt.MouseButton.NoButton)):
+            QApplication.sendEvent(
+                ok_btn, QMouseEvent(typ, bpt, bg, btn, ob, mod))
+        pump(20)
+
+    def n_checked(pop) -> int:
+        return sum(1 for i in range(pop._list.count())
+                   if pop._list.item(i).checkState()
+                   == Qt.CheckState.Checked)
+
+    def e2e(label: str, table, col: str, view, reset_fn) -> None:
+        cols_t = [table.model().column_name(i)
+                  for i in range(table.model().columnCount())]
+        if col not in cols_t:
+            check(f"{label}: E2E {col} — SKIP (kolom tak ada)", True,
+                  f"kolom={col}")
+            return
+        logical = cols_t.index(col)
+        if table.isColumnHidden(logical):
+            check(f"{label}: E2E {col} — SKIP (kolom tersembunyi)", True)
+            return
+        n_before = len(table.model_().dataframe)
+        opened, pop, stayed, n_items, detail = click_funnel(table, logical)
+        if not check(f"{label}: popup {col} terbuka & bertahan",
+                     opened and stayed, detail):
+            return
+        if n_items < 2:
+            check(f"{label}: E2E {col} SKIP jujur (<2 nilai: {n_items}) "
+                  "— tak bisa buktikan pergantian seleksi", True)
+            esc_close(pop)
             try:
-                pop2.deleteLater()
+                pop.deleteLater()
             except RuntimeError:
                 pass
-        try:
-            pop.deleteLater()
-        except RuntimeError:
-            pass
+            return
+        # --- kunci nilai PERTAMA (uncheck lainnya via klik indikator) ---
+        for i in range(1, pop._list.count()):
+            if pop._list.item(i).checkState() == Qt.CheckState.Checked:
+                click_list_item(pop, i)
+        check(f"{label}: seleksi dikunci 1 nilai",
+              n_checked(pop) == 1
+              and pop._list.item(0).checkState()
+              == Qt.CheckState.Checked)
+        click_btn(pop, "Selesai")
+        wait_view(view)
+        n_mid = len(table.model_().dataframe)
+        check(f"{label}: tabel BERUBAH oleh seleksi",
+              0 < n_mid < n_before, f"{n_before} → {n_mid} baris")
+        # --- buka ulang: alternatif TETAP tersedia (bug P0 lama) ---
+        opened2, pop2, stayed2, n2, _d2 = click_funnel(table, logical)
+        check(f"{label}: popup dibuka ulang & alternatif TETAP tersedia",
+              opened2 and stayed2 and n2 >= n_items
+              and n_checked(pop2) == 1,
+              f"items={n2} tercentang={n_checked(pop2)}")
+        if not opened2:
+            return
+        _vals_mid = None
+        _mdf = table.model_().dataframe
+        if col in _mdf.columns:
+            _vals_mid = sorted({str(v) for v in _mdf[col].tolist()})
+
+        # --- GANTI seleksi TANPA reset seluruh tabel ---
+        click_list_item(pop2, 0)    # lepas nilai pertama
+        if pop2._list.item(1).checkState() != Qt.CheckState.Checked:
+            click_list_item(pop2, 1)
+        check(f"{label}: seleksi DIGANTI (nilai lain, tanpa reset)",
+              n_checked(pop2) == 1
+              and pop2._list.item(1).checkState()
+              == Qt.CheckState.Checked)
+        click_btn(pop2, "Selesai")
+        wait_view(view)
+        n_after = len(table.model_().dataframe)
+
+        def _col_vals():
+            mdf = table.model_().dataframe
+            if col in mdf.columns:
+                return sorted({str(v) for v in mdf[col].tolist()})
+            return None
+        # bukti perubahan berbasis KONTEN (dua nilai bisa punya jumlah
+        # baris sama — 200/10 resto = 20 baris tiap resto — jumlah saja
+        # tak bisa membedakan; nilai kolom pasti berbeda).
+        check(f"{label}: tabel berubah LAGI tanpa reset seluruh tabel",
+              n_after > 0
+              and (n_after != n_mid or _col_vals() != _vals_mid),
+              f"{n_mid} → {n_after} baris · vals={_col_vals()}")
+        esc_close(pop2)
+        for _p in (pop2, pop):
+            try:
+                _p.deleteLater()
+            except RuntimeError:
+                pass
+        reset_fn()
+        wait_view(view)
+        check(f"{label}: filter dilepas (reset_fn) — tabel pulih",
+              len(table.model_().dataframe) >= n_after,
+              f"{len(table.model_().dataframe)} baris")
+
+    e2e("dev_gr", dev._table, "Resto", dev, dev._reset_filter)
+    e2e("dev_pcs", pcs._table, "Resto", pcs, pcs._reset_filter)
+    radar_v = win._views["radar"]
+    e2e("radar", radar_v._table, "Resto", radar_v, radar_v._reset_filter)
+    isv = win._views["in_selisih"]
+    e2e("in_selisih", isv._table, "Resto", isv, isv._reset)
+    nom = win._views["nominal"]
+    e2e("nominal/t1", nom._tbl1, "Resto", nom,
+        lambda: nom._on_hf1("Resto", None))
+    nom._tabs.setCurrentIndex(1)
+    pump(120)
+    e2e("nominal/t2", nom._tbl2, "Resto", nom,
+        lambda: nom._on_hf2("Resto", None))
+    nom._tabs.setCurrentIndex(2)
+    pump(120)
+    e2e("nominal/t3", nom._tbl3, "Resto", nom,
+        lambda: nom._on_hf3("Resto", None))
+    fu = win._views["followup"]
+    e2e("followup", fu._table, "Resto", fu,
+        lambda: fu._on_header_filter("Resto", None))
+    rin = win._views["rincian"]
+    # muat PO sintetis LANGSUNG ke view rincian (API pipeline — jalur
+    # load_data yang sama dgn data_ready; ctx sengaja kosong, lihat
+    # catatan di persiapan dataset).
+    rin.load_data(po_df)
+    wait_view(rin)
+    pump(200)
+    e2e("rincian", rin._table, "Nama Resto", rin,
+        lambda: rin._on_header_filter("Nama Resto", None))
 
     # ----------------------------------------------------------------
     print("\n" + "=" * 64)

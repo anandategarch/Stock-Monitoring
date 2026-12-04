@@ -12,6 +12,7 @@ v3.21.1 AUDIT FIX (deep audit migrasi):
 from __future__ import annotations
 
 import logging
+import math
 
 import pandas as pd
 from PySide6.QtWidgets import (
@@ -23,11 +24,16 @@ from PySide6.QtWidgets import (
 )
 
 from src.business.rincian_po_engine import (
+    COL_SRC,
     PO_COLUMNS,
 )
 from src.business.rincian_po_engine import (
     RincianPoEngineMixin as TkRincian,  # v3.23.0 — engine murni (DECOUPLING P1)
 )
+
+# v3.23.10 — helper provider popup ⧩ (parity rantai filter
+# _prepare_rows: combo cabang/status + ⧩ + pemetaan COL_SRC)
+from src.business.widgets_base import filter_disp_mask as _filter_disp_mask
 
 from ..widgets import (
     Card,
@@ -112,7 +118,7 @@ class RincianPoViewQt(QWidget):
         self._table.setSortingEnabled(False)
         self._table.setup_header_filters(
             self._COLS, self._on_header_filter,
-            lambda c: self._col_sel.get(c))
+            lambda c: self._col_sel.get(c), self._hf_values)
         cl.addWidget(self._table, 1)
         self._footer = QLabel("Belum ada data.")
         self._footer.setObjectName("hint")
@@ -200,6 +206,50 @@ class RincianPoViewQt(QWidget):
     def _on_header_filter(self, col: str, values) -> None:
         self._col_sel[col] = values
         self._refresh()
+
+    def _hf_values(self, col: str) -> list | None:
+        """v3.23.10 — provider nilai popup ⧩ (AutoFilter Excel; parity
+        deviasi _hf_values v3.23.9).
+
+        Daftar nilai = nilai TERFORMAT dari baris yang lolos filter LAIN
+        (combo Cabang PO / Status + ⧩ kolom lain dengan pemetaan COL_SRC;
+        kolom ``col`` sendiri DIKECUALIKAN) — replay PERSIS urutan &
+        semantik engine._prepare_rows. Tanpa provider, popup membaca df
+        model = hasil filter AKTIF termasuk filter kolom sendiri →
+        nilai lain lenyap dari popup (bug P0 v3.23.9). Return None =
+        fallback (belum ada data PO).
+        """
+        eng = self.engine
+        df = eng.data
+        if df is None or df.empty:
+            return None
+        try:
+            for c, val in (("Cabang PO", self._cabang),
+                           ("Status Pesanan Pembelian", self._status)):
+                if val and val != "(All)" and c in df.columns:
+                    df = df[df[c].astype(str) == val]
+            for c, sel in self._col_sel.items():
+                if c == col or sel is None:
+                    continue
+                src = "Nomor #" if c == "#0" else COL_SRC.get(c, c)
+                if src in df.columns:
+                    fmt = eng._format_col_series(c, df[src])
+                    df = df[_filter_disp_mask(fmt, sel)]
+            src = "Nomor #" if col == "#0" else COL_SRC.get(col, col)
+            if src not in df.columns:
+                return []
+            fmt = eng._format_col_series(col, df[src])
+        except (KeyError, TypeError, ValueError):
+            return None
+        if df is None or df.empty:
+            return []   # empty-state popup (bukan 'semua terpilih')
+        vc = fmt.value_counts(dropna=False)
+        out: list[tuple[str, int]] = []
+        for val, n in vc.items():
+            disp = "" if val is None or (
+                isinstance(val, float) and math.isnan(val)) else str(val)
+            out.append((disp, int(n)))
+        return out
 
     def _reset_filter(self) -> None:
         self._col_sel = {}

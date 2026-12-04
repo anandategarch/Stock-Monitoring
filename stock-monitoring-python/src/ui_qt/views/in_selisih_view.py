@@ -23,6 +23,7 @@ v3.21.1 AUDIT FIX (deep audit migrasi):
 from __future__ import annotations
 
 import logging
+import math
 from typing import ClassVar
 
 import pandas as pd
@@ -55,6 +56,9 @@ from .common import payload_to_df
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt.inselisih")
 
+# v3.23.10 — helper provider popup ⧩ (parity rantai filter
+# _prepare_rows: rentang tanggal + ⧩ + Resto + only-selisih)
+from src.business.export_sheets import tgl_range_mask as _tgl_range_mask
 from src.business.in_selisih_engine import (
     _STATUS_TAG,
     _STATUS_TAG_CFG,
@@ -63,6 +67,8 @@ from src.business.in_selisih_engine import (
 from src.business.in_selisih_engine import (
     InSelisihEngineMixin as TkInSelisih,  # v3.23.0 — engine murni (DECOUPLING P1)
 )
+from src.business.in_selisih_engine import _format_col_values as _fmt_col_vals
+from src.business.widgets_base import filter_disp_mask as _filter_disp_mask
 
 # Warna status per LABEL (fg, bg) — mirror VBA ApplyStatusFormat
 # (audit: dulu fg saja + palet salah — baris DEVIASI MURNI kehilangan
@@ -217,7 +223,7 @@ class InSelisihViewQt(QWidget):
         self._table.double_clicked.connect(self._on_double)
         self._table.setup_header_filters(
             [c[0] for c in COLUMNS], self._on_header_filter,
-            lambda c: self._col_sel.get(c))
+            lambda c: self._col_sel.get(c), self._hf_values)
         cl.addWidget(self._table, 1)
         self._footer = QLabel("Belum ada data.")
         self._footer.setObjectName("hint")
@@ -399,6 +405,59 @@ class InSelisihViewQt(QWidget):
     def _on_header_filter(self, col: str, values) -> None:
         self._col_sel[col] = values
         self._refresh()
+
+    def _hf_values(self, col: str) -> list | None:
+        """v3.23.10 — provider nilai popup ⧩ (AutoFilter Excel; parity
+        deviasi _hf_values v3.23.9).
+
+        Daftar nilai = nilai TERFORMAT dari baris yang lolos filter LAIN
+        (rentang tanggal + ⧩ kolom lain + filter Resto + checkbox 'Hanya
+        Selisih ≠ 0'; kolom ``col`` sendiri DIKECUALIKAN) — replay PERSIS
+        urutan & semantik engine._prepare_rows supaya popup = AutoFilter
+        Excel. Tanpa provider, popup membaca df model = hasil filter
+        AKTIF termasuk filter kolom sendiri → nilai lain lenyap dari
+        popup (bug P0 v3.23.9). Return None = fallback (base belum
+        terhitung / data kosong).
+        """
+        eng = self.engine
+        base = getattr(eng, "_cached_base", None)
+        if base is None or getattr(base, "empty", True):
+            return None
+        rng = self._validated_range()
+        if rng is None:
+            return None
+        f = base
+        try:
+            f = f[_tgl_range_mask(f["Tanggal"], rng[0], rng[1])]
+            # ⧩ kolom lain (Resto diterapkan SETELAH — parity engine)
+            for c, sel in self._col_sel.items():
+                if c == col or sel is None or c == "Resto":
+                    continue
+                if c in f.columns:
+                    fmt = _fmt_col_vals(c, f[c])
+                    f = f[_filter_disp_mask(fmt, sel)]
+            resto_sel = None if col == "Resto" \
+                else self._col_sel.get("Resto")
+            if resto_sel is not None and "Resto" in f.columns:
+                fmt_r = _fmt_col_vals("Resto", f["Resto"])
+                f = f[_filter_disp_mask(fmt_r, resto_sel)]
+            if (self._chk.isChecked() and "Selisih IN" in f.columns
+                    and col != "Selisih IN"):
+                sv = pd.to_numeric(f["Selisih IN"],
+                                   errors="coerce").fillna(0)
+                f = f[sv != 0]
+        except (KeyError, TypeError, ValueError):
+            return None
+        if f is None or f.empty or col not in f.columns:
+            return []   # empty-state popup (bukan 'semua terpilih')
+        fmt = _fmt_col_vals(col, f[col])
+        vc = fmt.value_counts(dropna=False)
+        out: list[tuple[str, int]] = []
+        for val, n in vc.items():
+            disp = "" if val is None or (
+                isinstance(val, float) and math.isnan(val)) else str(val)
+            out.append((disp, int(n)))
+        return out
 
     def _reset(self) -> None:
         self._col_sel = {}
