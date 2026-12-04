@@ -99,6 +99,12 @@ QT_QPA_PLATFORM=offscreen "$PY" test_zoom_fit.py || _rc=$?
 # mode CEK Lengkap + separator grup + zebra per-grup + cache interaksi)
 echo "[test] menjalankan: $PY test_header_ux_perf.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_header_ux_perf.py || _rc=$?
+
+# v3.23.9 — suite deep filter ⧩ + visibilitas kolom (provider nilai
+# popup AutoFilter Excel + kontrak Esc/Selesai/klik-luar + satu sumber
+# kebenaran visibilitas + race worker)
+echo "[test] menjalankan: $PY test_filter_column_deep.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_filter_column_deep.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

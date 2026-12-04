@@ -25,6 +25,7 @@ Fitur yang dipertahankan (parity audit):
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Callable
 from typing import ClassVar
 
@@ -99,6 +100,9 @@ class DeviasiEngine:
     _compute_pivot = TkDeviasi._compute_pivot
     _prepare_rows = TkDeviasi._prepare_rows
     _filtered_pivot = TkDeviasi._filtered_pivot
+    # v3.23.9 — varian MURNI (state eksplisit via dict) utk popup ⧩ Qt:
+    # engine headless tidak punya _col_sel/_kategori_sel milik view Tk.
+    _filtered_pivot_st = TkDeviasi._filtered_pivot_st
     _default_h_from_data = TkDeviasi._default_h_from_data
     _col_display_name = TkDeviasi._col_display_name
     _legacy_fp_index = TkDeviasi._legacy_fp_index
@@ -502,7 +506,6 @@ class DeviasiViewQt(QWidget):
         self._cek_sel: set[str] | None = None
         self._pending_focus: tuple | None = None
         self._fullscreen_dlg = None
-        self._hidden_cols: set[str] = set()
         self._lalu_provider: Callable[[], pd.DataFrame | None] | None = None
 
         # Engine compute (method Tk terikat; store = follow-up bersama)
@@ -671,7 +674,15 @@ class DeviasiViewQt(QWidget):
         tb.addWidget(self._btn_cek_mode)
         tb.addStretch(1)
         self._btn_cols = QPushButton("◱ Kolom")
-        self._btn_cols.clicked.connect(self._open_column_menu)
+        # v3.23.9 — SATU mekanisme menu kolom (task §A: "jangan membuat
+        # dua mekanisme menu kolom yang berjalan dengan logika berbeda"):
+        # tombol toolbar kini membuka menu generik DataTable (basis
+        # visibilitas AKTUAL + override user + mode otomatis). Menu
+        # privat _open_column_menu (basis _hidden_cols yang tidak pernah
+        # diperbarui auto-hide responsif) DIHAPUS — klik pertama kolom
+        # auto-hidden kini benar-benar menampilkannya.
+        self._btn_cols.clicked.connect(
+            lambda: self._table.open_column_menu(self._btn_cols))
         tb.addWidget(self._btn_cols)
         self._btn_fit = QPushButton("↔ Auto-Fit")
         self._btn_fit.clicked.connect(self._auto_fit)
@@ -706,7 +717,11 @@ class DeviasiViewQt(QWidget):
         self._table.double_clicked.connect(self._on_double_click)
         self._table.setup_header_filters(
             self._funnel_cols(), self._on_header_filter,
-            self._hf_state)
+            self._hf_state, self._hf_values)
+        # v3.23.9 — indikator footer kolom auto-hidden mengikuti refit
+        # responsif (resize/zoom/auto-fit) secara LANGSUNG.
+        self._table.auto_hide_changed.connect(
+            self._refresh_footer_hidden_note)
         tl.addWidget(self._table, 1)
         self._footer = QLabel("Belum ada data.")
         self._footer.setObjectName("hint")
@@ -884,14 +899,7 @@ class DeviasiViewQt(QWidget):
         self._busy_on()
         self._gen = getattr(self, "_gen", 0) + 1
         gen = self._gen
-        st = {
-            "col_sel": {c: s for c, s in self._col_sel.items()
-                        if s is not None},
-            "tanggal_h": eng.tanggal_h,
-            "kategori": self._kategori_sel,
-            "aktif": self._aktif_sel,
-            "cek": self._cek_sel,
-        }
+        st = self._filter_state()
 
         def work():
             # Capture identitas SEKALI di awal job (FIX D-01 Tk parity)
@@ -1072,25 +1080,41 @@ class DeviasiViewQt(QWidget):
         # Tooltip CEK = teks mentah utuh (parity CellTooltip)
         model.set_tooltip_map({"CEK": "Temuan CEK lengkap (mentah)"})
 
-        visible = [c for c in col_ids if c not in self._hidden_cols]
-        # AUDIT FIX: __iid/__fp TIDAK ikut visible (dulu kolom sampah
-        # row-key + fingerprint md5 TAMPIL di ujung kanan tabel).
-        # v3.23.7 — task §3 fit-to-width: priority = kolom inti analisa
-        # (tak pernah disembunyikan otomatis + menyusut paling sedikit);
-        # narrow_hide diperluas dgn kolom sekunder (Satuan/Rank/Dev to
-        # BOM%/Sistem) supaya tabel 16 kolom muat viewport laptop
-        # 1366/1024 — kolom tsb tetap bisa diaktifkan via menu ◱ Kolom.
+        # v3.23.9 — SATU SUMBER KEBENARAN visibilitas: SELURUH kolom
+        # bisnis engine (termasuk ✓) ditawarkan tabel; yang menyembunyikan
+        # hanyalah (a) responsif narrow_hide otomatis atau (b) override
+        # user via menu ◱ Kolom generik — keduanya hidup di DataTable.
+        # Dulu: _hidden_cols milik view (menu toolbar lama) TIDAK pernah
+        # diperbarui auto-hide → desync klik-pertama & kolom hilang dari
+        # menu setelah refresh (audit C1/C2/C6).
+        col_ids = [c[0] for c in eng.COLUMNS]
+        # v3.23.9 — URUTAN narrow_hide BARU (task §B: "kolom analisis
+        # penting seperti Rank dan Dev to BOM% dapat terlihat dan tidak
+        # dianggap hilang"): Rank & Dev to BOM% DIKELUARKAN dari kandidat
+        # auto-hide SEPENUHNYA (dulu di tengah urutan → loop anti-elide
+        # bisa mengorbankan keduanya di 1024 → lenyap duluan). Bila 12
+        # kolom sisanya tetap tak muat, fit menerima penyusutan/elisi
+        # + scroll horizontal (perilaku jelas) — BUKAN menyembunyikan
+        # kolom analisis. Kandidat sekunder: Nominal/Dev.BulanLalu/
+        # Sistem/Satuan (urutan disembunyikan).
         self._table.set_dataframe(
-            df, visible_cols=visible,
-            narrow_hide=["Nominal", "Dev. Bulan Lalu", "Satuan", "Rank",
-                         "Dev to BOM%", "Sistem"],
+            df, visible_cols=col_ids,
+            narrow_hide=["Nominal", "Dev. Bulan Lalu", "Sistem", "Satuan"],
             priority_cols=["Nama Barang", "Resto", "SO_H", "In_H",
                            "Deviasi", "CEK"])
         # CEK tooltip per sel = raw text (via data override sederhana:
         # kolom CEK berisi DISPLAY; tooltip mentah disuntik lewat
         # model tooltip fn khusus di bawah)
         self._install_cek_tooltip(cek_map)
-        self._footer.setText(payload.get("status", ""))
+        # v3.23.9 — TRANSPARANSI kolom tersembunyi (task §B: "jangan
+        # menyembunyikan kolom secara diam-diam tanpa indikator"):
+        # footer menyatakan N kolom auto-hidden + jalan keluarnya.
+        status = payload.get("status", "")
+        auto_hidden = self._table.auto_hidden_columns()
+        if auto_hidden:
+            status += (f" · {len(auto_hidden)} kolom disembunyikan otomatis "
+                       f"(◱ Kolom → Tampilkan semua)")
+        self._footer.setText(status)
         # AUDIT FIX: kategori combo di-repopulate SETELAH compute —
         # _kategori_lookup baru terisi di dalam _compute_pivot (dulu
         # combo hanya menawarkan 'Semua' + '(Tanpa Kategori)').
@@ -1175,6 +1199,56 @@ class DeviasiViewQt(QWidget):
     # ============================================================
     # Filter handlers
     # ============================================================
+    def _filter_state(self) -> dict:
+        """v3.23.9 — snapshot state filter AKTIF (kontrak ``st``
+        ``_prepare_rows``). SATU sumber utk _refresh, provider nilai
+        popup ⧩ (_hf_values), capture/restore, dan test — dulu tiap
+        pemanggil membangun dict sendiri (risiko drift).
+        """
+        return {
+            "col_sel": {c: s for c, s in self._col_sel.items()
+                        if s is not None},
+            "tanggal_h": self.engine.tanggal_h,
+            "kategori": self._kategori_sel,
+            "aktif": self._aktif_sel,
+            "cek": self._cek_sel,
+        }
+
+    def _hf_values(self, col: str) -> list | None:
+        """v3.23.9 — PROVIDER nilai popup ⧩ (AutoFilter Excel).
+
+        Daftar nilai = nilai TERFORMAT (``_format_col_series`` — sama
+        dgn yang dicocokkan ``filter_disp_mask`` saat apply → WYSIWYG
+        + konsisten) dari pivot yang masih lolos filter LAIN (mode
+        satuan + KATEGORI + AKTIF/NON + CEK + ⧩ kolom lain; kolom
+        ``col`` sendiri DIKECUALIKAN — ``_filtered_pivot_st``).
+
+        Fix bug P0 (probe P1/P2): dulu popup membaca ``model.dataframe``
+        = hasil filter AKTIF termasuk filter kolom sendiri → setelah
+        memfilter satu Resto, nilai resto lain LENYAP dari popup.
+
+        Return None = fallback widget (df model) bila pivot belum
+        tersedia (data kosong / belum pernah render).
+        """
+        eng = self.engine
+        if eng.data is None or eng.data.empty:
+            return None
+        try:
+            fp = eng._filtered_pivot_st(self._filter_state(),
+                                        exclude_col=col)
+        except Exception:
+            return None
+        if fp is None or fp.empty or col not in fp.columns:
+            return []   # empty-state popup (bukan "semua terpilih")
+        fmt = eng._format_col_series(col, fp[col])
+        vc = fmt.value_counts(dropna=False)
+        out: list[tuple[str, int]] = []
+        for val, n in vc.items():
+            disp = "" if val is None or (
+                isinstance(val, float) and math.isnan(val)) else str(val)
+            out.append((disp, int(n)))
+        return out
+
     def _apply_h(self) -> None:
         try:
             h = int(str(self._h_edit.text()).strip())
@@ -1583,48 +1657,23 @@ class DeviasiViewQt(QWidget):
         # '↔ Auto-Fit' melempar AttributeError setiap kali diklik.
         self._table._pending_fit = True
         self._table._auto_columns()
+        # v3.23.9 — indikator kolom auto-hidden ikut diperbarui (footer
+        # adalah satu-satunya tempat user melihat kolom hilang otomatis).
+        self._refresh_footer_hidden_note()
 
-    def _open_column_menu(self) -> None:
-        model = self._table.model_()
-        menu = QMenu(self)
-        heads = {}
-        for i, c in enumerate(model.dataframe.columns):
-            name = str(c)
-            if name.startswith("__") or name == "✓":
-                continue
-            heads[name] = model.headerData(
-                i, Qt.Orientation.Horizontal, Qt.ItemDataRole.DisplayRole)
-        act_all = menu.addAction("Tampilkan semua kolom")
-        menu.addSeparator()
-        acts = {}
-        for name, disp in heads.items():
-            act = menu.addAction(str(disp))
-            act.setCheckable(True)
-            act.setChecked(name not in self._hidden_cols)
-            acts[name] = act
-        result = menu.exec(self._btn_cols.mapToGlobal(
-            self._btn_cols.rect().bottomLeft()))
-        if result is None:
-            return
-        if result == act_all:
-            self._hidden_cols = set()
+    def _refresh_footer_hidden_note(self) -> None:
+        """v3.23.9 — pasang/lepas catatan kolom-auto-hidden di footer
+        (idempoten — dipanggil pasca render & pasca Auto-Fit/resize)."""
+        auto_hidden = self._table.auto_hidden_columns()
+        txt = self._footer.text()
+        marker = "kolom disembunyikan otomatis"
+        base = txt.split(" · " + marker)[0] if marker in txt else txt
+        if auto_hidden:
+            self._footer.setText(
+                base + f" · {len(auto_hidden)} {marker} "
+                f"(◱ Kolom → Tampilkan semua)")
         else:
-            for name, act in acts.items():
-                if result == act:
-                    if name in self._hidden_cols:
-                        self._hidden_cols.discard(name)
-                    else:
-                        self._hidden_cols.add(name)
-        col_ids = [c[0] for c in self.engine.COLUMNS]
-        visible = [c for c in col_ids if c not in self._hidden_cols]
-        for i, c in enumerate(model.dataframe.columns):
-            name = str(c)
-            model_visible = name in visible or name in ("✓", "__iid", "__fp")
-            self._table.setColumnHidden(i, not model_visible)
-        # v3.23.7 — pilihan menu kolom = override USER: bekukan
-        # visibilitas ini (di-fit-width tak akan menyembunyikan ulang
-        # kolom yang barusan dimunculkan user saat resize/zoom).
-        self._table._seed_user_cols()
+            self._footer.setText(base)
 
     # ============================================================
     # Fullscreen (parity ⛶ clone Tk — reparent tabel asli)

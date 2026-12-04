@@ -116,7 +116,7 @@ jobs:
           .venv/bin/python -m compileall -q src run_app.py build_exe.py \
             test_ui_redesign.py test_mock.py test_ui_qt.py test_ui_layout.py \
             test_zoom_fit.py test_header_ux_perf.py \
-            test_engine_parity.py test_calc_audit.py screenshot_ui.py \
+            test_filter_column_deep.py test_engine_parity.py test_calc_audit.py screenshot_ui.py \
             tools/screenshot_zoom_fit.py
           echo "py_compile OK"
 
@@ -154,6 +154,11 @@ jobs:
         timeout-minutes: 10
         run: |
           QT_QPA_PLATFORM=offscreen .venv/bin/python test_header_ux_perf.py
+
+      - name: Regression deep filter + kolom (v3.23.9 — provider nilai popup AutoFilter Excel + kontrak Esc/Selesai/klik-luar + satu sumber kebenaran visibilitas kolom)
+        timeout-minutes: 10
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python test_filter_column_deep.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

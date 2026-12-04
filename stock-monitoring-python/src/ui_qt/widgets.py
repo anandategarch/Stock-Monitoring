@@ -292,6 +292,10 @@ _HF_HIDE_GUARD_S = 0.6  # telan klik hantu pasca menu tertutup
 # 44 hanya utk resize-manual user yang menyempitkan kolom).
 _HF_MIN_SECTION = 44
 
+# v3.23.9 — role privat utk teks pencarian item popup ⧩ (label tanpa
+# suffix jumlah — supaya query tak cocok dgn angka jumlah baris).
+_HF_SEARCH_ROLE = Qt.ItemDataRole(Qt.ItemDataRole.UserRole + 1)
+
 
 def _hf_zone_px() -> int:
     """Lebar zona ikon funnel dalam sel header (px, skala zoom)."""
@@ -316,7 +320,32 @@ def _header_font() -> QFont:
 
 
 class _HeaderFilterMenu(QWidget):
-    """Popup filter nilai kolom (parity ⧩ Tk: daftar + jumlah + cari)."""
+    """Popup filter nilai kolom (parity ⧩ Tk: daftar + jumlah + cari).
+
+    v3.23.9 — KONTRAK BARU hasil audit deep (keluhan user "filter
+    tidak bisa diganti tanpa reset" + spesifikasi master task):
+
+    1. SUMBER NILAI — ``DataTable.setup_header_filters(values_fn=)``:
+       view menyuplai daftar nilai dari dataset yang masih lolos filter
+       LAIN (kolom ini sendiri dikecualikan — AutoFilter Excel). Tanpa
+       provider → fallback lama (df model). Dulu popup SELALU membaca
+       ``model.dataframe`` = hasil filter AKTIF termasuk filter kolom
+       sendiri → nilai lain lenyap dari popup (bug P0).
+    2. SEMANTIK APPLY — dibandingkan terhadap himpunan nilai POPULASI
+       (``_counts``), bukan jumlah item yang TERLIHAT (search):
+       - semua nilai populasi tercentang → filter kolom DILEPAS (None);
+       - sebagian → filter aktif berisi nilai tercentang;
+       - tidak ada → filter aktif hasil 0 baris (disengaja);
+       - populasi kosong → EMPTY-STATE: tidak ada yang bisa di-apply
+         (dulu 0 item dianggap "semua terpilih" → filter hilang
+         diam-diam saat popup dibuka-tutup pada hasil 0 baris).
+    3. SATU APPLY PER INTERAKSI — ``_apply`` idempoten (state sama →
+       callback TIDAK dipanggil) + ``hideEvent`` hanya apply bila ada
+       perubahan belum-terapkan (dulu "Pilih Semua" lalu "Selesai"
+       memicu refresh 2×).
+    4. Esc = BATAL (perubahan dibuang); "Selesai ✓" & klik-di-luar =
+       TERAPKAN lalu tutup (dulu SEMUA jalur tutup menerapkan).
+    """
 
     def __init__(self, view: DataTable, col: int, parent=None) -> None:
         super().__init__(parent, Qt.WindowType.Popup)
@@ -335,12 +364,25 @@ class _HeaderFilterMenu(QWidget):
 
         self._search = QLineEdit()
         self._search.setPlaceholderText("Cari nilai…")
-        self._search.textChanged.connect(self._populate)
+        self._search.textChanged.connect(self._apply_search)
         lay.addWidget(self._search)
 
         self._list = QListWidget()
         self._list.setMaximumHeight(320)
+        # v3.23.9 — pelacakan perubahan centang (dirty) utk kontrak
+        # apply-once / Esc-batal (lihat docstring kelas).
+        self._list.itemChanged.connect(self._on_item_changed)
         lay.addWidget(self._list)
+        # v3.23.9 — EMPTY-STATE eksplisit (populasi 0 nilai karena
+        # filter lain menyaring semuanya): daftar kosong + penjelasan —
+        # BUKAN "semua terpilih" (apply = no-op).
+        self._empty_lbl = QLabel(
+            "Tidak ada nilai — semua baris tersaring filter lain.\n"
+            "Lepas salah satu filter lain untuk mendapatkan pilihan.")
+        self._empty_lbl.setObjectName("muted")
+        self._empty_lbl.setWordWrap(True)
+        self._empty_lbl.hide()
+        lay.addWidget(self._empty_lbl)
 
         row = QHBoxLayout()
         b_all = QPushButton("☑ Pilih Semua")
@@ -352,18 +394,49 @@ class _HeaderFilterMenu(QWidget):
         row.addWidget(self._b_only)
         b_ok = QPushButton("Selesai ✓")
         b_ok.setObjectName("accent")
-        b_ok.clicked.connect(self.close)
+        b_ok.clicked.connect(self._finish)
         row.addWidget(b_ok)
         lay.addLayout(row)
 
         self._counts: list[tuple[Any, int]] = []
         self._shown: dict[str, str] = {}
+        # v3.23.9 — state interaksi: dirty = ada perubahan centang
+        # belum diterapkan; cancel = Esc (buang perubahan).
+        self._dirty = False
+        self._cancel = False
         self._build_counts()
         self._populate()
 
     def _build_counts(self) -> None:
         model = self._model
         name = model.column_name(self._col)
+        # State filter aktif utk kolom ini (nilai terpilih dgn 0 baris
+        # tetap tampil — parity '(tersembunyi)').
+        state = self._view._hf_state(name) or []
+        state_vals = {("" if v is None else str(v)) for v in state}
+        counts: dict[str, int] = {}
+        # ------------------------------------------------------------
+        # v3.23.9 — JALUR PROVIDER: view memasok daftar nilai dari
+        # dataset yang lolos filter LAIN (kolom ini dikecualikan —
+        # AutoFilter Excel; lihat DeviasiViewQt._hf_values →
+        # engine._filtered_pivot_st). Nilai TERFORMAT engine = nilai
+        # yang dicocokkan filter_disp_mask (WYSIWYG + konsisten apply).
+        # ------------------------------------------------------------
+        provided = self._view._hf_values(name)
+        if provided is not None:
+            for disp, n in provided:
+                d = "" if disp is None else str(disp)
+                counts[d] = counts.get(d, 0) + int(n)
+            for v in state_vals:
+                if v not in counts:
+                    counts[v] = 0
+            self._shown = {}
+            self._counts = sorted(counts.items(),
+                                  key=lambda kv: (-kv[1], kv[0]))
+            return
+        # ------------------------------------------------------------
+        # FALLBACK lama (view tanpa provider): nilai dari df model.
+        # ------------------------------------------------------------
         df = model.dataframe
         if name not in df.columns or df.empty:
             return
@@ -378,10 +451,6 @@ class _HeaderFilterMenu(QWidget):
         else:
             vals = df[name]
         vc = vals.value_counts(dropna=False)
-        # State filter aktif utk kolom ini (nilai terpilih dgn 0 baris
-        # tetap tampil — parity '(tersembunyi)').
-        state = self._view._hf_state(name) or []
-        state_vals = {("" if v is None else str(v)) for v in state}
         # v3.23.5 — AUDIT FIX 2-a#11: LABEL TAMPILAN nilai via model
         # (text_at — format Indonesia '12,50' vs str mentah '12.5');
         # nilai SELEKSI tetap mentah (engine mencocokkan mentah-atau-
@@ -412,7 +481,6 @@ class _HeaderFilterMenu(QWidget):
                         shown[disp] = txt
             except Exception:
                 shown = {}
-        counts: dict[str, int] = {}
         for val, n in vc.items():
             disp = "" if val is None or (isinstance(val, float)
                                          and math.isnan(val)) \
@@ -425,71 +493,152 @@ class _HeaderFilterMenu(QWidget):
         self._counts = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
 
     def _populate(self) -> None:
+        """Bangun daftar item SEKALI (populasi penuh "_counts").
+
+        v3.23.9 — SEARCH menyembunyikan item (``setHidden``), TIDAK
+        membangun ulang daftar: item tak-cocok-query tetap hidup dgn
+        centangnya masing-masing (parity Excel — dulu repopulate per
+        ketikan membuang perubahan centang user yang belum diterapkan;
+        apply saat search aktif juga dulu menjatuhkan centang item
+        yang tak terlihat).
+        """
         self._list.blockSignals(True)
         self._list.clear()
-        q = self._search.text().strip().lower()
         name = self._model.column_name(self._col)
         state = self._view._hf_state(name) or []
         state_vals = {("" if v is None else str(v)) for v in state}
         all_on = not state_vals
+        empty = not self._counts
+        self._list.setVisible(not empty)
+        self._empty_lbl.setVisible(empty)
         for disp, n in self._counts:
             label = "(kosong)" if disp == "" \
                 else self._shown.get(disp, disp)
-            if q and q not in label.lower():
-                continue
             it = QListWidgetItem(f"{label}   ({fmt_id(n)})")
             it.setData(Qt.ItemDataRole.UserRole, disp)
+            it.setData(_HF_SEARCH_ROLE, label)   # teks pencarian (tanpa jumlah)
             it.setFlags(Qt.ItemFlag.ItemIsEnabled
                         | Qt.ItemFlag.ItemIsUserCheckable)
-            checked = all_on or disp in state_vals
-            it.setCheckState(Qt.CheckState.Checked if checked
+            it.setCheckState(Qt.CheckState.Checked
+                             if (all_on or disp in state_vals)
                              else Qt.CheckState.Unchecked)
             if n == 0 and disp in state_vals:
                 it.setText(f"{label}   (tersembunyi — lepas filter lain)")
             self._list.addItem(it)
         self._list.blockSignals(False)
-        self._b_only.setEnabled(bool(q))
+        self._apply_search()
+
+    def _apply_search(self) -> None:
+        """Sembunyikan item yang tak cocok query (centang tak tersentuh)."""
+        q = self._search.text().strip().lower()
+        for i in range(self._list.count()):
+            it = self._list.item(i)
+            hay = str(it.data(_HF_SEARCH_ROLE) or it.text())
+            it.setHidden(bool(q) and q not in hay.lower())
+        self._b_only.setEnabled(bool(q) and self._list.count() > 0)
+
+    def _on_item_changed(self, _item) -> None:
+        self._dirty = True
 
     def _select_all(self) -> None:
+        # v3.23.9 — hanya item TERLIHAT (hasil search) yang dicentang —
+        # parity Excel "(Select All Search Results)": item tersembunyi
+        # oleh search MEMPERTAHANKAN centangnya.
         for i in range(self._list.count()):
-            self._list.item(i).setCheckState(Qt.CheckState.Checked)
+            it = self._list.item(i)
+            if not it.isHidden():
+                it.setCheckState(Qt.CheckState.Checked)
         self._apply()
 
     def _only_search(self) -> None:
+        # "Hanya Ini" = centang HANYA nilai yang cocok search (item
+        # lain — termasuk yang tersembunyi search — dilepas centangnya).
+        q = self._search.text().strip().lower()
         for i in range(self._list.count()):
             it = self._list.item(i)
+            hay = str(it.data(_HF_SEARCH_ROLE) or it.text())
             it.setCheckState(Qt.CheckState.Checked
-                             if it.text().lower().find(
-                                 self._search.text().strip().lower()) >= 0
+                             if (q and q in hay.lower())
                              else Qt.CheckState.Unchecked)
         self._apply()
 
     def mousePressEvent(self, event) -> None:
-        # Klik di luar list jangan tutup popup (perilaku Popup default
-        # menutup saat klik area kosong — ditekan supaya kontrol hidup).
-        if self.rect().contains(event.position().toPoint()):
-            super().mousePressEvent(event)
+        # v3.23.9 — klik DI LUAR rect popup = TERAPKAN lalu tutup
+        # (Excel-like; dulu event ditelan → popup tidak pernah bisa
+        # ditutup dengan klik luar). Klik area kosong DI DALAM popup
+        # tetap tidak menutup (kontrol tetap hidup — perilaku lama).
+        if not self.rect().contains(event.position().toPoint()):
+            self._finish()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event) -> None:
+        # v3.23.9 — Esc = BATAL: perubahan centang belum-terapkan
+        # DIBUANG (dulu SEMUA jalur tutup — termasuk Esc — menerapkan).
+        if event.key() == Qt.Key.Key_Escape:
+            self._cancel = True
+            self.close()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def hideEvent(self, event) -> None:
-        self._apply()
+        # v3.23.9 — apply HANYA bila ada perubahan belum-terapkan DAN
+        # penutupan bukan via Esc. "Selesai"/klik-luar memanggil
+        # _finish() dulu (dirty ter-reset di _apply) → tidak dobel.
+        if not self._cancel and self._dirty:
+            self._apply()
         super().hideEvent(event)
 
+    def _finish(self) -> None:
+        """'Selesai ✓' / klik-di-luar: terapkan bila berubah, lalu tutup."""
+        if self._dirty:
+            self._apply()
+        self.close()
+
+    @staticmethod
+    def _same_sel(old, new) -> bool:
+        """Seleksi setara (None=None; list vs list = himpunan sama)."""
+        if old is None or new is None:
+            return old is None and new is None
+        try:
+            return set(map(str, old)) == set(map(str, new))
+        except (TypeError, ValueError):
+            return False
+
     def _apply(self) -> None:
-        sel: list[str] = []
-        n_on = 0
+        # v3.23.9 — populasi kosong: TIDAK ada yang bisa diterapkan
+        # (dulu 0 item == "semua terpilih" → filter hilang diam-diam
+        # saat popup dibuka-tutup pada kondisi 0 baris).
+        if not self._counts:
+            self._dirty = False
+            return
+        # Centang dihitung atas SEMUA item (termasuk yang disembunyikan
+        # search — centangnya dipertahankan, parity Excel).
+        checked: set[str] = set()
         for i in range(self._list.count()):
             it = self._list.item(i)
             if it.checkState() == Qt.CheckState.Checked:
-                n_on += 1
-                sel.append(str(it.data(Qt.ItemDataRole.UserRole) or ""))
+                checked.add(str(it.data(Qt.ItemDataRole.UserRole) or ""))
         name = self._model.column_name(self._col)
-        # Semua tercentang = filter dilepas (parity Tk). Seleksi KOSONG
-        # = filter AKTIF → 0 baris (semantik Excel — parity Tk v3.9.13:
-        # uncheck semua jangan dilepas diam-diam).
-        if n_on == self._list.count():
-            self._view._hf_apply(name, None)
+        # Semua nilai POPULASI tercentang = filter dilepas (parity Tk).
+        # Seleksi KOSONG = filter AKTIF → 0 baris (semantik Excel —
+        # parity Tk v3.9.13: uncheck semua jangan dilepas diam-diam).
+        # v3.23.9 — "semua" diukur terhadap _counts (populasi PENUH),
+        # bukan item yang terlihat (search): "Pilih Semua" saat search
+        # aktif kini = filter SUBSET terlihat, bukan pelepasan filter.
+        all_vals = {disp for disp, _n in self._counts}
+        if all_vals and checked >= all_vals:
+            new_sel: list | None = None
+        elif not checked:
+            new_sel = []
         else:
-            self._view._hf_apply(name, sel)
+            new_sel = sorted(checked)
+        self._dirty = False
+        if self._same_sel(self._view._hf_state(name), new_sel):
+            return   # v3.23.9 — nilai tak berubah → jangan refresh ulang
+        self._view._hf_apply(name, new_sel)
 
 
 class FilterHeader(QHeaderView):
@@ -646,6 +795,9 @@ class DataTable(QTableView):
     double_clicked = Signal(object)
     row_clicked = Signal(object)
     copied = Signal(int, int)
+    # v3.23.9 — himpunan kolom auto-hidden berubah (fit responsif):
+    # dipakai view utk memperbarui indikator transparansi footer.
+    auto_hide_changed = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -729,6 +881,9 @@ class DataTable(QTableView):
         self._fit_ts = 0.0
         self._press_check = False
         self._press_check_row = -1
+        # v3.23.9 — himpunan auto-hidden terakhir (utk sinyal perubahan
+        # auto_hide_changed — indikator footer view).
+        self._last_auto_hidden: frozenset[str] = frozenset()
 
         self.doubleClicked.connect(self._on_double)
         self.clicked.connect(self._on_clicked)
@@ -758,13 +913,34 @@ class DataTable(QTableView):
     def setup_header_filters(
             self, cols: list[str] | set[str] | None,
             apply_fn: Callable[[str, list | None], None] | None = None,
-            state_fn: Callable[[str], list | None] | None = None) -> None:
+            state_fn: Callable[[str], list | None] | None = None,
+            values_fn: Callable[[str], list | None] | None = None) -> None:
+        """v3.23.9 — ``values_fn``: provider daftar nilai popup ⧩.
+
+        ``values_fn(col)`` → ``list[(nilai_terformat, jumlah)]`` dari
+        dataset yang masih lolos filter LAIN (kolom ``col`` sendiri
+        dikecualikan — AutoFilter Excel) atau ``None`` = fallback ke
+        nilai df model (perilaku lama). View deviasi memasok provider
+        dari ``engine._filtered_pivot_st`` supaya popup TIDAK kehilangan
+        nilai yang difilter kolomnya sendiri (bug P0 v3.23.9).
+        """
         self._hf_cols = set(cols or ())
         self._hf_apply = apply_fn
         self._hf_state_fn = state_fn
+        self._hf_values_fn = values_fn
 
     def _funnel_cols(self) -> set[str]:
         return self._hf_cols
+
+    def _hf_values(self, name: str) -> list | None:
+        """Daftar nilai popup via provider view (None = fallback df)."""
+        fn = getattr(self, "_hf_values_fn", None)
+        if fn is None:
+            return None
+        try:
+            return fn(name)
+        except Exception:
+            return None
 
     def _hf_state(self, name: str) -> list | None:
         if self._hf_state_fn is not None:
@@ -857,6 +1033,27 @@ class DataTable(QTableView):
         df = self._model.dataframe
         return [str(c) for i, c in enumerate(df.columns)
                 if not self.isColumnHidden(i)]
+
+    def auto_hidden_columns(self) -> list[str]:
+        """v3.23.9 — kolom yang disembunyikan OTOMATIS oleh fit responsif
+        (mode otomatis saja; override user = tak ada auto-hide).
+
+        Dipakai view utk INDIKATOR transparan (footer "N kolom
+        disembunyikan otomatis — ◱ Kolom") — kolom tak lagi hilang
+        diam-diam tanpa jejak (task §B: jangan menyembunyikan kolom
+        secara diam-diam tanpa indikator).
+        """
+        if self._user_cols is not None:
+            return []
+        out: list[str] = []
+        for name in self._menu_column_names():
+            try:
+                idx = list(self._model.dataframe.columns).index(name)
+            except ValueError:
+                continue
+            if self.isColumnHidden(idx):
+                out.append(name)
+        return out
 
     # ------------------------------------------------------------
     # Interaksi
@@ -1364,6 +1561,14 @@ class DataTable(QTableView):
         self.setUpdatesEnabled(False)
         self._in_fit = True
         try:
+            # v3.23.9 — kolom internal '__*' SELALU dipaksa tersembunyi
+            # saat fit (defensif: jalur menu kolom lama view deviasi
+            # pernah men-set visible __iid/__fp — sampah md5 tampil di
+            # ujung tabel; set_dataframe menyembunyikan saat load tapi
+            # fit kini juga menjamin invariant ini).
+            for c in range(n_cols):
+                if str(df.columns[c]).startswith("__"):
+                    self.setColumnHidden(c, True)
             for c in visible:
                 # v3.23.7 — kolom internal '__*' TIDAK pernah di-unhide
                 # oleh Pasang (jalur data-kosong→berisi bisa meninggalkan
@@ -1379,6 +1584,16 @@ class DataTable(QTableView):
             self._in_fit = False
             self.setUpdatesEnabled(True)
         self._fit_ts = time.monotonic()
+        # v3.23.9 — umumkan perubahan himpunan kolom auto-hidden (view
+        # memasang indikator footer — task §B transparansi).
+        cur_hidden = frozenset(
+            str(df.columns[c]) for c in hidden_now)
+        if cur_hidden != self._last_auto_hidden:
+            self._last_auto_hidden = cur_hidden
+            try:
+                self.auto_hide_changed.emit()
+            except RuntimeError:
+                pass   # C++ object sudah hancur (shutdown)
         self._refit_rows()
 
     def _fit_widths(self, vis2: list[int], widths: dict[int, int],
