@@ -111,6 +111,12 @@ QT_QPA_PLATFORM=offscreen "$PY" test_filter_column_deep.py || _rc=$?
 # separator berwarna + baris aktif + copy per-sel + header IN amber)
 echo "[test] menjalankan: $PY test_funnel_click_all_tabs.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_funnel_click_all_tabs.py || _rc=$?
+
+# v3.23.11 — suite deep audit UI/UX keseluruhan (kolom internal __iid
+# tak bocor + header tabel kosong difit + distribusi surplus lebar +
+# tooltip Info Config JSON penuh)
+echo "[test] menjalankan: $PY test_uiux_audit_v32311.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_uiux_audit_v32311.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

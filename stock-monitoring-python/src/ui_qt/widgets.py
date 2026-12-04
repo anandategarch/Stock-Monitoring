@@ -1150,7 +1150,12 @@ class DataTable(QTableView):
         # disembunyikan (internal row-key/fingerprint — bukan data
         # pengguna; FIX audit: view yang lupa visible_cols menampilkan
         # kolom sampah `__iid`/`__fp`).
-        if df is not None and not df.empty:
+        # v3.23.11 — AUDIT UI (P1): guard `not df.empty` dihapus —
+        # df KOSONG (0 baris, kolom terdefinisi) kini juga menyembunyikan
+        # '__*'; dulu jalur 0-baris melewati loop ini sepenuhnya sehingga
+        # kolom internal bocor ke header saat tabel difilter kosong
+        # (bukti probe: Radar 0 anomali menampilkan kolom `__iid`).
+        if df is not None:
             _vis = set(self._visible_cols) \
                 if self._visible_cols is not None else None
             for i, c in enumerate(df.columns):
@@ -1659,7 +1664,14 @@ class DataTable(QTableView):
         self._pending_fit = False
         model = self._model
         df = model.dataframe
-        if df is None or df.empty:
+        # v3.23.11 — AUDIT UI (P2): dulu `df.empty` (0 baris) langsung
+        # return — header tabel kosong TIDAK pernah difit → seksi jadi
+        # default 100px & teks header panjang TERPOTONG (bukti probe:
+        # 'Tanggal Kejadian' Radar 100px < 108px yang dibutuhkan).
+        # Kini df 0-baris TAPI berkolom tetap difit berdasar LEBAR
+        # HEADER (tanpa sampel baris — n_rows=0). Hanya df TANPA kolom
+        # (pd.DataFrame()) yang dilewati.
+        if df is None or len(df.columns) == 0:
             return
         self._last_fit_w = self.viewport().width()
         avail = self.viewport().width()
@@ -1769,6 +1781,23 @@ class DataTable(QTableView):
             hidden_now.add(cand)
         widths = self._fit_widths(vis2, widths, floors, avail, prio,
                                   min_w_eff)
+        # v3.23.11 — AUDIT UI (P3): DISTRIBUSI SURPLUS LEBAR. Dulu
+        # stretchLastSection menumpuk SELURUH ruang sisa viewport pada
+        # kolom TERAKHIR (bukti probe Deviasi GR @1920: kolom CEK
+        # 583px vs kolom terlebar lain 137px — kolom kosong raksasa di
+        # ujung tabel; Skor Resto 1 nilai '8' tersebar 1700px). Surplus
+        # kini dibagi PROPORSIONAL atas lebar konten tiap kolom — Σ
+        # tetap PERSIS = viewport (stretchLastSection tak menambah
+        # apa pun; tidak ada scrollbar baru; elide tetap tidak terjadi
+        # karena lebar hanya BERTAMBAH).
+        total_w = sum(widths[c] for c in vis2)
+        if vis2 and total_w > 0 and avail > total_w:
+            surplus = avail - total_w
+            for c in vis2:
+                widths[c] += int(surplus * widths[c] / total_w)
+            rem = avail - sum(widths[c] for c in vis2)
+            if rem > 0:
+                widths[vis2[0]] += rem   # sisa pembulatan int
         # Pasang
         self.setUpdatesEnabled(False)
         self._in_fit = True

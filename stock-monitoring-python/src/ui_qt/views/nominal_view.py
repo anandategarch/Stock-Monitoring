@@ -311,11 +311,17 @@ class NominalViewQt(QWidget):
         self._refresh()
 
     def _clear_tables(self) -> None:
-        self._tbl1.model_().set_dataframe(
-            pd.DataFrame(columns=[c[0] for c in TkNominal.COLUMNS]))
-        self._tbl2.model_().set_dataframe(pd.DataFrame())
-        self._tbl3.model_().set_dataframe(
-            pd.DataFrame(columns=self._MINUS_COLS))
+        # v3.23.11 — AUDIT UI (P2): jalur tabel penuh (bukan model-level
+        # bypass) supaya header tabel kosong tetap difit + '__*' tersembunyi
+        self._tbl1.set_dataframe(
+            pd.DataFrame(columns=[c[0] for c in TkNominal.COLUMNS]),
+            narrow_hide=["Biaya Packaging"],
+            priority_cols=["Resto", "Nominal Deviasi", "COM Deviasi"])
+        self._tbl2.set_dataframe(pd.DataFrame())
+        self._tbl3.set_dataframe(
+            pd.DataFrame(columns=self._MINUS_COLS),
+            narrow_hide=["Keterangan"],
+            priority_cols=["Resto", "Nama Barang", "Mulai Minus"])
         for f in (self._foot1, self._foot2, self._foot3):
             f.setText("Belum ada data.")
         self._kpi_minus.setText("")
@@ -640,7 +646,12 @@ class NominalViewQt(QWidget):
         items = (payload or {}).get("items", [])
         col_ids = self._eng._result_cols()
         if not items:
-            model.set_dataframe(pd.DataFrame(columns=col_ids))
+            # v3.23.11 — AUDIT UI (P2): jalur tabel penuh (fit header utk
+            # tabel kosong; parity argumen render normal)
+            self._tbl1.set_dataframe(
+                pd.DataFrame(columns=col_ids),
+                narrow_hide=["Biaya Packaging"],
+                priority_cols=["Resto", "Nominal Deviasi", "COM Deviasi"])
             self._foot1.setText((payload or {}).get(
                 "status", "Belum ada data."))
             return
@@ -672,7 +683,8 @@ class NominalViewQt(QWidget):
         disp_cols = [c[0] if isinstance(c, tuple) else c
                      for c in NOHARGA_COLUMNS]
         if nh_df is None or getattr(nh_df, "empty", True):
-            model.set_dataframe(pd.DataFrame(columns=disp_cols))
+            # v3.23.11 — AUDIT UI (P2): jalur tabel penuh (fit header)
+            self._tbl2.set_dataframe(pd.DataFrame(columns=disp_cols))
             self._foot2.setText("Belum ada data.")
             return
         df = nh_df.copy()
@@ -704,7 +716,12 @@ class NominalViewQt(QWidget):
         model = self._tbl3.model_()
         items = (payload or {}).get("items", [])
         if not items:
-            model.set_dataframe(pd.DataFrame(columns=self._MINUS_COLS))
+            # v3.23.11 — AUDIT UI (P2): jalur tabel penuh (fit header;
+            # parity argumen render normal)
+            self._tbl3.set_dataframe(
+                pd.DataFrame(columns=self._MINUS_COLS),
+                narrow_hide=["Keterangan"],
+                priority_cols=["Resto", "Nama Barang", "Mulai Minus"])
             self._foot3.setText((payload or {}).get(
                 "status", "Belum ada data."))
             self._kpi_minus.setText("")
