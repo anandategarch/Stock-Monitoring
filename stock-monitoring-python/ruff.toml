@@ -58,6 +58,11 @@
 # dgn detail; guard best-effort (bootstrap glvnd) senyap.
 "test_filter_column_deep.py" = ["BLE001", "S110"]
 
+# test_funnel_click_all_tabs.py (regresi klik nyata funnel v3.23.10) —
+# gaya sama: harness klik nyata defensif (bootstrap opsional + guard
+# RuntimeError wrapper C++ mati pasca deleteLater — pola popup GC).
+"test_funnel_click_all_tabs.py" = ["BLE001", "S110"]
+
 # tools/profile_*.py (profiling memori/filter v3.23.4) — harness pengukur:
 # guard best-effort (RSS/deep-size bisa gagal pada objek parsial) TIDAK
 # boleh menghentikan pengukuran fase berikutnya.
@@ -126,3 +131,7 @@
 # tools/screenshot_filter_column.py (bukti visual v3.23.9) — gaya sama:
 # harness best-effort (bootstrap glvnd) senyap.
 "tools/screenshot_filter_column.py" = ["BLE001", "S110"]
+
+# tools/screenshot_v32310.py (bukti visual v3.23.10) — gaya sama:
+# guard defensif best-effort (bootstrap opsional + hitung aksi menu).
+"tools/screenshot_v32310.py" = ["BLE001", "S110"]

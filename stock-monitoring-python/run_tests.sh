@@ -105,6 +105,12 @@ QT_QPA_PLATFORM=offscreen "$PY" test_header_ux_perf.py || _rc=$?
 # kebenaran visibilitas + race worker)
 echo "[test] menjalankan: $PY test_filter_column_deep.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_filter_column_deep.py || _rc=$?
+
+# v3.23.10 — suite klik nyata funnel SEMUA tab (popup GC + provider
+# nilai per view + E2E seleksi tanpa reset + default kolom deviasi +
+# separator berwarna + baris aktif + copy per-sel + header IN amber)
+echo "[test] menjalankan: $PY test_funnel_click_all_tabs.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_funnel_click_all_tabs.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi
