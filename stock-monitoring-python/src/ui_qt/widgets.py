@@ -53,7 +53,6 @@ from .icons import Icon
 from .models import StockDataFrameModel
 from .shared import fmt_id
 from .theme import (
-    C_BORDER,
     C_HEADER,
     UI_FONT_FAMILY,
     UI_FONT_PX,
@@ -286,8 +285,18 @@ class FlowLayout(QLayout):
 # ============================================================
 _HF_ACTIVE = "#dc2626"
 _HF_IDLE = "#94a3b8"
-_HF_STRIP = 22          # px zona funnel di kanan judul header
 _HF_HIDE_GUARD_S = 0.6  # telan klik hantu pasca menu tertutup
+# v3.23.8 — zona funnel IKUT ZOOM (parity metrik fit lain); gerbang
+# klik: seksi harus ≥ 44px supaya zona ikon + teks minimal keduanya
+# hidup (fit _auto_columns menjamin ≥60px utk kolom funnel; gerbang
+# 44 hanya utk resize-manual user yang menyempitkan kolom).
+_HF_MIN_SECTION = 44
+
+
+def _hf_zone_px() -> int:
+    """Lebar zona ikon funnel dalam sel header (px, skala zoom)."""
+    k = current_font_px() / UI_FONT_PX
+    return max(16, round(20 * k))
 
 
 def _header_metrics() -> QFontMetrics:
@@ -377,16 +386,29 @@ class _HeaderFilterMenu(QWidget):
         # (text_at — format Indonesia '12,50' vs str mentah '12.5');
         # nilai SELEKSI tetap mentah (engine mencocokkan mentah-atau-
         # label — filter_disp_mask).
+        # v3.23.8 — AUDIT PERFORMA (probe: menu 'Resto' 4 nilai unik =
+        # 45ms di 10k baris — text_at per BARIS): UNIQUE-FIRST — label
+        # tampilan dicari per NILAI UNIK (kemunculan pertama), bukan
+        # per baris; baris sumber → display via mapping separator.
         shown: dict[str, str] = {}
-        if ov is None and model.rowCount() > 0:
+        if ov is None and len(vals) > 0:
             try:
-                for r in range(model.rowCount()):
-                    raw = vals.iat[r] if r < len(vals) else None
+                first: dict[str, int] = {}
+                for src in range(len(vals)):
+                    raw = vals.iat[src]
                     disp = "" if raw is None or (
                         isinstance(raw, float) and math.isnan(raw)) \
                         else str(raw)
-                    txt = model.text_at(r, self._col)
-                    if disp and txt and disp not in shown:
+                    if disp and disp not in first:
+                        first[disp] = src
+                        if len(first) >= 5000:
+                            break
+                for disp, src in first.items():
+                    d = model.display_row(src)
+                    if d < 0:
+                        continue
+                    txt = model.text_at(d, self._col)
+                    if txt:
                         shown[disp] = txt
             except Exception:
                 shown = {}
@@ -471,13 +493,31 @@ class _HeaderFilterMenu(QWidget):
 
 
 class FilterHeader(QHeaderView):
-    """Header dengan zona funnel ⧩ per kolom terdaftar."""
+    """Header dengan tombol funnel ⧩ ala EXCEL di dalam sel (v3.23.8).
+
+    v3.23.8 — DUA perbaikan besar (keluhan user):
+    1. SATU SEL UTUH ("kayak Excel"): dulu zona funnel dilukis sebagai
+       STRIP TERPISAH di kanan (latar #f8fafc + garis pemisah vertikal
+       → tampak seperti 2 sub-kolom "Nama barang | filter" yang makan
+       tempat). Kini seksi dilukis UTUH satu sel; ikon funnel melayang
+       di kanan-dalam sel (tanpa garis/latar pemisah), hover menyorot
+       tombol halus, aktif = merah.
+    2. FIX "tombol filter tidak bisa diklik": menu dulu dibuka di
+       mousePressEvent → popup (Qt::Popup) meng-grab mouse → event
+       RELEASE berikutnya jatuh di luar rect popup → Qt MENUTUP popup
+       seketika (menu tak pernah terlihat/usable). Kini menu dibuka di
+       mouseReleaseEvent — press hanya dicatat (sort tidak terpicu dari
+       zona funnel; klik = press+release pada zona yang sama).
+    """
 
     def __init__(self, table: DataTable) -> None:
         super().__init__(Qt.Orientation.Horizontal, table)
         self._table = table
         self.setSectionsMovable(False)
         self.setSectionsClickable(True)
+        self.setMouseTracking(True)   # hover ikon funnel (tanpa drag)
+        self._press_funnel = -1       # seksi funnel saat press aktif
+        self._hover_funnel = -1       # seksi funnel yang di-hover
 
     # ------------------------------------------------------------
     def _funnel_cols(self) -> set[str]:
@@ -489,27 +529,34 @@ class FilterHeader(QHeaderView):
         return name in self._funnel_cols()
 
     def paintSection(self, painter, rect, logical):
-        if not self._is_funnel(logical):
+        if not self._is_funnel(logical) or rect.width() < 8:
             super().paintSection(painter, rect, logical)
             return
-        # Lukis seksi normal dgn rect menyempit (teks tak tertimpa funnel)
-        from PySide6.QtGui import QBrush, QPen, QPolygon
+        # Lukis seksi utuh dgn teks menyempit di kanan (ruang ikon)
+        # — TANPA garis pemisah/latar strip (satu sel, ala Excel).
+        from PySide6.QtGui import QBrush, QPolygon
+        zone = _hf_zone_px()
+        narrowed = QRect(rect)
+        narrowed.setWidth(max(30, rect.width() - zone + 5))
+        super().paintSection(painter, narrowed, logical)
+        # Ikon funnel overlay di kanan-dalam sel
         name = self._table.model().column_name(logical)
         active = self._table._hf_state(name) is not None
-        narrowed = QRect(rect)
-        narrowed.setWidth(max(30, rect.width() - _HF_STRIP))
-        super().paintSection(painter, narrowed, logical)
-        # Zona funnel
-        fx = rect.right() - _HF_STRIP + 2
-        fr = QRect(fx, rect.top(), _HF_STRIP - 2, rect.height())
+        hovered = logical == self._hover_funnel
+        fr = QRect(rect.right() - zone + 3, rect.top() + 2,
+                   zone - 5, rect.height() - 4)
         painter.save()
-        painter.fillRect(fr, QColor("#f8fafc"))
-        painter.setPen(QPen(QColor(C_BORDER)))
-        painter.drawLine(fr.topLeft(), fr.bottomLeft())
+        if hovered and self.isEnabled() and fr.width() >= 12:
+            # sorotan tombol halus ala Excel saat hover
+            painter.setRenderHint(painter.RenderHint.Antialiasing,
+                                  True)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#e2e8f0"))
+            painter.drawRoundedRect(fr, 3, 3)
         cx = fr.center().x()
         cy = fr.center().y()
-        w = fr.width() * 0.62
-        h = fr.height() * 0.42
+        w = fr.width() * 0.66
+        h = fr.height() * 0.46
         pts = QPolygon([
             QPoint(int(cx - w / 2), int(cy - h / 2)),
             QPoint(int(cx + w / 2), int(cy - h / 2)),
@@ -519,6 +566,8 @@ class FilterHeader(QHeaderView):
             QPoint(int(cx - w * 0.14), int(cy + h * 0.10)),
         ])
         color = QColor(_HF_ACTIVE if active else _HF_IDLE)
+        if not active and not hovered:
+            color.setAlpha(190)   # idle: halus, tak bersaing dgn judul
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QBrush(color))
         painter.drawPolygon(pts)
@@ -528,27 +577,58 @@ class FilterHeader(QHeaderView):
         logical = self.logicalIndexAt(pos)
         if logical < 0 or not self._is_funnel(logical):
             return -1
-        pos_sec = self.sectionViewportPosition(logical)
-        if pos.x() >= pos_sec + self.sectionSize(logical) - _HF_STRIP - 2 \
-                and self.sectionSize(logical) >= 60:
-            return logical
-        return -1
+        if self.sectionSize(logical) < _HF_MIN_SECTION:
+            return -1
+        zx = (self.sectionViewportPosition(logical)
+              + self.sectionSize(logical) - _hf_zone_px())
+        return logical if pos.x() >= zx else -1
 
     def mousePressEvent(self, event) -> None:
+        # v3.23.8 — press pada zona funnel HANYA dicatat (menu dibuka di
+        # release — lihat docstring kelas; buka di press = popup tertutup
+        # instan oleh event release di luar popup).
         logical = self._hit_funnel(event.position().toPoint())
         if logical >= 0 and event.button() == Qt.MouseButton.LeftButton:
+            self._press_funnel = logical
+            event.accept()
+            return
+        self._press_funnel = -1
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        logical = self._hit_funnel(event.position().toPoint())
+        if (self._press_funnel >= 0 and logical == self._press_funnel
+                and event.button() == Qt.MouseButton.LeftButton):
+            self._press_funnel = -1
             self._table._open_hf_menu(logical)
             self._table._hf_hide_until = time.monotonic() + _HF_HIDE_GUARD_S
             event.accept()
             return
-        super().mousePressEvent(event)
+        self._press_funnel = -1
+        super().mouseReleaseEvent(event)
 
     def mouseMoveEvent(self, event) -> None:
-        if self._hit_funnel(event.position().toPoint()) >= 0:
+        logical = self._hit_funnel(event.position().toPoint())
+        if logical != self._hover_funnel:
+            old = self._hover_funnel
+            self._hover_funnel = logical
+            if old >= 0:
+                self.updateSection(old)
+            if logical >= 0:
+                self.updateSection(logical)
+        if logical >= 0:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
         else:
             self.unsetCursor()
         super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        if self._hover_funnel >= 0:
+            old = self._hover_funnel
+            self._hover_funnel = -1
+            self.updateSection(old)
+        self.unsetCursor()
+        super().leaveEvent(event)
 
 
 # ============================================================
@@ -613,6 +693,10 @@ class DataTable(QTableView):
         self.horizontalHeader().setSortIndicator(-1,
                                                  Qt.SortOrder.AscendingOrder)
         self.verticalHeader().setDefaultSectionSize(26)
+        # v3.23.8 — izinkan baris separator grup LEBIH RENDAH dari
+        # minimum default 18px (jeda visual ~15px×zoom; baris data
+        # tetap >= defaultSectionSize 26 — tidak terdampak)
+        self.verticalHeader().setMinimumSectionSize(4)
 
         self._pending_fit = False
         self._last_fit_w = -1
@@ -621,6 +705,16 @@ class DataTable(QTableView):
         self._visible_cols: list[str] | None = None
         self._width_caps: dict[str, int] = {}
         self._priority_cols: list[str] = []
+        # v3.23.8 — cache TINGGI BARIS per-konten (kunci kolom __iid):
+        # pasca sort, tinggi wrap baris di-re-apply per-kunci (bukan per-
+        # indeks — dulu sort menukar konten baris tapi tinggi lama nempel
+        # di indeks → baris wrap terpotong/salah-pasang; probe audit §D).
+        self._h_cache: dict[str, int] = {}
+        # v3.23.8 — cache pengukuran WRAP (teks, lebar) → tinggi: teks
+        # berulang (Resto/Satuan/label CEK/nama barang per grup) tak
+        # diukur ulang tiap refit — boundingRect TextWordWrap adalah
+        # operasi termahal _refit_rows (audit: 100ms utk 2000 baris).
+        self._wrap_cache: dict[tuple[str, int], int] = {}
         # v3.23.7 — override visibilitas kolom oleh USER (menu '◱ Kolom'):
         # None = perilaku responsif otomatis (narrow_hide saat sempit);
         # dict = pilihan eksplisit user (dihormati lintas resize/zoom —
@@ -638,6 +732,9 @@ class DataTable(QTableView):
 
         self.doubleClicked.connect(self._on_double)
         self.clicked.connect(self._on_clicked)
+        # v3.23.8 — sort/reset model: re-apply tinggi baris dari cache
+        # per-kunci + tinggi separator grup (korektness pasca-sort)
+        self._model.modelReset.connect(self._on_model_reset)
         self.horizontalHeader().sortIndicatorChanged.connect(
             self._on_sort_changed)
         self.horizontalHeader().sectionClicked.connect(
@@ -716,6 +813,8 @@ class DataTable(QTableView):
         self._width_caps = dict(width_caps or {})
         self._force_no_wrap = bool(force_no_wrap)
         self._priority_cols = list(priority_cols or [])
+        self._h_cache = {}   # v3.23.8 — data baru = konten baru
+        self._wrap_cache = {}
         self._model.set_dataframe(df)
         # Terapkan visibilitas kolom — kolom helper '__*' SELALU
         # disembunyikan (internal row-key/fingerprint — bukan data
@@ -1112,9 +1211,15 @@ class DataTable(QTableView):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        # v3.23.7 — SELALU refit saat tab jadi terlihat: tabel di tab
-        # tersembunyi bisa memuat geometri basi (fit dijalankan saat
-        # viewport belum final). Viewport saat tampil = otoritatif.
+        # v3.23.8 — AUDIT PERFORMA: pindah tab warm dulu SELALU refit
+        # (140ms utk 2000 baris) padahal tak ada perubahan. Refit kini
+        # hanya bila (a) ada fit tertunda (data/zoom baru) ATAU (b) lebar
+        # viewport berubah sejak fit terakhir (geometri basi — tabel di
+        # tab tersembunyi). Tak berubah = lebar fit terakhir MASIH lebar
+        # viewport saat ini → skip aman.
+        if (not self._pending_fit
+                and abs(self.viewport().width() - self._last_fit_w) <= 2):
+            return
         self._pending_fit = True
         self._auto_columns()
 
@@ -1144,6 +1249,13 @@ class DataTable(QTableView):
 
     def _auto_columns(self, sample: int = 250, cap: int = 420,
                       min_w: int | None = None) -> None:
+        # v3.23.8 — AUDIT PERFORMA: tabel TERSEMBUNYI menunda fit ke saat
+        # tampil (viewport stale = hasil fit salah + boros: pipeline load
+        # memicu fit di 9 tab tak terlihat). showEvent memfit dgn geometri
+        # final; _pending_fit menjaga tak ada fit yang hilang.
+        if not self.isVisible():
+            self._pending_fit = True
+            return
         self._pending_fit = False
         model = self._model
         df = model.dataframe
@@ -1152,7 +1264,20 @@ class DataTable(QTableView):
         self._last_fit_w = self.viewport().width()
         avail = self.viewport().width()
         n_cols = len(df.columns)
-        visible = [i for i in range(n_cols) if not self.isColumnHidden(i)]
+        # v3.23.8 — BASIS VISIBILITAS REVERSIBEL (fix bug laten v3.23.7):
+        # fit SELALU mulai dari SET PENUH kolom view (non-__* ∩
+        # visible_cols), lalu narrow_hide menyembunyikan yang DIPERLUKAN
+        # SAAT INI. Dulu basis = state tersembunyi saat ini → kolom yang
+        # disembunyikan di zoom besar TIDAK PERNAH kembali saat zoom
+        # kecil (tertutupi fit geometri-stale tabel tersembunyi saat
+        # load — kolom tersembunyi sejak awal). Siklus zoom kini
+        # simetris: sempit → sembunyi, lega → TAMPIL kembali.
+        _vis_set = (set(self._visible_cols)
+                    if self._visible_cols is not None else None)
+        visible = [i for i in range(n_cols)
+                   if not str(df.columns[i]).startswith("__")
+                   and (_vis_set is None
+                        or str(df.columns[i]) in _vis_set)]
 
         # v3.23.7 — metrik fit IKUT ZOOM (task §3/§6): padding sel &
         # lebar minimum kolom diskalakan dgn font aktif — di 70% kolom
@@ -1173,7 +1298,9 @@ class DataTable(QTableView):
                                     Qt.ItemDataRole.DisplayRole) or ""
             hw = hfm(str(name)) + pad
             if str(df.columns[c]) in self._hf_cols:
-                hw += _HF_STRIP
+                # v3.23.8 — ruang ikon funnel dalam-sel (skala zoom;
+                # dulu strip terpisah 22px)
+                hw += _hf_zone_px()
             w = hw
             for r in range(n_rows):
                 text = model.text_at(r, c)
@@ -1184,8 +1311,10 @@ class DataTable(QTableView):
                     w = max(w, tw)
             cap_c = self._width_caps.get(str(df.columns[c]), cap)
             floors[c] = min(max(min_w_eff, hw), cap_c)
-            # v3.23.7 — kolom funnel ⧩ floor minimal 60px (ambang
-            # hit-test klik funnel — seksi < 60 = funnel tak bisa diklik)
+            # v3.23.7 — kolom funnel ⧩ floor minimal 60px (gerbang
+            # hit-test klik funnel kini 44px — v3.23.8 — namun 60px
+            # menjaga zona ikon + judul layak terbaca; fit menjamin
+            # ini, gerbang 44 hanya utk resize-manual user)
             if str(df.columns[c]) in self._hf_cols:
                 floors[c] = max(floors[c], 60)
             widths[c] = min(w, cap_c)
@@ -1331,8 +1460,9 @@ class DataTable(QTableView):
             guard += 1
             nm = {c: str(self._model.dataframe.columns[c]) for c in vis2}
             # lantai per-kolom: kolom funnel ⧩ TIDAK boleh turun di bawah
-            # 60px (ambang hit-test klik funnel — FilterHeader._hit_funnel
-            # mengabaikan seksi < 60 → funnel mati).
+            # 60px (menjaga zona ikon + judul terbaca; gerbang hit-test
+            # kini 44px — v3.23.8 — namun elision dilarang lebih dulu
+            # utk kolom funnel).
             f3 = {c: (60 if nm[c] in funnel_cols else floor3)
                   for c in vis2}
             cands = [c for c in vis2
@@ -1350,15 +1480,45 @@ class DataTable(QTableView):
             over -= 1
         return {c: max(40, final[c]) for c in vis2}
 
+    def _sep_row_height(self) -> int:
+        """Tinggi baris separator grup — jeda visual ringkas (~55%
+        tinggi default; v3.23.8 task §separator)."""
+        k = current_font_px() / UI_FONT_PX
+        return max(6, round(15 * k))
+
+    def _on_model_reset(self) -> None:
+        """v3.23.8 — pasca sort/reset: tinggi baris wrap di-re-apply dari
+        cache PER-KUNCI konten (bukan per-indeks) + tinggi separator.
+        Murah (O(n) dict-lookup) — tanpa pengukuran ulang."""
+        model = self._model
+        n = model.rowCount()
+        if n <= 0:
+            return
+        sep_h = self._sep_row_height()
+        for r in range(n):
+            if model.is_separator(r):
+                if abs(self.rowHeight(r) - sep_h) > 1:
+                    self.setRowHeight(r, sep_h)
+                continue
+            key = model.row_key(r)
+            h = self._h_cache.get(key)
+            if h is not None and abs(self.rowHeight(r) - h) > 1:
+                self.setRowHeight(r, h)
+
     def _refit_rows(self) -> None:
         n = self._model.rowCount()
         if not (0 < n <= 3000) or self._no_wrap:
             return
         fm = self.fontMetrics()
         default_h = self.verticalHeader().defaultSectionSize()
+        sep_h = self._sep_row_height()
         self._in_fit = True
         try:
             for r in range(n):
+                if self._model.is_separator(r):
+                    if abs(self.rowHeight(r) - sep_h) > 1:
+                        self.setRowHeight(r, sep_h)
+                    continue
                 need = default_h
                 for c in range(self._model.columnCount()):
                     if self.isColumnHidden(c):
@@ -1369,23 +1529,42 @@ class DataTable(QTableView):
                     w = self.columnWidth(c) - 18
                     if w < 24:
                         continue
-                    if fm.horizontalAdvance(text) > w:
-                        rect = fm.boundingRect(
-                            0, 0, w, 10_000,
-                            Qt.TextFlag.TextWordWrap, text)
-                        need = max(need, rect.height() + 12)
+                    # v3.23.8 — cache per (teks, lebar): 0 = muat tanpa
+                    # wrap; >0 = tinggi wrap. horizontalAdvance +
+                    # boundingRect hanya saat MISS — teks berulang
+                    # (Resto/Satuan/CEK/nama grup) tak diukur ulang.
+                    key_w = (text, w)
+                    hh = self._wrap_cache.get(key_w)
+                    if hh is None:
+                        if fm.horizontalAdvance(text) > w:
+                            rect = fm.boundingRect(
+                                0, 0, w, 10_000,
+                                Qt.TextFlag.TextWordWrap, text)
+                            hh = rect.height() + 12
+                        else:
+                            hh = 0
+                        if len(self._wrap_cache) < 200_000:
+                            self._wrap_cache[key_w] = hh
+                    need = max(need, hh)
                 if abs(self.rowHeight(r) - need) > 1:
                     self.setRowHeight(r, need)
+                key = self._model.row_key(r)
+                if key is not None:
+                    self._h_cache[key] = need
         finally:
             self._in_fit = False
 
     def zoom_refresh(self) -> None:
         """Buang cache + ukur ulang saat zoom berubah (pola Waste).
         v3.23.7 — tinggi baris default ikut diskalakan (26px @100% →
-        proporsional); state filter/sort/data TIDAK tersentuh."""
+        proporsional); state filter/sort/data TIDAK tersentuh.
+        v3.23.8 — cache tinggi per-kunci + cache wrap ikut dibuang
+        (metrik font berubah → tinggi wrap lama basi)."""
         k = current_font_px() / UI_FONT_PX
         self.verticalHeader().setDefaultSectionSize(
             max(20, round(26 * k)))
+        self._h_cache = {}
+        self._wrap_cache = {}
         self._pending_fit = True
         self._auto_columns()
 

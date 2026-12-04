@@ -115,7 +115,7 @@ jobs:
         run: |
           .venv/bin/python -m compileall -q src run_app.py build_exe.py \
             test_ui_redesign.py test_mock.py test_ui_qt.py test_ui_layout.py \
-            test_zoom_fit.py \
+            test_zoom_fit.py test_header_ux_perf.py \
             test_engine_parity.py test_calc_audit.py screenshot_ui.py \
             tools/screenshot_zoom_fit.py
           echo "py_compile OK"
@@ -149,6 +149,11 @@ jobs:
         timeout-minutes: 10
         run: |
           QT_QPA_PLATFORM=offscreen .venv/bin/python test_zoom_fit.py
+
+      - name: Regression header UX + performa (v3.23.8 — funnel ala Excel klik release + mode CEK Lengkap + separator grup + zebra per-grup + cache interaksi)
+        timeout-minutes: 10
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python test_header_ux_perf.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

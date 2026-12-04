@@ -29,7 +29,7 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
 from PySide6.QtGui import QColor, QFont
 
 from .shared import fmt_id, parse_num_id
-from .theme import HIGHLIGHT_BG, NEG_FG
+from .theme import HIGHLIGHT_BG, NEG_FG, ZEBRA_EVEN
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt")
 
@@ -104,6 +104,132 @@ class StockDataFrameModel(QAbstractTableModel):
         self._filter_val_ov: dict[str, object] = {}
         # Urutan asli (pra-sort) utk apply_default_order
         self._src_df: pd.DataFrame | None = None
+        # ----------------------------------------------------------
+        # v3.23.8 — SEPARATOR BARIS VIRTUAL antar grup (permintaan user:
+        # "tiap grup nama barang di tab deviasi pcs dan deviasi gr diberi
+        # insert 1 row blank"). Baris separator HIDUP HANYA di LAPISAN
+        # TAMPILAN (rowCount/data/flags) — ``dataframe`` TETAP bersih
+        # (baris bisnis saja): filter ⧩, funnel value_counts, sort keys,
+        # export, snapshot follow-up, dan parity test MEMBACA dataframe
+        # → struktur export TIDAK berubah (kontrak §9).
+        # ``_sep_col`` = nama kolom grup; separator disisipkan SETELAH
+        # setiap perubahan nilai kolom tsb (grup kontigu).
+        self._sep_col: str | None = None
+        self._group_zebra = False   # pita bg per-grup (parity Tk)
+        self._disp_to_src: list[int] | None = None   # None = identitas
+        self._src_to_disp: list[int] | None = None
+        self._sep_rows: set[int] = set()             # display row separator
+        self._group_idx: np.ndarray | None = None    # grup per baris sumber
+        # v3.23.8 — CACHE PAINT (audit performa §3: 30 baris × 10 kolom
+        # × 3 role = 28ms — record() membangun dict SEMUA kolom per sel
+        # per role ≈ 10× per sel). Cache per baris SUMBER: record dict
+        # (dibaca saja oleh fn warna/popup) + hasil row_colors. Invalidasi:
+        # reset model (data/sort), notify_column_changed, setData/
+        # set_check_state baris tsb (state ✓ bagian dari record).
+        self._record_cache: dict[int, dict] = {}
+        self._rowcolors_cache: dict[int, object] = {}
+        self._rowcolors_miss = object()   # penanda cache-miss (None valid)
+
+    # ============================================================
+    # v3.23.8 — API separator grup + zebra per-grup
+    # ============================================================
+    def set_group_separators(self, col: str | None) -> None:
+        """Aktifkan baris separator virtual antar grup kolom ``col``
+        (None = matikan). Harus dipanggil SEBELUM/sekitar
+        set_dataframe; mapping dibangun ulang otomatis tiap
+        set_dataframe/sort."""
+        if self._sep_col == col:
+            return
+        self._sep_col = col
+        self._rebuild_separators()
+
+    def set_group_zebra(self, on: bool) -> None:
+        """Pita latar per-GRUP (parity Tk _apply_group_zebra v3.11.32):
+        seluruh baris satu grup warna sama, grup berikutnya bergantian
+        (bukan zebra per-indeks baris Qt default)."""
+        if self._group_zebra == bool(on):
+            return
+        self._group_zebra = bool(on)
+        if self._df is not None and not self._df.empty:
+            top = self.index(0, 0)
+            bot = self.index(self.rowCount() - 1,
+                             max(0, len(self._df.columns) - 1))
+            self.dataChanged.emit(top, bot)
+
+    def is_separator(self, display_row: int) -> bool:
+        return (display_row in self._sep_rows) if self._sep_rows else False
+
+    def source_row(self, display_row: int) -> int:
+        """Display row → baris dataframe (-1 = separator/tak-valid)."""
+        m = self._disp_to_src
+        if m is None:
+            return display_row if 0 <= display_row < len(self._df) else -1
+        if 0 <= display_row < len(m):
+            return m[display_row]
+        return -1
+
+    def display_row(self, src_row: int) -> int:
+        """Baris dataframe → display row (-1 = tak-valid)."""
+        m = self._src_to_disp
+        if m is None:
+            return src_row if 0 <= src_row < len(self._df) else -1
+        if 0 <= src_row < len(m):
+            return m[src_row]
+        return -1
+
+    def group_index(self, src_row: int) -> int:
+        """Indeks grup (parity zebra) baris sumber — 0.."""
+        g = self._group_idx
+        if g is None or not (0 <= src_row < len(g)):
+            return 0
+        return int(g[src_row])
+
+    def _rebuild_separators(self) -> None:
+        """Bangun ulang mapping display↔source dari urutan df AKTIF
+        (dipanggil pasca set_dataframe / sort — grup mengikuti urutan
+        sort apa pun, parity zebra dinamis Tk)."""
+        self._disp_to_src = None
+        self._src_to_disp = None
+        self._sep_rows = set()
+        self._group_idx = None
+        if (self._sep_col is None or self._df is None
+                or self._df.empty
+                or self._sep_col not in self._df.columns):
+            return
+        n = len(self._df)
+        col = self._df[self._sep_col]
+        try:
+            vals = col.astype(str).to_numpy()
+        except Exception:
+            return
+        d2s: list[int] = []
+        s2d: list[int] = [-1] * n
+        sep: set[int] = set()
+        for src in range(n):
+            if src > 0 and vals[src] != vals[src - 1]:
+                sep.add(len(d2s))
+                d2s.append(-1)
+            s2d[src] = len(d2s)
+            d2s.append(src)
+        self._disp_to_src = d2s
+        self._src_to_disp = s2d
+        self._sep_rows = sep
+        self._group_idx = self._compute_groups()
+
+    def _compute_groups(self) -> np.ndarray | None:
+        """Indeks grup per baris sumber (utk zebra per-grup) — dari
+        kolom _sep_col bila ada, else identitas (grup = baris)."""
+        if self._df is None or self._df.empty or self._sep_col is None \
+                or self._sep_col not in self._df.columns:
+            return None
+        try:
+            vals = self._df[self._sep_col].astype(str).to_numpy()
+            change = np.empty(len(vals), dtype=np.int64)
+            change[0] = 1
+            np.not_equal(vals[1:], vals[:-1], out=change[1:])
+            return np.cumsum(change) - 1
+        except Exception:
+            return None
 
     # ============================================================
     # Konfigurasi opt-in
@@ -250,11 +376,14 @@ class StockDataFrameModel(QAbstractTableModel):
         return text
 
     def text_at(self, row: int, col: int) -> str:
-        """Jalur bulk (pengukur lebar kolom) — parity Waste text_at."""
+        """Jalur bulk (pengukur lebar kolom) — parity Waste text_at.
+        v3.23.8 — baris separator = teks kosong."""
+        if self.is_separator(row):
+            return ""
         if self._check_col is not None and \
                 col == self._check_col_index():
             return ""
-        return self._cell_text(row, col)
+        return self._cell_text(self.source_row(row), col)
 
     def _check_col_index(self) -> int | None:
         if self._check_col is None:
@@ -283,16 +412,59 @@ class StockDataFrameModel(QAbstractTableModel):
     def _row_key(self, row: int):
         idx = self._key_col_index()
         if idx is None:
-            return row
-        v = self._cell_value(row, idx)
+            # v3.23.8 — kunci stabil per-display-row bila tanpa kolom
+            # kunci: baris sumber (bukan display) supaya sort menghasilkan
+            # kunci yang mengikuti konten
+            src = self.source_row(row)
+            return src if src >= 0 else row
+        v = self._cell_value(self.source_row(row), idx) \
+            if self.source_row(row) >= 0 else None
         return None if v is None else str(v)
 
     def record(self, row: int) -> dict | None:
-        """Dict baris (kolom → nilai) — utk popup/follow-up."""
-        if not (0 <= row < len(self._df)):
+        """Dict baris (kolom → nilai) — utk popup/follow-up.
+        v3.23.8 — baris separator mengembalikan None (guard caller
+        memanggil popup aksi baris); hasil DI-CACHE per baris sumber
+        (audit performa: dict-comprehension semua kolom per PAINT per
+        role = 10× per sel). Dict hasil JANGAN dimutasi caller."""
+        if self.is_separator(row):
             return None
-        return {str(c): self._cell_value(row, i)
-                for i, c in enumerate(self._df.columns)}
+        src = self.source_row(row)
+        if src < 0 or not (0 <= src < len(self._df)):
+            return None
+        hit = self._record_cache.get(src)
+        if hit is not None:
+            return hit
+        rec = {str(c): self._cell_value(src, i)
+               for i, c in enumerate(self._df.columns)}
+        if len(self._record_cache) < 100_000:
+            self._record_cache[src] = rec
+        return rec
+
+    def _row_colors_cached(self, src: int):
+        """Hasil _row_colors_fn per baris SUMBER (cache; None = tanpa
+        warna — penanda miss memakai sentinel)."""
+        hit = self._rowcolors_cache.get(src, self._rowcolors_miss)
+        if hit is not self._rowcolors_miss:
+            return hit
+        rc = None
+        if self._row_colors_fn is not None:
+            try:
+                rec = self._record_cache.get(src)
+                if rec is None:
+                    rec = {str(c): self._cell_value(src, i)
+                           for i, c in enumerate(self._df.columns)}
+                rc = self._row_colors_fn(rec) or None
+            except Exception:
+                rc = None
+        if len(self._rowcolors_cache) < 100_000:
+            self._rowcolors_cache[src] = rc
+        return rc
+
+    def row_key(self, row: int):
+        """Kunci stabil baris (display row → nilai kolom kunci) — publik
+        utk DataTable (cache tinggi baris per-konten pasca sort)."""
+        return self._row_key(row)
 
     def column_name(self, col: int) -> str:
         try:
@@ -312,6 +484,11 @@ class StockDataFrameModel(QAbstractTableModel):
         self._key_idx = None
         self._rebuild_snapshot()
         self.endResetModel()
+        # v3.23.8 — mapping separator dibangun ulang untuk urutan baru
+        # (di dalam reset agar view tak melihat state setengah-jadi)
+        self._rebuild_separators()
+        self._record_cache = {}
+        self._rowcolors_cache = {}
 
     def apply_default_order(self) -> None:
         """Kembalikan urutan default (pola apply_default_order Waste)."""
@@ -331,24 +508,35 @@ class StockDataFrameModel(QAbstractTableModel):
                     self._rebuild_snapshot()
             self._texts = {k: v for k, v in self._texts.items()
                            if k[1] != col}
+            # v3.23.8 — konten kolom berubah → cache record/warna basi
+            self._record_cache = {}
+            self._rowcolors_cache = {}
+            # v3.23.8 — range DISPLAY penuh (separator ikut di-refresh
+            # — sel kosong, murah)
             self.dataChanged.emit(self.index(0, col),
-                                  self.index(len(self._df) - 1, col))
+                                  self.index(self.rowCount() - 1, col))
 
     def set_check_state(self, row: int, checked: bool) -> None:
-        """Set ✓ dari luar (sinkronisasi antar-tab) — satu sel."""
+        """Set ✓ dari luar (sinkronisasi antar-tab) — satu sel.
+        ``row`` = DISPLAY row (baris tampak di tabel); baris sumber
+        dgn ``display_row(src)`` bila iterasi dataframe."""
         idx_col = self._check_col_index()
-        if idx_col is None or not (0 <= row < len(self._df)):
+        src = self.source_row(row)
+        if idx_col is None or src < 0:
             return
         if self._arr is not None and self._arr.shape == self._df.shape:
             with np.errstate(invalid="ignore"):
                 try:
-                    self._arr[row, idx_col] = bool(checked)
+                    self._arr[src, idx_col] = bool(checked)
                 except Exception:
                     pass
         try:
-            self._df.iat[row, idx_col] = bool(checked)
+            self._df.iat[src, idx_col] = bool(checked)
         except Exception:
             pass
+        # v3.23.8 — state ✓ = bagian record → cache baris tsb basi
+        self._record_cache.pop(src, None)
+        self._rowcolors_cache.pop(src, None)
         idx = self.index(row, idx_col)
         self.dataChanged.emit(idx, idx)
 
@@ -357,7 +545,11 @@ class StockDataFrameModel(QAbstractTableModel):
     # ============================================================
 
     def rowCount(self, parent=_INVALID_INDEX) -> int:
-        return 0 if parent.isValid() else len(self._df)
+        if parent.isValid():
+            return 0
+        # v3.23.8 — baris tampilan = baris data + baris separator grup
+        m = self._disp_to_src
+        return len(m) if m is not None else len(self._df)
 
     def columnCount(self, parent=_INVALID_INDEX) -> int:
         return 0 if parent.isValid() else len(self._df.columns)
@@ -382,13 +574,21 @@ class StockDataFrameModel(QAbstractTableModel):
 
     def data(self, index: QModelIndex, role=Qt.DisplayRole):
         if not index.isValid() or \
-                not (0 <= index.row() < len(self._df)) or \
                 not (0 <= index.column() < len(self._df.columns)):
             return None
-        row, col = index.row(), index.column()
+        # v3.23.8 — baris separator grup: sel KOSONG putih polos
+        # (zebra view dimatikan utk baris ini — murni jeda visual)
+        if self.is_separator(index.row()):
+            if role == Qt.ItemDataRole.BackgroundRole:
+                return QColor("#ffffff")
+            return None
+        src = self.source_row(index.row())
+        if src < 0:
+            return None
+        row, col = src, index.column()
         col_name = self.column_name(col)
         value = self._cell_value(row, col)
-        key = self._row_key(row)
+        key = self._row_key(index.row())
         hl = self._hl.get((key, col_name)) if key is not None else None
 
         # --- kolom ✓ checkbox -------------------------------------
@@ -432,25 +632,23 @@ class StockDataFrameModel(QAbstractTableModel):
                         return _qcolor(bg)
                 except Exception:
                     pass
-            # 3) warna baris (parity tag baris Tk)
-            if self._row_colors_fn is not None:
-                try:
-                    rc = self._row_colors_fn(self.record(row) or {})
-                    if rc and len(rc) >= 2 and rc[1]:
-                        return _qcolor(rc[1])
-                except Exception:
-                    pass
+            # 3) warna baris (parity tag baris Tk) — v3.23.8 via cache
+            rc = self._row_colors_cached(row)
+            if rc is not None and len(rc) >= 2 and rc[1]:
+                return _qcolor(rc[1])
+            # 4) v3.23.8 — zebra PER-GRUP (parity Tk _apply_group_zebra):
+            #    seluruh grup satu warna, grup berikut bergantian; keduanya
+            #    eksplisit supaya zebra per-indeks view tak tampak.
+            if self._group_zebra and self._group_idx is not None:
+                return _qcolor(ZEBRA_EVEN) \
+                    if self.group_index(row) % 2 else QColor("#ffffff")
             return None
         if role == Qt.ItemDataRole.ForegroundRole:
             if hl is not None and hl[1]:
                 return _qcolor(hl[1])
-            if self._row_colors_fn is not None:
-                try:
-                    rc = self._row_colors_fn(self.record(row) or {})
-                    if rc and rc[0]:
-                        return _qcolor(rc[0])
-                except Exception:
-                    pass
+            rc = self._row_colors_cached(row)
+            if rc is not None and rc[0]:
+                return _qcolor(rc[0])
             if isinstance(value, (int, float, np.integer, np.floating)) \
                     and not isinstance(value, bool) and value < 0:
                 return _qcolor(NEG_FG)
@@ -460,15 +658,11 @@ class StockDataFrameModel(QAbstractTableModel):
                 f = QFont()
                 f.setBold(True)
                 return f
-            if self._row_colors_fn is not None:
-                try:
-                    rc = self._row_colors_fn(self.record(row) or {})
-                    if rc and len(rc) >= 3 and rc[2]:
-                        f = QFont()
-                        f.setBold(True)
-                        return f
-                except Exception:
-                    pass
+            rc = self._row_colors_cached(row)
+            if rc is not None and len(rc) >= 3 and rc[2]:
+                f = QFont()
+                f.setBold(True)
+                return f
             return None
         return None
 
@@ -490,6 +684,10 @@ class StockDataFrameModel(QAbstractTableModel):
             and not isinstance(value, bool)
 
     def flags(self, index: QModelIndex):
+        # v3.23.8 — baris separator = INERT penuh (tak bisa dipilih /
+        # di-centang / double-click — murni pemisah visual)
+        if index.isValid() and self.is_separator(index.row()):
+            return Qt.ItemFlag.NoItemFlags
         base = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
         if index.isValid() and self._is_check_cell(index.column()):
             base |= Qt.ItemFlag.ItemIsUserCheckable
@@ -499,7 +697,8 @@ class StockDataFrameModel(QAbstractTableModel):
                 role=Qt.EditRole) -> bool:
         if not index.isValid() or \
                 role != Qt.ItemDataRole.CheckStateRole or \
-                not self._is_check_cell(index.column()):
+                not self._is_check_cell(index.column()) or \
+                self.is_separator(index.row()):
             return False
         if isinstance(value, Qt.CheckState):
             checked = value == Qt.CheckState.Checked
@@ -509,18 +708,24 @@ class StockDataFrameModel(QAbstractTableModel):
             checked = bool(value)
         else:
             return False
-        row, col = index.row(), index.column()
+        src = self.source_row(index.row())
+        if src < 0:
+            return False
         try:
-            self._df.iat[row, col] = bool(checked)
+            self._df.iat[src, self._check_col_index()] = bool(checked)
         except Exception:
             return False
         if self._arr is not None and self._arr.shape == self._df.shape:
             try:
-                self._arr[row, col] = bool(checked)
+                self._arr[src, self._check_col_index()] = bool(checked)
             except Exception:
                 pass
         self.dataChanged.emit(index, index)
-        self.check_toggled.emit(row, bool(checked), self._row_key(row))
+        # v3.23.8 — state ✓ berubah → cache record/warna baris tsb basi
+        self._record_cache.pop(src, None)
+        self._rowcolors_cache.pop(src, None)
+        self.check_toggled.emit(index.row(), bool(checked),
+                                self._row_key(index.row()))
         return True
 
     # ============================================================
@@ -563,6 +768,12 @@ class StockDataFrameModel(QAbstractTableModel):
                 self._df = sorted_df.reset_index(drop=True)
                 self._texts = {}
                 self._rebuild_snapshot()
+                # v3.23.8 — separator mengikuti urutan sort baru
+                # (grup kontigu baris kolom _sep_col pada urutan hasil
+                # sort — parity zebra dinamis Tk _apply_group_zebra)
+                self._rebuild_separators()
+                self._record_cache = {}
+                self._rowcolors_cache = {}
             finally:
                 self.endResetModel()
         except Exception:
