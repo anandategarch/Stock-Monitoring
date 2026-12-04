@@ -43,7 +43,7 @@ from src.business.shared_state import (
     SharedSaldoSistemMode,
     SharedTanggalH,
     load_acr_threshold,  # noqa: F401 — re-export utk view
-    load_cek_ringkas,  # noqa: F401 — re-export utk view
+    load_cek_ringkas,  # v3.23.8 — kini DIPAKAI state (AppContext init)
     load_com_ambang,  # noqa: F401 — re-export utk view
     load_drastis_ambang,  # noqa: F401 — re-export utk view
     load_h_preset,
@@ -116,7 +116,11 @@ class AppContext(QObject):
         self.shared_saldo_mode = SharedSaldoSistemMode()
         self.shared_drastis = SharedDrastisAmbang()
         self.shared_manual = SharedManualAmbang()
-        self.shared_cek_ringkas = SharedCekRingkas()
+        # v3.23.8 — mode CEK dimuat dari settings.json (parity Tk app
+        # __init__: SharedCekRingkas(load_cek_ringkas()); dulu Qt SELALU
+        # mulai Ringkas tiap launch — preferensi user terabaikan) +
+        # default cold-start kini LENGKAP (permintaan user).
+        self.shared_cek_ringkas = SharedCekRingkas(load_cek_ringkas())
         self.shared_kategori = SharedKategori()
         self.shared_pivot_cache = SharedPivotCache()
         for name, singleton in (

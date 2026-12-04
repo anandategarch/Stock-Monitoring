@@ -417,10 +417,11 @@ class DeviasiEngineMixin:
     def _cek_display_text(self, txt) -> str:
         """v3.20.0 — teks CEK utk SEL TABEL sesuai mode tampilan.
 
-        Mode Ringkas (self.cek_ringkas=True, DEFAULT): label utama
+        Mode Ringkas (self.cek_ringkas=True): label utama
         (segmen pertama — penentu warna baris/prioritas/footer) + badge
         '+n' dengan n = jumlah segmen lain, mis. 'Turun Drastis +2'.
-        Segmen tunggal / sel kosong tampil apa adanya. Mode Lengkap:
+        Segmen tunggal / sel kosong tampil apa adanya. Mode Lengkap
+        (self.cek_ringkas=False, DEFAULT v3.23.8 — permintaan user):
         teks gabungan utuh ' · ' (perilaku lama PERSIS). Teks MENTAH
         tetap utuh di _cek_map (tooltip/sort/parser/follow-up).
         """

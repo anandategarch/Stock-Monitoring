@@ -315,10 +315,15 @@ class SharedSaldoSistemMode:
 # sort, dan pivot cache TIDAK tersentuh (ganti mode = re-render dari
 # cache, tanpa recompute).
 # Nilai dibaca/ditulis ke settings.json (key cek_ringkas — pola
-# com_ambang_pct: atomic save; file hilang/korup → default True senyap).
+# com_ambang_pct: atomic save; file hilang/korup → default False =
+# Lengkap senyap — v3.23.8, dulu True).
 class SharedCekRingkas:
 
-    def __init__(self, initial: bool = True):
+    def __init__(self, initial: bool = False):
+        # v3.23.8 — default False = LENGKAP (permintaan user: "default
+        # mode pada deviasi gr dan deviasi pcs mode nya lengkap aja";
+        # dulu True = Ringkas). Caller utk app mem-pass load_cek_ringkas()
+        # (persist settings).
         self._on = bool(initial)
         self._listeners: list[Callable] = []
 
@@ -590,17 +595,18 @@ def save_saldo_sistem_mode(mode: str, p=None) -> None:
 # v3.20.0 — persist MODE TAMPILAN KOLOM CEK 'Ringkas' (mirror
 # load/save_saldo_sistem_mode — pola com_ambang_pct).
 def load_cek_ringkas(p=None) -> bool:
-    """Mode tampilan CEK tersimpan (default True = Ringkas — label utama
-    + badge '+n' temuan lain; bila file hilang/korup → default senyap).
+    """Mode tampilan CEK tersimpan (v3.23.8 default False = LENGKAP —
+    teks utuh per permintaan user; dulu True = Ringkas. Bila file
+    hilang/korup → default senyap).
     v3.23.5 — AUDIT FIX 1-h#7: koersi ketat — nilai NON-bool (mis.
     string 'false' hasil edit manual) dulu bool('false')=True (kebalikan
     dari maksud user); kini hanya bool asli dipakai."""
     try:
         with open(p if p is not None else acr_settings_path(), "r", encoding="utf-8") as f:
-            v = json.load(f).get("cek_ringkas", True)
-        return v if isinstance(v, bool) else True
+            v = json.load(f).get("cek_ringkas", False)
+        return v if isinstance(v, bool) else False
     except (OSError, ValueError, TypeError, AttributeError):
-        return True
+        return False
 
 def save_cek_ringkas(on: bool, p=None) -> None:
     """Simpan atomik key cek_ringkas (read-modify-write, key lain di

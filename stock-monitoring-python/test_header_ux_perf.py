@@ -264,6 +264,59 @@ def main() -> int:
     check("H5: hover/leave zona funnel tanpa error (repaint seksi)",
           True)
 
+    # ============================================================
+    print("\n[§M] Mode CEK default LENGKAP + persist (parity Tk)")
+    # ============================================================
+    from src.business import shared_state as SS
+    from src.ui_qt.views.deviasi_view import DeviasiEngine
+
+    # isolasi settings.json ke tmpdir (AppContext/toggle membaca path ini)
+    _orig_acr_path = SS.acr_settings_path
+    settings_file = tmpdir / "settings.json"
+    SS.acr_settings_path = lambda: settings_file
+
+    check("M1: load_cek_ringkas tanpa file → False (Lengkap, default baru)",
+          SS.load_cek_ringkas() is False)
+    check("M2: SharedCekRingkas() cold → False (Lengkap)",
+          SS.SharedCekRingkas().on is False)
+
+    # wiring AppContext: state Qt memuat settings persist
+    from src.ui_qt.state import AppContext
+    ctx = AppContext(None)
+    check("M3: AppContext.shared_cek_ringkas.on = False "
+          "(Lengkap, wiring load_cek_ringkas)",
+          ctx.shared_cek_ringkas.on is False,
+          f"on={ctx.shared_cek_ringkas.on}")
+
+    # toggle → persist → context baru menghormati
+    SS.save_cek_ringkas(True)
+    ctx2 = AppContext(None)
+    check("M4: setelah save(True) → AppContext baru mulai Ringkas "
+          "(preferensi dipertahankan lintas launch)",
+          ctx2.shared_cek_ringkas.on is True)
+    SS.save_cek_ringkas(False)
+    ctx3 = AppContext(None)
+    check("M5: setelah save(False) → AppContext baru kembali Lengkap",
+          ctx3.shared_cek_ringkas.on is False)
+
+    # engine display: mode Lengkap = teks utuh
+    eng = DeviasiEngine("GR", None)
+    eng.cek_ringkas = False
+    full = "Turun Drastis · COM Tinggi · Beda Level"
+    check("M6: engine.cek_ringkas=False → _cek_display_text = teks UTUH",
+          eng._cek_display_text(full) == full,
+          repr(eng._cek_display_text(full)))
+    eng.cek_ringkas = True
+    check("M7: engine.cek_ringkas=True → ringkas 'label +n' tetap "
+          "tersedia via toggle",
+          eng._cek_display_text(full) == "Turun Drastis +2",
+          repr(eng._cek_display_text(full)))
+
+    SS.acr_settings_path = _orig_acr_path
+    ctx.shutdown()
+    ctx2.shutdown()
+    ctx3.shutdown()
+
     print()
     print("=" * 64)
     print(f"  HASIL: {_PASS} PASS, {_FAIL} FAIL "

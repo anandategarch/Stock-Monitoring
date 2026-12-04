@@ -1412,7 +1412,13 @@ class DeviasiViewQt(QWidget):
         self._shared_manual.set(float(self._spin_manual.value()))
 
     def _toggle_cek_mode(self) -> None:
-        self._shared_cek.set(not self.engine.cek_ringkas)
+        # v3.23.8 — persist mode CEK ke settings.json (parity Tk toggle:
+        # save_cek_ringkas(new_val)) — dulu Qt tak pernah menyimpan:
+        # preferensi user hilang tiap launch.
+        from ..state import save_cek_ringkas
+        new_on = not self.engine.cek_ringkas
+        if self._shared_cek.set(new_on):
+            save_cek_ringkas(new_on)
 
     # ============================================================
     # Follow-up ✓ (parity _on_tree_click Tk)

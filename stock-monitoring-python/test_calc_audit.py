@@ -785,9 +785,11 @@ def sec_data_safety() -> None:
         # O6 — load_cek_ringkas strict bool
         sp.write_text(_json.dumps({"cek_ringkas": "false"}),
                       encoding="utf-8")
-        check("O6: 'false' string → default True (dulu bool('false')=True "
-              "secara kebetulan — kini ketat by-design)",
-              SS.load_cek_ringkas(sp) is True)
+        # v3.23.8 — default berubah True→False (Lengkap, permintaan
+        # user); nilai non-bool tetap ditolak → default senyap.
+        check("O6: 'false' string → default False/Lengkap (v3.23.8 — "
+              "koersi ketat by-design)",
+              SS.load_cek_ringkas(sp) is False)
 
 
 def main() -> int:
