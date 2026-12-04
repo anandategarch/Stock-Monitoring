@@ -113,3 +113,7 @@
 # guard best-effort (bootstrap glvnd / wait kondisi) senyap supaya
 # harness shot tetap menghasilkan bukti sebanyak mungkin.
 "tools/screenshot_zoom_fit.py" = ["BLE001", "S110"]
+
+# tools/screenshot_header_ux.py (bukti visual v3.23.8) — gaya sama:
+# harness best-effort (bootstrap glvnd) senyap.
+"tools/screenshot_header_ux.py" = ["BLE001", "S110"]

@@ -94,6 +94,11 @@ QT_QPA_PLATFORM=offscreen "$PY" test_ui_layout.py || _rc=$?
 # 12 kombinasi + loading UX)
 echo "[test] menjalankan: $PY test_zoom_fit.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_zoom_fit.py || _rc=$?
+
+# v3.23.8 — suite header UX + performa (funnel ala Excel klik release +
+# mode CEK Lengkap + separator grup + zebra per-grup + cache interaksi)
+echo "[test] menjalankan: $PY test_header_ux_perf.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_header_ux_perf.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi
