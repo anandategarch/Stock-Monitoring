@@ -53,7 +53,6 @@ from .icons import Icon
 from .models import StockDataFrameModel
 from .shared import fmt_id
 from .theme import (
-    C_BORDER,
     C_HEADER,
     UI_FONT_FAMILY,
     UI_FONT_PX,
@@ -286,8 +285,18 @@ class FlowLayout(QLayout):
 # ============================================================
 _HF_ACTIVE = "#dc2626"
 _HF_IDLE = "#94a3b8"
-_HF_STRIP = 22          # px zona funnel di kanan judul header
 _HF_HIDE_GUARD_S = 0.6  # telan klik hantu pasca menu tertutup
+# v3.23.8 — zona funnel IKUT ZOOM (parity metrik fit lain); gerbang
+# klik: seksi harus ≥ 44px supaya zona ikon + teks minimal keduanya
+# hidup (fit _auto_columns menjamin ≥60px utk kolom funnel; gerbang
+# 44 hanya utk resize-manual user yang menyempitkan kolom).
+_HF_MIN_SECTION = 44
+
+
+def _hf_zone_px() -> int:
+    """Lebar zona ikon funnel dalam sel header (px, skala zoom)."""
+    k = current_font_px() / UI_FONT_PX
+    return max(16, round(20 * k))
 
 
 def _header_metrics() -> QFontMetrics:
@@ -471,13 +480,31 @@ class _HeaderFilterMenu(QWidget):
 
 
 class FilterHeader(QHeaderView):
-    """Header dengan zona funnel ⧩ per kolom terdaftar."""
+    """Header dengan tombol funnel ⧩ ala EXCEL di dalam sel (v3.23.8).
+
+    v3.23.8 — DUA perbaikan besar (keluhan user):
+    1. SATU SEL UTUH ("kayak Excel"): dulu zona funnel dilukis sebagai
+       STRIP TERPISAH di kanan (latar #f8fafc + garis pemisah vertikal
+       → tampak seperti 2 sub-kolom "Nama barang | filter" yang makan
+       tempat). Kini seksi dilukis UTUH satu sel; ikon funnel melayang
+       di kanan-dalam sel (tanpa garis/latar pemisah), hover menyorot
+       tombol halus, aktif = merah.
+    2. FIX "tombol filter tidak bisa diklik": menu dulu dibuka di
+       mousePressEvent → popup (Qt::Popup) meng-grab mouse → event
+       RELEASE berikutnya jatuh di luar rect popup → Qt MENUTUP popup
+       seketika (menu tak pernah terlihat/usable). Kini menu dibuka di
+       mouseReleaseEvent — press hanya dicatat (sort tidak terpicu dari
+       zona funnel; klik = press+release pada zona yang sama).
+    """
 
     def __init__(self, table: DataTable) -> None:
         super().__init__(Qt.Orientation.Horizontal, table)
         self._table = table
         self.setSectionsMovable(False)
         self.setSectionsClickable(True)
+        self.setMouseTracking(True)   # hover ikon funnel (tanpa drag)
+        self._press_funnel = -1       # seksi funnel saat press aktif
+        self._hover_funnel = -1       # seksi funnel yang di-hover
 
     # ------------------------------------------------------------
     def _funnel_cols(self) -> set[str]:
@@ -489,27 +516,34 @@ class FilterHeader(QHeaderView):
         return name in self._funnel_cols()
 
     def paintSection(self, painter, rect, logical):
-        if not self._is_funnel(logical):
+        if not self._is_funnel(logical) or rect.width() < 8:
             super().paintSection(painter, rect, logical)
             return
-        # Lukis seksi normal dgn rect menyempit (teks tak tertimpa funnel)
-        from PySide6.QtGui import QBrush, QPen, QPolygon
+        # Lukis seksi utuh dgn teks menyempit di kanan (ruang ikon)
+        # — TANPA garis pemisah/latar strip (satu sel, ala Excel).
+        from PySide6.QtGui import QBrush, QPolygon
+        zone = _hf_zone_px()
+        narrowed = QRect(rect)
+        narrowed.setWidth(max(30, rect.width() - zone + 5))
+        super().paintSection(painter, narrowed, logical)
+        # Ikon funnel overlay di kanan-dalam sel
         name = self._table.model().column_name(logical)
         active = self._table._hf_state(name) is not None
-        narrowed = QRect(rect)
-        narrowed.setWidth(max(30, rect.width() - _HF_STRIP))
-        super().paintSection(painter, narrowed, logical)
-        # Zona funnel
-        fx = rect.right() - _HF_STRIP + 2
-        fr = QRect(fx, rect.top(), _HF_STRIP - 2, rect.height())
+        hovered = logical == self._hover_funnel
+        fr = QRect(rect.right() - zone + 3, rect.top() + 2,
+                   zone - 5, rect.height() - 4)
         painter.save()
-        painter.fillRect(fr, QColor("#f8fafc"))
-        painter.setPen(QPen(QColor(C_BORDER)))
-        painter.drawLine(fr.topLeft(), fr.bottomLeft())
+        if hovered and self.isEnabled() and fr.width() >= 12:
+            # sorotan tombol halus ala Excel saat hover
+            painter.setRenderHint(painter.RenderHint.Antialiasing,
+                                  True)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#e2e8f0"))
+            painter.drawRoundedRect(fr, 3, 3)
         cx = fr.center().x()
         cy = fr.center().y()
-        w = fr.width() * 0.62
-        h = fr.height() * 0.42
+        w = fr.width() * 0.66
+        h = fr.height() * 0.46
         pts = QPolygon([
             QPoint(int(cx - w / 2), int(cy - h / 2)),
             QPoint(int(cx + w / 2), int(cy - h / 2)),
@@ -519,6 +553,8 @@ class FilterHeader(QHeaderView):
             QPoint(int(cx - w * 0.14), int(cy + h * 0.10)),
         ])
         color = QColor(_HF_ACTIVE if active else _HF_IDLE)
+        if not active and not hovered:
+            color.setAlpha(190)   # idle: halus, tak bersaing dgn judul
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QBrush(color))
         painter.drawPolygon(pts)
@@ -528,27 +564,58 @@ class FilterHeader(QHeaderView):
         logical = self.logicalIndexAt(pos)
         if logical < 0 or not self._is_funnel(logical):
             return -1
-        pos_sec = self.sectionViewportPosition(logical)
-        if pos.x() >= pos_sec + self.sectionSize(logical) - _HF_STRIP - 2 \
-                and self.sectionSize(logical) >= 60:
-            return logical
-        return -1
+        if self.sectionSize(logical) < _HF_MIN_SECTION:
+            return -1
+        zx = (self.sectionViewportPosition(logical)
+              + self.sectionSize(logical) - _hf_zone_px())
+        return logical if pos.x() >= zx else -1
 
     def mousePressEvent(self, event) -> None:
+        # v3.23.8 — press pada zona funnel HANYA dicatat (menu dibuka di
+        # release — lihat docstring kelas; buka di press = popup tertutup
+        # instan oleh event release di luar popup).
         logical = self._hit_funnel(event.position().toPoint())
         if logical >= 0 and event.button() == Qt.MouseButton.LeftButton:
+            self._press_funnel = logical
+            event.accept()
+            return
+        self._press_funnel = -1
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        logical = self._hit_funnel(event.position().toPoint())
+        if (self._press_funnel >= 0 and logical == self._press_funnel
+                and event.button() == Qt.MouseButton.LeftButton):
+            self._press_funnel = -1
             self._table._open_hf_menu(logical)
             self._table._hf_hide_until = time.monotonic() + _HF_HIDE_GUARD_S
             event.accept()
             return
-        super().mousePressEvent(event)
+        self._press_funnel = -1
+        super().mouseReleaseEvent(event)
 
     def mouseMoveEvent(self, event) -> None:
-        if self._hit_funnel(event.position().toPoint()) >= 0:
+        logical = self._hit_funnel(event.position().toPoint())
+        if logical != self._hover_funnel:
+            old = self._hover_funnel
+            self._hover_funnel = logical
+            if old >= 0:
+                self.updateSection(old)
+            if logical >= 0:
+                self.updateSection(logical)
+        if logical >= 0:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
         else:
             self.unsetCursor()
         super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        if self._hover_funnel >= 0:
+            old = self._hover_funnel
+            self._hover_funnel = -1
+            self.updateSection(old)
+        self.unsetCursor()
+        super().leaveEvent(event)
 
 
 # ============================================================
@@ -1173,7 +1240,9 @@ class DataTable(QTableView):
                                     Qt.ItemDataRole.DisplayRole) or ""
             hw = hfm(str(name)) + pad
             if str(df.columns[c]) in self._hf_cols:
-                hw += _HF_STRIP
+                # v3.23.8 — ruang ikon funnel dalam-sel (skala zoom;
+                # dulu strip terpisah 22px)
+                hw += _hf_zone_px()
             w = hw
             for r in range(n_rows):
                 text = model.text_at(r, c)
@@ -1184,8 +1253,10 @@ class DataTable(QTableView):
                     w = max(w, tw)
             cap_c = self._width_caps.get(str(df.columns[c]), cap)
             floors[c] = min(max(min_w_eff, hw), cap_c)
-            # v3.23.7 — kolom funnel ⧩ floor minimal 60px (ambang
-            # hit-test klik funnel — seksi < 60 = funnel tak bisa diklik)
+            # v3.23.7 — kolom funnel ⧩ floor minimal 60px (gerbang
+            # hit-test klik funnel kini 44px — v3.23.8 — namun 60px
+            # menjaga zona ikon + judul layak terbaca; fit menjamin
+            # ini, gerbang 44 hanya utk resize-manual user)
             if str(df.columns[c]) in self._hf_cols:
                 floors[c] = max(floors[c], 60)
             widths[c] = min(w, cap_c)
@@ -1331,8 +1402,9 @@ class DataTable(QTableView):
             guard += 1
             nm = {c: str(self._model.dataframe.columns[c]) for c in vis2}
             # lantai per-kolom: kolom funnel ⧩ TIDAK boleh turun di bawah
-            # 60px (ambang hit-test klik funnel — FilterHeader._hit_funnel
-            # mengabaikan seksi < 60 → funnel mati).
+            # 60px (menjaga zona ikon + judul terbaca; gerbang hit-test
+            # kini 44px — v3.23.8 — namun elision dilarang lebih dulu
+            # utk kolom funnel).
             f3 = {c: (60 if nm[c] in funnel_cols else floor3)
                   for c in vis2}
             cands = [c for c in vis2
