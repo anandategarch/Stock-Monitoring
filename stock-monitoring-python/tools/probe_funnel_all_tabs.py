@@ -70,10 +70,17 @@ def main() -> int:
     QApplication.instance() or QApplication(sys.argv[:1])
 
     import src.ui.followup as _fu
+    import src.business.followup as _bfu
     _fu._BASE = Path(tempfile.gettempdir()) / "probe_fu_v32310"
     if _fu._BASE.exists():
         shutil.rmtree(_fu._BASE, ignore_errors=True)
     _fu._BASE.mkdir(parents=True, exist_ok=True)
+    # v3.23.10 — ISOLASI SEBENARNYA (pola test_ui_qt v3.23.7-g):
+    # AppContext memakai FollowUpStore BUSINESS — patch _fu._BASE saja
+    # TIDAK menyentuhnya → centang ✓ probe menulis followup.json ke
+    # REPO (terbukti: file stray pecah test_mock lokal — 'Follow Up
+    # tree should render snapshot').
+    _bfu._BASE = _fu._BASE
 
     from benchmarks import synth_data as sd
     from src.ui_qt.app import MainWindow

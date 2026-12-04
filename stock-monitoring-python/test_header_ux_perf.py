@@ -341,15 +341,23 @@ def main() -> int:
                   for r in sep_rows
                   for c in range(m.columnCount())),
           f"sep={len(sep_rows)}")
-    ok_blank = True
+    # v3.23.10 — separator KINI BERWARNA (permintaan user: "blank row
+    # separator grup diberi warna biar tidak sama dengan background";
+    # dulu #ffffff = identik latar tabel → celah tak terlihat sadar).
+    # Spec baru: SEPARATOR_BG (#e2e8f0) — TETAP bukan zebra baris-view.
     from PySide6.QtGui import QColor as _QColor
+
+    from src.ui_qt.theme import SEPARATOR_BG as _SEP_BG
+    from src.ui_qt.theme import ZEBRA_EVEN as _ZEB
+    ok_blank = True
     for r in sep_rows[:3]:
         v = m.data(m.index(r, 2), Qt.ItemDataRole.BackgroundRole)
-        if (v or _QColor()).name() != "#ffffff":
+        _n = (v or _QColor()).name()
+        if _n != _SEP_BG or _n == _ZEB or _n == "#ffffff":
             ok_blank = False
             break
-    check("S3: sel separator putih polos (bukan zebra baris-view)",
-          ok_blank)
+    check("S3: sel separator BERWARNA (bukan zebra/latar — v3.23.10)",
+          ok_blank, f"warna={_SEP_BG}")
     check("S4: dataframe TETAP BERSIH — separator hanya lapisan tampilan "
           "(len df tak berubah, tak ada baris kosong di data)",
           len(m.dataframe) == len(df)
