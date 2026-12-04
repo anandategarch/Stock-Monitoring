@@ -1781,6 +1781,23 @@ class DataTable(QTableView):
             hidden_now.add(cand)
         widths = self._fit_widths(vis2, widths, floors, avail, prio,
                                   min_w_eff)
+        # v3.23.11 — AUDIT UI (P3): DISTRIBUSI SURPLUS LEBAR. Dulu
+        # stretchLastSection menumpuk SELURUH ruang sisa viewport pada
+        # kolom TERAKHIR (bukti probe Deviasi GR @1920: kolom CEK
+        # 583px vs kolom terlebar lain 137px — kolom kosong raksasa di
+        # ujung tabel; Skor Resto 1 nilai '8' tersebar 1700px). Surplus
+        # kini dibagi PROPORSIONAL atas lebar konten tiap kolom — Σ
+        # tetap PERSIS = viewport (stretchLastSection tak menambah
+        # apa pun; tidak ada scrollbar baru; elide tetap tidak terjadi
+        # karena lebar hanya BERTAMBAH).
+        total_w = sum(widths[c] for c in vis2)
+        if vis2 and total_w > 0 and avail > total_w:
+            surplus = avail - total_w
+            for c in vis2:
+                widths[c] += int(surplus * widths[c] / total_w)
+            rem = avail - sum(widths[c] for c in vis2)
+            if rem > 0:
+                widths[vis2[0]] += rem   # sisa pembulatan int
         # Pasang
         self.setUpdatesEnabled(False)
         self._in_fit = True
