@@ -29,7 +29,7 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
 from PySide6.QtGui import QColor, QFont
 
 from .shared import fmt_id, parse_num_id
-from .theme import HIGHLIGHT_BG, NEG_FG, ZEBRA_EVEN
+from .theme import ACTIVE_ROW_BG, HIGHLIGHT_BG, NEG_FG, SEPARATOR_BG, ZEBRA_EVEN
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt")
 
@@ -89,6 +89,10 @@ class StockDataFrameModel(QAbstractTableModel):
         self._heat_fn: Callable[[Any, str], Any] | None = None
 
         self._header_map: dict[str, str] = {}
+        # v3.23.10 — baris AKTIF (klik/kursor): seluruh baris diberi
+        # latar ACTIVE_ROW_BG (permintaan user) — seleksi SALIN tetap
+        # per-SEL (SelectItems): Ctrl+C menyalin sel terpilih saja.
+        self._active_row: int = -1
         self._tooltip_map: dict[str, str] = {}
         # Kolom yang dianggap numerik saat sort (string terformat ID)
         self._numeric_cols: set[str] = set()
@@ -554,6 +558,29 @@ class StockDataFrameModel(QAbstractTableModel):
     def columnCount(self, parent=_INVALID_INDEX) -> int:
         return 0 if parent.isValid() else len(self._df.columns)
 
+    def set_active_row(self, row: int) -> None:
+        """v3.23.10 — tandai baris aktif (klik/kursornya) + repaint.
+
+        Baris aktif diberi latar ACTIVE_ROW_BG pada SEMUA selnya
+        (kecuali sel dgn highlight eksplisit & baris separator);
+        TIDAK mengubah seleksi (salin per-sel tak tersentuh).
+        """
+        row = row if (row is not None and 0 <= row) else -1
+        if row >= self.rowCount():
+            row = -1
+        if row == self._active_row:
+            return
+        old = self._active_row
+        self._active_row = row
+        n_c = max(1, len(self._df.columns))
+        for r in {old, row}:
+            if 0 <= r < self.rowCount():
+                self.dataChanged.emit(self.index(r, 0),
+                                      self.index(r, n_c - 1))
+
+    def active_row(self) -> int:
+        return self._active_row
+
     def headerData(self, section, orientation, role=Qt.DisplayRole):
         if orientation == Qt.Orientation.Horizontal and \
                 0 <= section < len(self._df.columns):
@@ -576,11 +603,18 @@ class StockDataFrameModel(QAbstractTableModel):
         if not index.isValid() or \
                 not (0 <= index.column() < len(self._df.columns)):
             return None
-        # v3.23.8 — baris separator grup: sel KOSONG putih polos
-        # (zebra view dimatikan utk baris ini — murni jeda visual)
+        # v3.23.8 — baris separator grup: sel KOSONG (zebra view
+        # dimatikan utk baris ini — murni jeda visual).
+        # v3.23.10 — WARN BARU (permintaan user: "blank row separator
+        # grup diberi warna supaya tidak sama dengan background"):
+        # dulu putih polos #ffffff — IDENTIK dgn latar tabel → baris
+        # pemisah tak terlihat sebagai elemen sadar (tampak cuma
+        # celah kosong). Kini slate terang #e2e8f0 — jelas beda dari
+        # latar putih maupun zebra #f8fafc, tapi tetap kalem (tak
+        # bersaing dgn data; tinggi 15px tetap ramping).
         if self.is_separator(index.row()):
             if role == Qt.ItemDataRole.BackgroundRole:
-                return QColor("#ffffff")
+                return QColor(SEPARATOR_BG)
             return None
         src = self.source_row(index.row())
         if src < 0:
@@ -624,6 +658,13 @@ class StockDataFrameModel(QAbstractTableModel):
             # 1) highlight sel (rowkey, kolom)
             if hl is not None:
                 return _qcolor(hl[0])
+            # 1b) v3.23.10 — BARIS AKTIF (klik/kursor): latar seragam
+            # seluruh baris (heatmap/warna-baris/zebra ditutup sementara
+            # — "ke mana aku melihat" menang; teks minus-merah dsb.
+            # ForegroundRole tak tersentuh). SEL TERPILIH tetap dgn
+            # warna seleksi view (QSS selection-background-color).
+            if self._active_row >= 0 and index.row() == self._active_row:
+                return _qcolor(ACTIVE_ROW_BG)
             # 2) heatmap per sel
             if self._heat_fn is not None:
                 try:

@@ -26,7 +26,14 @@ from typing import Any
 
 import pandas as pd
 from PySide6.QtCore import QModelIndex, QPoint, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QKeySequence
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetrics,
+    QGuiApplication,
+    QKeySequence,
+    QPen,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -301,6 +308,14 @@ def _hf_zone_px() -> int:
     """Lebar zona ikon funnel dalam sel header (px, skala zoom)."""
     k = current_font_px() / UI_FONT_PX
     return max(16, round(20 * k))
+
+
+# v3.23.10 — warna header kolom IN (permintaan user: "Header IN 24 dan
+# IN 26 diberi warna untuk menandadakan ini kolom IN — misal H = 25").
+# Semua kolom ber-raw-name 'In_*' (In_H-1 'IN 24', In_H 'IN 25',
+# In_H+1 'IN 26' saat Tanggal H = 25) dilukis bg amber-200 — kontras
+# jelas vs header default #f8fafc, teks slate-900 tetap terbaca.
+IN_HEADER_BG = "#fde68a"
 
 
 def _header_metrics() -> QFontMetrics:
@@ -677,18 +692,23 @@ class FilterHeader(QHeaderView):
             if self._table.model() else ""
         return name in self._funnel_cols()
 
-    def paintSection(self, painter, rect, logical):
-        if not self._is_funnel(logical) or rect.width() < 8:
-            super().paintSection(painter, rect, logical)
-            return
-        # Lukis seksi utuh dgn teks menyempit di kanan (ruang ikon)
-        # — TANPA garis pemisah/latar strip (satu sel, ala Excel).
+    def _is_in_col(self, logical: int) -> bool:
+        """v3.23.10 — kolom IN (In_H-1 / In_H / In_H+1 — raw name
+        'In_*'; display dinamis 'IN 24'/'IN 25'/'IN 26' per Tanggal H)?
+        Header seksi ini dilukis amber (tanda kolom IN)."""
+        m = self._table.model()
+        if m is None:
+            return False
+        try:
+            return str(m.column_name(logical)).startswith("In_")
+        except Exception:
+            return False
+
+    def _draw_funnel_icon(self, painter, rect, logical) -> None:
+        """Ikon funnel ⧩ + hover (dipakai jalur funnel BIASA dan jalur
+        kolom-IN — v3.23.10 ekstraksi supaya keduanya identik)."""
         from PySide6.QtGui import QBrush, QPolygon
         zone = _hf_zone_px()
-        narrowed = QRect(rect)
-        narrowed.setWidth(max(30, rect.width() - zone + 5))
-        super().paintSection(painter, narrowed, logical)
-        # Ikon funnel overlay di kanan-dalam sel
         name = self._table.model().column_name(logical)
         active = self._table._hf_state(name) is not None
         hovered = logical == self._hover_funnel
@@ -721,6 +741,88 @@ class FilterHeader(QHeaderView):
         painter.setBrush(QBrush(color))
         painter.drawPolygon(pts)
         painter.restore()
+
+    def _paint_in_section(self, painter, rect, logical) -> None:
+        """v3.23.10 — lukis seksi header kolom IN penuh (custom).
+
+        Kenapa custom penuh: QSS 'QHeaderView::section { background:
+        #f8fafc }' dilukis STYLE di super().paintSection — overlay
+        apapun sebelum super() akan TERTUTUP, overlay setelahnya justru
+        menutup teks. Karena itu seksi IN dilukis sendiri: bg amber,
+        border kanan/bawah (parity seksi lain), teks (display name
+        dinamis 'IN 24' dst.), panah sort bila aktif, ikon funnel ⧩
+        bila zona valid — supaya perilaku funnel kolom IN IDENTIK dgn
+        kolom lain (v3.23.10: funnel tetap hidup di kolom IN).
+        """
+        from PySide6.QtGui import QBrush, QPolygon
+        m = self._table.model()
+        painter.save()
+        painter.fillRect(rect, QColor(IN_HEADER_BG))
+        # border parity seksi lain (QSS: right+bottom 1px C_BORDER)
+        pen = QPen(QColor("#e2e8f0"))
+        pen.setWidth(1)
+        painter.setPen(pen)
+        painter.drawLine(rect.topRight(), rect.bottomRight())
+        painter.drawLine(rect.bottomLeft(), rect.bottomRight())
+        # area teks: menyempit bila zona funnel aktif (parity Excel)
+        zone = _hf_zone_px()
+        has_icon = (self._is_funnel(logical)
+                    and rect.width() >= _HF_MIN_SECTION)
+        text_r = QRect(rect)
+        if has_icon:
+            text_r.setWidth(max(30, rect.width() - zone + 5))
+        name = m.headerData(logical, Qt.Orientation.Horizontal,
+                            Qt.ItemDataRole.DisplayRole) or ""
+        f = _header_font()
+        painter.setFont(f)
+        painter.setPen(QColor("#0f172a"))
+        pad_h = max(4, round(8 * current_font_px() / UI_FONT_PX))
+        tr = text_r.adjusted(pad_h, 0, -2, 0)
+        painter.drawText(tr, int(Qt.AlignmentFlag.AlignLeft
+                                 | Qt.AlignmentFlag.AlignVCenter),
+                         str(name))
+        # panah sort bila seksi ini indikator sort aktif
+        if self.isSortIndicatorShown() \
+                and logical == self.sortIndicatorSection():
+            asc = (self.sortIndicatorOrder()
+                   == Qt.SortOrder.AscendingOrder)
+            ar = QRect(text_r.right() - 12, text_r.top() + 3,
+                       8, 8)
+            cx, cy = ar.center().x(), ar.center().y()
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(QColor("#0f172a")))
+            pts = QPolygon([
+                QPoint(cx - 4, cy - 2), QPoint(cx + 4, cy - 2),
+                QPoint(cx, cy + (3 if asc else -3))])
+            if not asc:
+                pts = QPolygon([
+                    QPoint(cx - 4, cy + 2), QPoint(cx + 4, cy + 2),
+                    QPoint(cx, cy - 3)])
+            painter.drawPolygon(pts)
+        painter.restore()
+        if has_icon:
+            self._draw_funnel_icon(painter, rect, logical)
+
+    def paintSection(self, painter, rect, logical):
+        if rect.width() < 8:
+            super().paintSection(painter, rect, logical)
+            return
+        # v3.23.10 — kolom IN: seksi amber penuh (custom; funnel ⧩ dan
+        # sort tetap hidup — lihat _paint_in_section).
+        if self._is_in_col(logical):
+            self._paint_in_section(painter, rect, logical)
+            return
+        if not self._is_funnel(logical):
+            super().paintSection(painter, rect, logical)
+            return
+        # Lukis seksi utuh dgn teks menyempit di kanan (ruang ikon)
+        # — TANPA garis pemisah/latar strip (satu sel, ala Excel).
+        zone = _hf_zone_px()
+        narrowed = QRect(rect)
+        narrowed.setWidth(max(30, rect.width() - zone + 5))
+        super().paintSection(painter, narrowed, logical)
+        # Ikon funnel overlay di kanan-dalam sel
+        self._draw_funnel_icon(painter, rect, logical)
 
     def _hit_funnel(self, pos) -> int:
         logical = self.logicalIndexAt(pos)
@@ -855,6 +957,7 @@ class DataTable(QTableView):
         self._last_sort_section = -1
         self._narrow_hide: list[str] = []
         self._visible_cols: list[str] | None = None
+        self._default_hidden: list[str] = []   # v3.23.10
         self._width_caps: dict[str, int] = {}
         self._priority_cols: list[str] = []
         # v3.23.8 — cache TINGGI BARIS per-konten (kunci kolom __iid):
@@ -887,6 +990,16 @@ class DataTable(QTableView):
 
         self.doubleClicked.connect(self._on_double)
         self.clicked.connect(self._on_clicked)
+        # v3.23.10 — baris aktif diberi warna saat klik/gerak kursor
+        # (permintaan user); seleksi SALIN tetap per-sel. GATE
+        # interaksi: QTableView OTOMATIS men-set currentIndex (0,0)
+        # saat data pertama termuat — tanpa gate, baris 0 tersiram
+        # sejak startup TANPA klik user (bukti probe offscreen).
+        # _active_touched hanya menjadi True lewat mouse/keyboard user
+        # dan direset saat dataset baru (set_dataframe).
+        self._active_touched = False
+        self.selectionModel().currentChanged.connect(
+            self._on_current_row_changed)
         # v3.23.8 — sort/reset model: re-apply tinggi baris dari cache
         # per-kunci + tinggi separator grup (korektness pasca-sort)
         self._model.modelReset.connect(self._on_model_reset)
@@ -959,7 +1072,30 @@ class DataTable(QTableView):
             self._hf_apply(name, values)
 
     def _open_hf_menu(self, logical: int) -> None:
-        menu = _HeaderFilterMenu(self, logical)
+        # v3.23.10 — FIX P0 "filter header tidak bisa diklik":
+        # _HeaderFilterMenu dulu dibuat PARENTLESS dan hanya dipegang
+        # variabel LOKAL metode ini → begitu return, tidak ada lagi
+        # referensi Python dan tak ada parent C++ → PySide6 GC
+        # menghancurkan widget C++ SEKETIKA (popup muncul <1 frame,
+        # tak pernah terlihat user — di semua tab; probe reproduksi
+        # v3.23.10: klik nyata → _open_hf_menu terpanggil → 150ms
+        # kemudian popup LENYAP dari topLevelWidgets).
+        # FIX: (a) parent = tabel (ownership pindah ke C++ — bebas GC),
+        # (b) referensi aktif self._hf_active_menu, (c) menu lama
+        # ditutup+deleteLater sebelum buka baru (tak menumpuk).
+        # Catatan: menutup menu lama memicu hideEvent → kontrak tetap
+        # konsisten (klik-di-luar = terapkan bila dirty — membuka
+        # popup lain adalah klik di luar popup lama).
+        old = getattr(self, "_hf_active_menu", None)
+        if old is not None:
+            try:
+                if old.isVisible():
+                    old.close()
+                old.deleteLater()
+            except RuntimeError:
+                pass   # wrapper C++ sudah mati (deleteLater sebelumnya)
+        menu = _HeaderFilterMenu(self, logical, parent=self)
+        self._hf_active_menu = menu
         menu.adjustSize()
         pos = self.horizontalHeader().sectionViewportPosition(logical)
         glob = self.horizontalHeader().mapToGlobal(
@@ -979,28 +1115,50 @@ class DataTable(QTableView):
                       visible_cols: list[str] | None = None,
                       width_caps: dict[str, int] | None = None,
                       force_no_wrap: bool = False,
-                      priority_cols: list[str] | None = None) -> None:
+                      priority_cols: list[str] | None = None,
+                      default_hidden: list[str] | None = None) -> None:
         """v3.23.7 — ``priority_cols``: kolom bisnis UTAMA (Nama Barang,
         Deviasi, dst.) yang (a) tidak pernah disembunyikan otomatis oleh
         narrow_hide responsif, dan (b) saat lebar menyempit menyusut lebih
-        sedikit daripada kolom sekunder (task §3 fit-to-width)."""
+        sedikit daripada kolom sekunder (task §3 fit-to-width).
+
+        v3.23.10 — ``default_hidden``: kolom anggota visible_cols yang
+        disembunyikan DEFAULT (tawarkan di menu ◱ Kolom — dicentang
+        mati sejak awal; user bisa mengaktifkan; override user menang
+        permanen). Beda dgn mengeluarkannya dari visible_cols: itu
+        berarti kolom TIDAK DITAWARKAN menu sama sekali (kontrak kolom
+        view) — default_hidden berarti DITAWARKAN tapi nonaktif default.
+        """
         self._narrow_hide = list(narrow_hide or [])
         self._visible_cols = list(visible_cols) if visible_cols else None
+        self._default_hidden = list(default_hidden or [])
         self._width_caps = dict(width_caps or {})
         self._force_no_wrap = bool(force_no_wrap)
         self._priority_cols = list(priority_cols or [])
         self._h_cache = {}   # v3.23.8 — data baru = konten baru
         self._wrap_cache = {}
         self._model.set_dataframe(df)
+        # v3.23.10 — dataset/refresh: baris aktif & gate interaksi
+        # direset (identitas baris lama tak bermakna di data baru;
+        # current index otomatis (0,0) pasca load tak menyalakan tint).
+        self._active_touched = False
+        try:
+            self._model.set_active_row(-1)
+        except RuntimeError:
+            pass
         # Terapkan visibilitas kolom — kolom helper '__*' SELALU
         # disembunyikan (internal row-key/fingerprint — bukan data
         # pengguna; FIX audit: view yang lupa visible_cols menampilkan
         # kolom sampah `__iid`/`__fp`).
         if df is not None and not df.empty:
+            _vis = set(self._visible_cols) \
+                if self._visible_cols is not None else None
             for i, c in enumerate(df.columns):
                 hidden = str(c).startswith("__")
-                if not hidden and self._visible_cols is not None:
-                    hidden = str(c) not in set(self._visible_cols)
+                if not hidden and _vis is not None:
+                    hidden = str(c) not in _vis
+                if not hidden and str(c) in self._default_hidden:
+                    hidden = True
                 self.setColumnHidden(i, hidden)
             # big-table mode (pola Waste): wrap mati + elide kanan.
             # force_no_wrap (freeze-pane pivot): baris SERAGAM 26px di
@@ -1042,11 +1200,38 @@ class DataTable(QTableView):
         disembunyikan otomatis — ◱ Kolom") — kolom tak lagi hilang
         diam-diam tanpa jejak (task §B: jangan menyembunyikan kolom
         secara diam-diam tanpa indikator).
+
+        v3.23.10 — kolom DEFAULT-TERSEMBUNYI view (``default_hidden``,
+        mis. 'Dev. Bulan Lalu' di Deviasi GR/PCS) TIDAK dihitung
+        auto-hidden: itu keputusan default view (bisa dimunculkan
+        user), bukan hasil fit responsif.
+        """
+        if self._user_cols is not None:
+            return []
+        dh = set(self._default_hidden)
+        out: list[str] = []
+        for name in self._menu_column_names():
+            if name in dh:
+                continue   # default-hidden view — bukan auto-hide
+            try:
+                idx = list(self._model.dataframe.columns).index(name)
+            except ValueError:
+                continue
+            if self.isColumnHidden(idx):
+                out.append(name)
+        return out
+
+    def default_hidden_columns(self) -> list[str]:
+        """v3.23.10 — kolom bisnis yang disembunyikan DEFAULT oleh view
+        (``default_hidden``; mode otomatis saja — override user
+        menghapus konsep default). Dipakai view utk catatan footer
+        ("Dev. Bulan Lalu disembunyikan default — ◱ Kolom") supaya
+        keputusan default tidak hilang diam-diam tanpa jejak.
         """
         if self._user_cols is not None:
             return []
         out: list[str] = []
-        for name in self._menu_column_names():
+        for name in self._default_hidden:
             try:
                 idx = list(self._model.dataframe.columns).index(name)
             except ValueError:
@@ -1058,6 +1243,20 @@ class DataTable(QTableView):
     # ------------------------------------------------------------
     # Interaksi
     # ------------------------------------------------------------
+    def _on_current_row_changed(self, cur: QModelIndex,
+                                _prev: QModelIndex) -> None:
+        """v3.23.10 — baris aktif (klik/kursornya) diberi latar —
+        pembaruan via model.set_active_row (repaint 2 baris saja).
+
+        Hanya bila user sudah berinteraksi (_active_touched) — current
+        index OTOMATIS (0,0) pasca load tidak menyalakan tint."""
+        if not self._active_touched:
+            return
+        try:
+            self._model.set_active_row(cur.row() if cur.isValid() else -1)
+        except RuntimeError:
+            pass
+
     def _on_double(self, index: QModelIndex) -> None:
         if self._model._is_check_cell(index.column()):
             return
@@ -1073,6 +1272,8 @@ class DataTable(QTableView):
             self.row_clicked.emit(rec)
 
     def keyPressEvent(self, event) -> None:
+        # v3.23.10 — navigasi keyboard user → izinkan tint baris aktif
+        self._active_touched = True
         if event.matches(QKeySequence.StandardKey.Copy):
             self._copy_selection_to_clipboard()
             return
@@ -1086,6 +1287,8 @@ class DataTable(QTableView):
         super().keyPressEvent(event)
 
     def mousePressEvent(self, event) -> None:
+        # v3.23.10 — interaksi user nyata → izinkan tint baris aktif
+        self._active_touched = True
         # Telan klik hantu pasca menu funnel tertutup
         if time.monotonic() < self._hf_hide_until:
             event.accept()
@@ -1527,6 +1730,15 @@ class DataTable(QTableView):
         if self._user_cols is not None:
             for c in visible:
                 if not self._user_cols.get(str(df.columns[c]), True):
+                    hidden_now.add(c)
+        elif self._default_hidden:
+            # v3.23.10 — mode OTOMATIS: kolom default-hidden view
+            # (mis. 'Dev. Bulan Lalu' di Deviasi GR/PCS) tetap
+            # tersembunyi di semua lebar (bukan kandidat auto-hide
+            # responsif; override user menghapus konsep default).
+            _dh = set(self._default_hidden)
+            for c in visible:
+                if str(df.columns[c]) in _dh:
                     hidden_now.add(c)
         vis2 = [c for c in visible if c not in hidden_now]
         # v3.23.7 — LOOP sembunyikan-sekunder → fit → ulang: sembunyikan

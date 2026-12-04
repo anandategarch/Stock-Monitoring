@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.9"  # v3.23.9 — fix P0 filter popup deviasi GR/PCS (nilai tetap tersedia, AutoFilter Excel) + satu sumber kebenaran visibilitas kolom + kontrak popup Esc/Selesai — lihat CHANGELOG v3.23.9.
+APP_VERSION = "3.23.10"  # v3.23.10 — fix P0 popup funnel SEMUA tab (GC parentless) + provider nilai AutoFilter Excel semua view + default kolom deviasi (semua kecuali Dev. Bulan Lalu) + separator grup berwarna + baris aktif saat klik (copy tetap per-sel) + header kolom IN amber — lihat CHANGELOG v3.23.10.

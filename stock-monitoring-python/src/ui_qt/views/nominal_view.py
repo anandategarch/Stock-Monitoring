@@ -63,6 +63,11 @@ class _NominalEngine:
     _compute_resto = TkNominal._compute_resto
     _prepare_rows = TkNominal._prepare_rows
     _format_col_series = TkNominal._format_col_series
+    # v3.23.10 — FIX BUG PRA-ADA (probe E2E): _is_lalu_extra hilang dari
+    # duck type → _format_col_series kolom non-Rp (mis. Resto) AttributeError
+    # → worker 'compute nominal gagal' → filter ⧩ t1 kolom non-Rp TIDAK
+    # PERNAH mengubah tabel (sudah sejak duck type dibuat).
+    _is_lalu_extra = TkNominal._is_lalu_extra
     _assign_lalu_column = TkNominal._assign_lalu_column
     _result_cols = TkNominal._result_cols
     _noharga_ket = staticmethod(TkNominal._noharga_ket)
@@ -78,6 +83,9 @@ class _NominalEngine:
         self.tanggal_h = 26
         self._lalu_df = None
         self._lalu_provider = None          # wired oleh view → ctx
+        self._lalu_extra: list = []         # v3.23.10 — dibaca
+        # _is_lalu_extra SEBELUM compute pertama (guard _format_col_series
+        # dipanggil provider popup pra-render)
         self._lalu_extra: list = []          # [(col_id, label, week)]
         self._lalu_frames: list = []
         self._lalu_loaded = None
@@ -171,7 +179,7 @@ class NominalViewQt(QWidget):
         self._tbl1.double_clicked.connect(self._on_double_resto)
         self._tbl1.setup_header_filters(
             [c[0] for c in TkNominal.COLUMNS], self._on_hf1,
-            lambda c: self._col_sel1.get(c))
+            lambda c: self._col_sel1.get(c), self._hf_values1)
         cl1.addWidget(self._tbl1, 1)
         self._foot1 = QLabel("Belum ada data.")
         self._foot1.setObjectName("hint")
@@ -203,7 +211,8 @@ class NominalViewQt(QWidget):
         self._tbl2 = DataTable()
         self._tbl2.setup_header_filters(
             [c[0] if isinstance(c, tuple) else c for c in NOHARGA_COLUMNS],
-            self._on_hf2, lambda c: self._col_sel2.get(c))
+            self._on_hf2, lambda c: self._col_sel2.get(c),
+            self._hf_values2)
         cl2.addWidget(self._tbl2, 1)
         self._foot2 = QLabel("Belum ada data.")
         self._foot2.setObjectName("hint")
@@ -236,7 +245,7 @@ class NominalViewQt(QWidget):
         self._tbl3.double_clicked.connect(self._on_double_minus)
         self._tbl3.setup_header_filters(
             self._MINUS_COLS, self._on_hf3,
-            lambda c: self._col_sel3.get(c))
+            lambda c: self._col_sel3.get(c), self._hf_values3)
         cl3.addWidget(self._tbl3, 1)
         self._foot3 = QLabel("Belum ada data.")
         self._foot3.setObjectName("hint")
@@ -457,6 +466,8 @@ class NominalViewQt(QWidget):
         def work():
             result = eng._compute_resto(data, h)
             payload = eng._prepare_rows(result, {"col_sel": col_sel1}, h)
+            # v3.23.10 — result MENTAH (pra-⧩) utk provider popup t1
+            payload["result_raw"] = result
             payload["noharga_df"] = eng._noharga_df
             payload["minus"] = seng._compute(
                 {"col_sel": {}, "tanggal_h": h,
@@ -514,7 +525,117 @@ class NominalViewQt(QWidget):
         self._render_minus(getattr(self, "_last_minus", {"items": []}))
 
     # --- render per sub-tab --------------------------------------
+    # ------------------------------------------------------------
+    # v3.23.10 — PROVIDER NILAI POPUP ⧩ (AutoFilter Excel; parity
+    # deviasi _hf_values v3.23.9): nilai dari dataset yang lolos
+    # filter LAIN (kolom sendiri dikecualikan). Tanpa provider, popup
+    # membaca df model = hasil filter AKTIF termasuk filter kolom
+    # sendiri → nilai lain lenyap dari popup (bug P0 v3.23.9).
+    # ------------------------------------------------------------
+    def _hf_values1(self, col: str) -> list | None:
+        """Tabel Per Resto: replay ⧩ col_sel1 atas result MENTAH
+        (pra-⧩, cache dari worker) — matching label-ATAU-mentah
+        PERSIS engine._prepare_rows (filter_disp_mask +
+        _format_col_series)."""
+        df = getattr(self, "_t1_result", None)
+        eng = getattr(self, "_eng", None)
+        if df is None or df.empty or eng is None:
+            return None
+        if col not in df.columns:
+            return None
+        f = df
+        for c, sel in self._col_sel1.items():
+            if c == col or sel is None or c not in f.columns:
+                continue
+            fmt = eng._format_col_series(c, f[c])
+            from src.business.widgets_base import filter_disp_mask
+            f = f[filter_disp_mask(fmt, sel)]
+        if f is None or f.empty:
+            return []
+        fmt = eng._format_col_series(col, f[col])
+        import math
+        vc = fmt.value_counts(dropna=False)
+        out: list[tuple[str, int]] = []
+        for val, n in vc.items():
+            disp = "" if val is None or (
+                isinstance(val, float) and math.isnan(val)) else str(val)
+            out.append((disp, int(n)))
+        return out
+
+    def _apply_noharga_sel(self, out, exclude_col):
+        """Terapkan ⧩ col_sel2 pada frame display Tanpa Harga.
+
+        Dipakai BERSAMA oleh _render_noharga (exclude=None — semua
+        filter) dan provider _hf_values2 (exclude=kolom sendiri) —
+        SATU implementasi, tak bisa saling beda (semantik: nilai
+        display 'Qty Deviasi' diformat ribuan-titik + label ATAU
+        mentah — parity blok asli v3.12.1)."""
+        for disp, dfcol in NOHARGA_COL_TO_DF.items():
+            sel = self._col_sel2.get(disp)
+            if sel is None or dfcol not in out.columns:
+                continue
+            if exclude_col is not None and disp == exclude_col:
+                continue
+            raw = out[dfcol].astype(str)
+            if dfcol == "Qty Deviasi":
+                disp_vals = raw.map(
+                    lambda v: f"{float(v):,.0f}".replace(",", ".")
+                    if _is_num(v) else str(v))
+            else:
+                disp_vals = raw
+            mask = raw.isin({str(x) for x in sel}) | \
+                disp_vals.isin({str(x) for x in sel})
+            out = out[mask]
+        return out
+
+    def _hf_values2(self, col: str) -> list | None:
+        """Tabel Tanpa Harga: replay ⧩ col_sel2 atas snapshot PRA-
+        filter _t2_out_all (dibangun _render_noharga sebelum filter)."""
+        out = getattr(self, "_t2_out_all", None)
+        if out is None or out.empty:
+            return None
+        dfcol = NOHARGA_COL_TO_DF.get(col)
+        if dfcol is None or dfcol not in out.columns:
+            return None
+        f = self._apply_noharga_sel(out, col)
+        if f is None or f.empty:
+            return []
+        raw = f[dfcol].astype(str)
+        if dfcol == "Qty Deviasi":
+            disp_vals = raw.map(
+                lambda v: f"{float(v):,.0f}".replace(",", ".")
+                if _is_num(v) else str(v))
+        else:
+            disp_vals = raw
+        vc = disp_vals.value_counts(dropna=False)
+        out2: list[tuple[str, int]] = []
+        for val, n in vc.items():
+            out2.append(("" if val is None else str(val), int(n)))
+        return out2
+
+    def _hf_values3(self, col: str) -> list | None:
+        """Tabel Saldo Sistem Minus: replay ⧩ col_sel3 atas snapshot
+        PRA-filter _t3_df_all — matching astype(str).isin PERSIS
+        blok filter _render_minus (parity saldo_minus Tk)."""
+        df = getattr(self, "_t3_df_all", None)
+        if df is None or df.empty or col not in df.columns:
+            return None
+        f = df
+        for c, sel in self._col_sel3.items():
+            if c == col or sel is None or c not in f.columns:
+                continue
+            f = f[f[c].astype(str).isin({str(x) for x in sel})]
+        if f is None or f.empty:
+            return []
+        vc = f[col].astype(str).value_counts(dropna=False)
+        out: list[tuple[str, int]] = []
+        for val, n in vc.items():
+            out.append(("" if val is None else str(val), int(n)))
+        return out
+
     def _render_resto(self, payload) -> None:
+        # v3.23.10 — result mentah (pra-⧩) utk provider popup t1
+        self._t1_result = (payload or {}).get("result_raw")
         model = self._tbl1.model_()
         items = (payload or {}).get("items", [])
         col_ids = self._eng._result_cols()
@@ -567,21 +688,10 @@ class NominalViewQt(QWidget):
         if "Harga Tampil" in df.columns:
             out["Keterangan"] = df["Harga Tampil"].map(
                 self._eng._noharga_ket)
+        # v3.23.10 — snapshot PRA-filter utk provider popup t2
+        self._t2_out_all = out
         # filter ⧩ lokal — nilai display (label) ATAU mentah
-        for disp, dfcol in NOHARGA_COL_TO_DF.items():
-            sel = self._col_sel2.get(disp)
-            if sel is None or dfcol not in out.columns:
-                continue
-            raw = out[dfcol].astype(str)
-            if dfcol == "Qty Deviasi":
-                disp_vals = raw.map(
-                    lambda v: f"{float(v):,.0f}".replace(",", ".")
-                    if _is_num(v) else str(v))
-            else:
-                disp_vals = raw
-            mask = raw.isin({str(x) for x in sel}) | \
-                disp_vals.isin({str(x) for x in sel})
-            out = out[mask]
+        out = self._apply_noharga_sel(out, None)
         out = out.reset_index(drop=True)
         model.set_numeric_columns(["Kuantiti Deviasi"])
         self._tbl2.set_dataframe(out)
@@ -602,6 +712,9 @@ class NominalViewQt(QWidget):
         col_ids = [c[0] for c in TkSaldoMinus.COLUMNS] \
             if hasattr(TkSaldoMinus, "COLUMNS") else self._MINUS_COLS
         df, _iids = payload_to_df(items, col_ids, check_col=None)
+        # v3.23.10 — snapshot PRA-filter utk provider popup t3
+        self._t3_df_all = df
+        # filter ⧩ lokal (client-side — parity saldo_minus Tk)
         # filter ⧩ lokal (client-side — parity saldo_minus Tk)
         for col, sel in self._col_sel3.items():
             if sel is None or col not in df.columns:

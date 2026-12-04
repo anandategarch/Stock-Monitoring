@@ -41,7 +41,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
-    QMenu,
     QProgressBar,
     QPushButton,
     QVBoxLayout,
@@ -1100,6 +1099,15 @@ class DeviasiViewQt(QWidget):
         # diperbarui auto-hide → desync klik-pertama & kolom hilang dari
         # menu setelah refresh (audit C1/C2/C6).
         col_ids = [c[0] for c in eng.COLUMNS]
+        # v3.23.10 — DEFAULT KOLOM (permintaan user): semua kolom bisnis
+        # dicentang/TAMPIL kecuali 'Dev. Bulan Lalu' (disembunyikan
+        # DEFAULT — TETAP ditawarkan di menu ◱ Kolom sbg centang mati;
+        # pengguna bisa mengaktifkannya; dulu SEMUA kolom termasuk Dev.
+        # Bulan Lalu tampil). Kolom ini juga DIKELUARKAN dari
+        # narrow_hide: ia kolom default-hidden (bukan kandidat auto-hide
+        # responsif) supaya indikator footer 'auto-hidden' tak
+        # menghitungnya — footer menyebutnya lepasan catatan khusus.
+        _default_off = {"Dev. Bulan Lalu"}
         # v3.23.9 — URUTAN narrow_hide BARU (task §B: "kolom analisis
         # penting seperti Rank dan Dev to BOM% dapat terlihat dan tidak
         # dianggap hilang"): Rank & Dev to BOM% DIKELUARKAN dari kandidat
@@ -1107,13 +1115,14 @@ class DeviasiViewQt(QWidget):
         # bisa mengorbankan keduanya di 1024 → lenyap duluan). Bila 12
         # kolom sisanya tetap tak muat, fit menerima penyusutan/elisi
         # + scroll horizontal (perilaku jelas) — BUKAN menyembunyikan
-        # kolom analisis. Kandidat sekunder: Nominal/Dev.BulanLalu/
-        # Sistem/Satuan (urutan disembunyikan).
+        # kolom analisis. Kandidat sekunder: Nominal/Sistem/Satuan
+        # (urutan disembunyikan).
         self._table.set_dataframe(
             df, visible_cols=col_ids,
-            narrow_hide=["Nominal", "Dev. Bulan Lalu", "Sistem", "Satuan"],
+            narrow_hide=["Nominal", "Sistem", "Satuan"],
             priority_cols=["Nama Barang", "Resto", "SO_H", "In_H",
-                           "Deviasi", "CEK"])
+                           "Deviasi", "CEK"],
+            default_hidden=list(_default_off))
         # CEK tooltip per sel = raw text (via data override sederhana:
         # kolom CEK berisi DISPLAY; tooltip mentah disuntik lewat
         # model tooltip fn khusus di bawah)
@@ -1679,21 +1688,34 @@ class DeviasiViewQt(QWidget):
         FIX (audit bukti visual): pemotongan lama ``split(" · " +
         marker)`` TIDAK PERNAH cocok — angka jumlah berada DI ANTARA
         pemisah dan marker (' · 2 kolom disembunyikan…') → catatan lama
-        tak terpotong → menumpuk ganda tiap refit. Catatan SELALU di
-        akhir teks: potong dari pemisah '·' terakhir sebelum marker.
+        tak pernah terpotong → menumpuk ganda tiap refit. Catatan SELALU
+        di akhir teks: potong dari pemisah '·' terakhir sebelum marker.
+
+        v3.23.10 — + catatan kolom DEFAULT-TERSEMBUNYI (Dev. Bulan Lalu
+        — permintaan user: default semua dicentang KECUALI kolom itu;
+        supaya tidak hilang diam-diam tanpa jejak, footer menyebut
+        jalur memunculkannya).
         """
         auto_hidden = self._table.auto_hidden_columns()
+        default_hidden = self._table.default_hidden_columns()
         txt = self._footer.text()
         marker = "kolom disembunyikan otomatis"
+        marker2 = "disembunyikan default"
         base = txt
-        i = txt.find(marker)
-        if i >= 0:
-            j = txt.rfind("·", 0, i)
-            base = txt[:j].rstrip() if j >= 0 else ""
+        for m in (marker, marker2):
+            k = base.find(m)
+            if k >= 0:
+                j2 = base.rfind("·", 0, k)
+                base = base[:j2].rstrip() if j2 >= 0 else ""
+        notes = []
         if auto_hidden:
-            self._footer.setText(
-                base + f" · {len(auto_hidden)} {marker} "
-                f"(◱ Kolom → Tampilkan semua)")
+            notes.append(f"{len(auto_hidden)} {marker} "
+                         f"(◱ Kolom → Tampilkan semua)")
+        if default_hidden:
+            notes.append(", ".join(default_hidden)
+                         + f" {marker2} (◱ Kolom)")
+        if notes:
+            self._footer.setText(base + " · " + " · ".join(notes))
         else:
             self._footer.setText(base)
 

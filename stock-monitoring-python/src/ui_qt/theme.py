@@ -43,6 +43,15 @@ SELECT_FG = "#134e4a"
 # Zebra baris (parity widgets.py Tk: evenrow #f8fafc / oddrow #ffffff
 # — odd putih = latar default tabel, tak perlu token tersendiri)
 ZEBRA_EVEN = "#f8fafc"
+# v3.23.10 — latar BARIS AKTIF (klik/kursornya): permintaan user
+# "waktu aku klik 1 row itu ada warnanya (tapi copy tetap per-SEL)".
+# Teal sangat muda — jelas beda dari putih/zebra, sedikit lebih muda
+# dari seleksi sel (#ccfbf1) supaya SEL terpilih tetap menonjol.
+ACTIVE_ROW_BG = "#dcf3ec"
+# v3.23.10 — latar baris separator grup "Nama Barang" (dulu #ffffff =
+# sama dgn latar tabel — user: "diberi warna biar tidak sama dengan
+# background"). Slate terang: beda dari putih & zebra, tetap kalem.
+SEPARATOR_BG = "#e2e8f0"
 
 # Highlight latar lembut kolom Deviasi & SO_H (permintaan user v3.9.18 —
 # parity tag hl_cells deviasi_view.py)
