@@ -959,7 +959,30 @@ class DataTable(QTableView):
             self._hf_apply(name, values)
 
     def _open_hf_menu(self, logical: int) -> None:
-        menu = _HeaderFilterMenu(self, logical)
+        # v3.23.10 — FIX P0 "filter header tidak bisa diklik":
+        # _HeaderFilterMenu dulu dibuat PARENTLESS dan hanya dipegang
+        # variabel LOKAL metode ini → begitu return, tidak ada lagi
+        # referensi Python dan tak ada parent C++ → PySide6 GC
+        # menghancurkan widget C++ SEKETIKA (popup muncul <1 frame,
+        # tak pernah terlihat user — di semua tab; probe reproduksi
+        # v3.23.10: klik nyata → _open_hf_menu terpanggil → 150ms
+        # kemudian popup LENYAP dari topLevelWidgets).
+        # FIX: (a) parent = tabel (ownership pindah ke C++ — bebas GC),
+        # (b) referensi aktif self._hf_active_menu, (c) menu lama
+        # ditutup+deleteLater sebelum buka baru (tak menumpuk).
+        # Catatan: menutup menu lama memicu hideEvent → kontrak tetap
+        # konsisten (klik-di-luar = terapkan bila dirty — membuka
+        # popup lain adalah klik di luar popup lama).
+        old = getattr(self, "_hf_active_menu", None)
+        if old is not None:
+            try:
+                if old.isVisible():
+                    old.close()
+                old.deleteLater()
+            except RuntimeError:
+                pass   # wrapper C++ sudah mati (deleteLater sebelumnya)
+        menu = _HeaderFilterMenu(self, logical, parent=self)
+        self._hf_active_menu = menu
         menu.adjustSize()
         pos = self.horizontalHeader().sectionViewportPosition(logical)
         glob = self.horizontalHeader().mapToGlobal(
