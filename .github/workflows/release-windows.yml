@@ -116,8 +116,8 @@ jobs:
           .venv/bin/python -m compileall -q src run_app.py build_exe.py \
             test_ui_redesign.py test_mock.py test_ui_qt.py test_ui_layout.py \
             test_zoom_fit.py test_header_ux_perf.py \
-            test_engine_parity.py test_calc_audit.py screenshot_ui.py \
-            tools/screenshot_zoom_fit.py
+            test_filter_column_deep.py test_engine_parity.py test_calc_audit.py screenshot_ui.py \
+            tools/screenshot_zoom_fit.py tools/screenshot_filter_column.py
           echo "py_compile OK"
 
       - name: Validasi config.json
@@ -155,6 +155,11 @@ jobs:
         run: |
           QT_QPA_PLATFORM=offscreen .venv/bin/python test_header_ux_perf.py
 
+      - name: Regression deep filter + kolom (v3.23.9 — provider nilai popup AutoFilter Excel + kontrak Esc/Selesai/klik-luar + satu sumber kebenaran visibilitas kolom)
+        timeout-minutes: 10
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python test_filter_column_deep.py
+
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15
         run: |
@@ -175,6 +180,19 @@ jobs:
           QT_QPA_PLATFORM=offscreen .venv/bin/python tools/screenshot_zoom_fit.py \
             --out "$RUNNER_TEMP/ui-zoom-fit-v3.23.7"
 
+
+      - name: Screenshot bukti filter+kolom (v3.23.9 — popup AutoFilter, menu Kolom, indikator footer)
+        timeout-minutes: 10
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python tools/screenshot_filter_column.py \
+            --out "$RUNNER_TEMP/ui-filter-column-v3.23.9"
+
+      - name: Upload screenshot filter+kolom (artifact ui-filter-column-v3.23.9)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-filter-column-v3.23.9
+          path: ${{ runner.temp }}/ui-filter-column-v3.23.9/
       - name: Upload screenshot zoom-fit (artifact ui-zoom-fit-v3.23.7)
         if: always()
         uses: actions/upload-artifact@v4

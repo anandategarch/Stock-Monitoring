@@ -414,6 +414,81 @@ class DeviasiEngineMixin:
                 filtered = filtered[filter_disp_mask(fmt, sel)]
         return filtered
 
+    def _filtered_pivot_st(self, st: dict, exclude_col: str | None = None):
+        """v3.23.9 — varian MURNI (state eksplisit) dari ``_filtered_pivot``.
+
+        Latar (audit v3.23.9 P0): popup ⧩ PySide6 membangun daftar nilai
+        dari ``model.dataframe`` = hasil filter SUDAH-AKTIF (termasuk
+        filter kolom itu sendiri) → setelah memfilter satu Resto, nilai
+        resto lain LENYAP dari popup (tidak bisa ganti pilihan tanpa
+        reset — keluhan user). ``_filtered_pivot`` versi Tk membaca
+        atribut VIEW (``self._col_sel``/``self._kategori_sel``) yang
+        tidak dimiliki engine headless Qt → metode ini menerima state
+        filter via dict ``st`` (kontrak sama dgn ``_prepare_rows``)
+        sehingga murni, mudah diuji, dan bisa dipakai Tk & Qt.
+
+        Kontrak daftar nilai popup (AutoFilter Excel):
+        - sumber = pivot PENUH (``_cached_pivot``), bukan tabel tampil;
+        - mode Satuan (GR / non-GR) tetap mengisolasi tab;
+        - KATEGORI + AKTIF/NON + CEK multi-pilih + ⧩ kolom LAIN
+          dihormati (urutan & semantik mask PERSIS ``_prepare_rows``);
+        - filter kolom ``exclude_col`` sendiri DIKECUALIKAN — nilai
+          yang pernah/dis sedang dipilih tetap ditawarkan;
+        - return DataFrame (bisa kosong = popup empty-state, BUKAN
+          berarti "semua nilai terpilih").
+        """
+        pivot_df = self._cached_pivot
+        if pivot_df is None or pivot_df.empty:
+            return pivot_df
+        filtered = pivot_df
+        # mode Satuan — normalisasi strip+upper (mirror _prepare_rows)
+        _sat_u = filtered["Satuan"].astype(str).str.strip().str.upper()
+        if self.satuan_mode == "GR":
+            filtered = filtered[_sat_u == "GR"]
+        else:
+            filtered = filtered[_sat_u != "GR"]
+        # filter KATEGORI (mask PERSIS _prepare_rows — st["kategori"])
+        kat = st.get("kategori")
+        if kat and "KATEGORI" in filtered.columns:
+            if kat == KATEGORI_BLANK_LABEL:
+                filtered = filtered[kategori_blank_mask(filtered["KATEGORI"])]
+            elif kategori_filter_mask(filtered["KATEGORI"], kat) is not None:
+                filtered = filtered[kategori_filter_mask(
+                    filtered["KATEGORI"], kat)]
+            elif kategori_passthrough(kat):
+                _blank = kategori_blank_mask(filtered["KATEGORI"])
+                filtered = filtered[
+                    (filtered["KATEGORI"].astype(str) == str(kat)) | _blank]
+            else:
+                filtered = filtered[
+                    filtered["KATEGORI"].astype(str) == str(kat)]
+        # filter AKTIF/NON (mask PERSIS _prepare_rows — st["aktif"])
+        akt = st.get("aktif")
+        if akt and "AKTIF/NON" in filtered.columns:
+            if akt == "(Kosong)":
+                filtered = filtered[kategori_blank_mask(filtered["AKTIF/NON"])]
+            else:
+                _a = filtered["AKTIF/NON"].astype(str).str.strip().str.upper()
+                filtered = filtered[_a == str(akt).strip().upper()]
+        # filter CEK multi-pilih (PERSIS _prepare_rows — st["cek"])
+        cek = st.get("cek")
+        if cek:
+            _labs = {str(x).strip() for x in cek}
+            _hit_labs = {l.lower() for l in _labs if l != TANPA_CEK}
+            _tanpa = TANPA_CEK in _labs
+            filtered = filtered[filtered["CEK"].astype(str).map(
+                lambda t: any(_cek_label_hit(t, _l) for _l in _hit_labs)
+                or (_tanpa and (not str(t).strip()
+                                or str(t).strip() == "-")))]
+        # filter ⧩ kolom LAIN (kecuali exclude_col — PERSIS _prepare_rows)
+        for col, sel in (st.get("col_sel") or {}).items():
+            if sel is None or col == exclude_col:
+                continue
+            if col in filtered.columns:
+                fmt = self._format_col_series(col, filtered[col])
+                filtered = filtered[filter_disp_mask(fmt, sel)]
+        return filtered
+
     def _cek_display_text(self, txt) -> str:
         """v3.20.0 — teks CEK utk SEL TABEL sesuai mode tampilan.
 

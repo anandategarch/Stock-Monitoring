@@ -53,6 +53,11 @@
 # detail; guard best-effort (bootstrap glvnd) senyap.
 "test_header_ux_perf.py" = ["BLE001", "S110"]
 
+# test_filter_column_deep.py (regression deep filter ⧩ + kolom v3.23.9) —
+# gaya sama dengan suite UI lain: harness defensif melaporkan cek FAIL
+# dgn detail; guard best-effort (bootstrap glvnd) senyap.
+"test_filter_column_deep.py" = ["BLE001", "S110"]
+
 # tools/profile_*.py (profiling memori/filter v3.23.4) — harness pengukur:
 # guard best-effort (RSS/deep-size bisa gagal pada objek parsial) TIDAK
 # boleh menghentikan pengukuran fase berikutnya.
@@ -117,3 +122,7 @@
 # tools/screenshot_header_ux.py (bukti visual v3.23.8) — gaya sama:
 # harness best-effort (bootstrap glvnd) senyap.
 "tools/screenshot_header_ux.py" = ["BLE001", "S110"]
+
+# tools/screenshot_filter_column.py (bukti visual v3.23.9) — gaya sama:
+# harness best-effort (bootstrap glvnd) senyap.
+"tools/screenshot_filter_column.py" = ["BLE001", "S110"]

@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.8"  # v3.23.8 — filter header ala Excel (klik release) + default mode CEK Lengkap + separator grup + zebra per-grup + optimasi performa interaksi — lihat CHANGELOG v3.23.8.
+APP_VERSION = "3.23.9"  # v3.23.9 — fix P0 filter popup deviasi GR/PCS (nilai tetap tersedia, AutoFilter Excel) + satu sumber kebenaran visibilitas kolom + kontrak popup Esc/Selesai — lihat CHANGELOG v3.23.9.
