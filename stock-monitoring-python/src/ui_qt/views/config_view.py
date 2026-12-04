@@ -47,6 +47,7 @@ from ..widgets import (
     error_box,
     icon_header,
     info_box,
+    install_iid_tooltip,
     warn_box,
 )
 from ..workers import FunctionWorker, parse_deviasi_file_job
@@ -721,10 +722,32 @@ class ConfigViewQt(QWidget):
             self._ed_dev.setText(str(cfg.get("DeviasiBulananFolder", "")))
             self._spin_n.setValue(
                 int(cfg.get("DeviasiBulananJumlah", 1) or 1))
-            rows = [{"item": k, "Nilai": json.dumps(v, ensure_ascii=False)
-                     [:200]}
-                    for k, v in cfg.items() if k != "KategoriManual"]
-            self._info.model_().set_dataframe(pd.DataFrame(rows))
+            rows = []
+            # v3.23.11 — AUDIT UI (P4): nilai JSON panah terpotong 200
+            # char dgn TANPA cara melihat nilai penuh (audit visual:
+            # string mentah terpotong dua sisi, tidak terbaca). Kini:
+            # (a) kolom '__iid' internal ( disembunyikan otomatis) sbg
+            # kunci tooltip baris; (b) hover baris = nilai JSON LENGKAP
+            # pretty-print indent=2 (dipotong 1200 char + penanda biar
+            # tooltip tak sepanjang layar); (c) display tetap 200 char.
+            full_of: dict[str, str] = {}
+            i = 0
+            for k, v in cfg.items():
+                if k == "KategoriManual":
+                    continue
+                iid = f"info_{i}"
+                full = json.dumps(v, ensure_ascii=False, indent=2)
+                if len(full) > 1200:
+                    full = full[:1200] + "\n…(dipotong — nilai > 1200 karakter)"
+                full_of[iid] = full
+                rows.append({"item": k,
+                             "Nilai": json.dumps(v, ensure_ascii=False)
+                             [:200],
+                             "__iid": iid})
+                i += 1
+            self._info.set_dataframe(pd.DataFrame(rows))
+            install_iid_tooltip(
+                self._info, lambda iid: full_of.get(iid, ""))
             self._refresh_kategori_manual_card()
         except Exception as e:
             warn_box(self, "Config", f"Gagal membaca config.json: {e}")
