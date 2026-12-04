@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.10"  # v3.23.10 — fix P0 popup funnel SEMUA tab (GC parentless) + provider nilai AutoFilter Excel semua view + default kolom deviasi (semua kecuali Dev. Bulan Lalu) + separator grup berwarna + baris aktif saat klik (copy tetap per-sel) + header kolom IN amber — lihat CHANGELOG v3.23.10.
+APP_VERSION = "3.23.11"  # v3.23.11 — deep audit UI/UX keseluruhan: fix kolom internal __iid bocor (Radar jalur 0-anomali + guard df-kosong) · header tabel kosong tetap difit (dulu terpotong 100px) · distribusi surplus lebar proporsional (dulu kolom terakhir CEK menyerap 583px) · tooltip Info Config nilai JSON penuh — lihat CHANGELOG v3.23.11.
