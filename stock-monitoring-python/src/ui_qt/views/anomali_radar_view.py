@@ -242,10 +242,17 @@ class AnomaliRadarViewQt(QWidget):
         self._col_sel = {}   # AUDIT FIX: reset filter saat data baru
         if data is None or data.empty:
             # AUDIT FIX: data kosong → bersihkan baris basi + badge 0
+            # v3.23.11 — AUDIT UI (P1/P2): model_().set_dataframe BYPASS
+            # DataTable.set_dataframe (penyembunyi '__*' + fit header)
+            # → kini jalur tabel penuh dgn argumen sama dgn render
+            # normal supaya state 0-baris ↔ berisi konsisten.
             self._rows_all = []
             self._rows_shown = []
-            self._table.model_().set_dataframe(
-                pd.DataFrame(columns=[c[0] for c in COLUMNS]))
+            self._table.set_dataframe(
+                pd.DataFrame(columns=[c[0] for c in COLUMNS]),
+                narrow_hide=["Penyebab", "Durasi", "Deviasi"],
+                priority_cols=["Resto", "Nama Barang", "Rasio",
+                               "Tanggal Kejadian"])
             self._card.hide()
             self._empty.show()
             self._footer.setText("Belum ada data.")
@@ -494,8 +501,16 @@ class AnomaliRadarViewQt(QWidget):
         col_ids = [c[0] for c in COLUMNS]
         store = self.ctx.followup_store
         if not rows:
-            self._table.model_().set_dataframe(
-                pd.DataFrame(columns=col_ids + ["__iid"]))
+            # v3.23.11 — AUDIT UI (P1): jalur 0-anomali-dari-filter dulu
+            # model_().set_dataframe(df + '__iid') BYPASS penyembunyi
+            # kolom internal → kolom sampah `__iid` TAMPIL di header
+            # (bukti probe v3.23.11 + screenshot audit). Kini jalur
+            # tabel penuh: '__iid' disembunyikan + header difit (P2).
+            self._table.set_dataframe(
+                pd.DataFrame(columns=col_ids + ["__iid"]),
+                narrow_hide=["Penyebab", "Durasi", "Deviasi"],
+                priority_cols=["Resto", "Nama Barang", "Rasio",
+                               "Tanggal Kejadian"])
             self._footer.setText(
                 "0 anomali" + (" (terfilter)" if
                                (self._kategori_sel or self._col_sel)

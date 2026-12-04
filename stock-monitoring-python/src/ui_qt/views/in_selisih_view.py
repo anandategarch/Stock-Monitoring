@@ -571,7 +571,14 @@ class InSelisihViewQt(QWidget):
         model = self._table.model_()
         model.set_row_key_column("__iid")
         if not items:
-            model.set_dataframe(pd.DataFrame(columns=col_ids))
+            # v3.23.11 — AUDIT UI (P2): jalur tabel penuh (fit header
+            # tetap jalan utk tabel kosong; parity argumen render normal)
+            self._table.set_dataframe(
+                pd.DataFrame(columns=col_ids),
+                narrow_hide=["Kode IT/RI", "Catatan Audit", "Satuan",
+                             "KATEGORI", "PO Menunggu", "Saldo", "COM"],
+                priority_cols=["Resto", "Tanggal", "Nama Barang",
+                               "Selisih IN", "Hasil Audit"])
             self._footer.setText(payload.get("status", "Tidak ada data."))
             self._render_scores(payload.get("resto_scores") or [])
             return
@@ -610,7 +617,9 @@ class InSelisihViewQt(QWidget):
     def _render_scores(self, scores: list) -> None:
         model = self._tbl_score.model_()
         if not scores:
-            model.set_dataframe(pd.DataFrame(columns=self._SCORE_COLS))
+            # v3.23.11 — AUDIT UI (P2): jalur tabel penuh (header difit)
+            self._tbl_score.set_dataframe(
+                pd.DataFrame(columns=self._SCORE_COLS), sort_desc="Skor")
             return
         scores = sorted(scores, key=lambda s: -int(s.get("skor", 0)))
         rows = [{

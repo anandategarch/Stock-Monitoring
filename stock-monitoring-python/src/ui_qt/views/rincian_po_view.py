@@ -314,7 +314,14 @@ class RincianPoViewQt(QWidget):
         model = self._table.model_()
         model.set_row_key_column("__iid")
         if not items:
-            model.set_dataframe(pd.DataFrame(columns=self._COLS))
+            # v3.23.11 — AUDIT UI (P2): jalur tabel penuh (fit header utk
+            # tabel kosong; parity argumen render normal)
+            self._table.set_dataframe(
+                pd.DataFrame(columns=self._COLS),
+                visible_cols=self._COLS,
+                narrow_hide=["Pemasok", "Satuan"],
+                priority_cols=["Nomor #", "Tanggal", "Nama Resto",
+                               "Nama Barang", "Kuantitas"])
             self._footer.setText(payload.get("status",
                                              "Tidak ada data."))
             return

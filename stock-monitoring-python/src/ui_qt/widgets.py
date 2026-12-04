@@ -1150,7 +1150,12 @@ class DataTable(QTableView):
         # disembunyikan (internal row-key/fingerprint — bukan data
         # pengguna; FIX audit: view yang lupa visible_cols menampilkan
         # kolom sampah `__iid`/`__fp`).
-        if df is not None and not df.empty:
+        # v3.23.11 — AUDIT UI (P1): guard `not df.empty` dihapus —
+        # df KOSONG (0 baris, kolom terdefinisi) kini juga menyembunyikan
+        # '__*'; dulu jalur 0-baris melewati loop ini sepenuhnya sehingga
+        # kolom internal bocor ke header saat tabel difilter kosong
+        # (bukti probe: Radar 0 anomali menampilkan kolom `__iid`).
+        if df is not None:
             _vis = set(self._visible_cols) \
                 if self._visible_cols is not None else None
             for i, c in enumerate(df.columns):
@@ -1659,7 +1664,14 @@ class DataTable(QTableView):
         self._pending_fit = False
         model = self._model
         df = model.dataframe
-        if df is None or df.empty:
+        # v3.23.11 — AUDIT UI (P2): dulu `df.empty` (0 baris) langsung
+        # return — header tabel kosong TIDAK pernah difit → seksi jadi
+        # default 100px & teks header panjang TERPOTONG (bukti probe:
+        # 'Tanggal Kejadian' Radar 100px < 108px yang dibutuhkan).
+        # Kini df 0-baris TAPI berkolom tetap difit berdasar LEBAR
+        # HEADER (tanpa sampel baris — n_rows=0). Hanya df TANPA kolom
+        # (pd.DataFrame()) yang dilewati.
+        if df is None or len(df.columns) == 0:
             return
         self._last_fit_w = self.viewport().width()
         avail = self.viewport().width()

@@ -510,10 +510,16 @@ class PivotViewQt(QWidget):
         items = payload.get("items", [])
         columns = [str(c) for c in payload.get("columns", [])]
         if not items:
-            self._tbl_name.model_().set_dataframe(
-                pd.DataFrame(columns=["Nama Barang"]))
-            self._tbl_main.model_().set_dataframe(
-                pd.DataFrame(columns=columns))
+            # v3.23.11 — AUDIT UI (P2): jalur tabel penuh (fit header utk
+            # tabel kosong; parity argumen render normal — freeze-pane
+            # force_no_wrap tetap konsisten utk sync scroll 26px)
+            self._tbl_name.set_dataframe(
+                pd.DataFrame(columns=["Nama Barang"]),
+                visible_cols=["Nama Barang"], force_no_wrap=True,
+                width_caps={"Nama Barang": 420})
+            self._tbl_main.set_dataframe(
+                pd.DataFrame(columns=columns), visible_cols=columns,
+                force_no_wrap=True)
             self._footer.setText(payload.get("status", "Tidak ada data."))
             return
         # items Tk = [(parent_iid, iid, {text, values, tags, open})]:
