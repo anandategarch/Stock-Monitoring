@@ -386,19 +386,24 @@ class _HeaderFilterMenu(QWidget):
         # (text_at — format Indonesia '12,50' vs str mentah '12.5');
         # nilai SELEKSI tetap mentah (engine mencocokkan mentah-atau-
         # label — filter_disp_mask).
-        # v3.23.8 — iterasi baris SUMBER (df bersih): tabel ber-separator
-        # grup punya display row ≠ baris df; teks display diambil via
-        # mapping display_row(src).
+        # v3.23.8 — AUDIT PERFORMA (probe: menu 'Resto' 4 nilai unik =
+        # 45ms di 10k baris — text_at per BARIS): UNIQUE-FIRST — label
+        # tampilan dicari per NILAI UNIK (kemunculan pertama), bukan
+        # per baris; baris sumber → display via mapping separator.
         shown: dict[str, str] = {}
         if ov is None and len(vals) > 0:
             try:
+                first: dict[str, int] = {}
                 for src in range(len(vals)):
                     raw = vals.iat[src]
                     disp = "" if raw is None or (
                         isinstance(raw, float) and math.isnan(raw)) \
                         else str(raw)
-                    if not disp or disp in shown:
-                        continue
+                    if disp and disp not in first:
+                        first[disp] = src
+                        if len(first) >= 5000:
+                            break
+                for disp, src in first.items():
                     d = model.display_row(src)
                     if d < 0:
                         continue
@@ -705,6 +710,11 @@ class DataTable(QTableView):
         # indeks — dulu sort menukar konten baris tapi tinggi lama nempel
         # di indeks → baris wrap terpotong/salah-pasang; probe audit §D).
         self._h_cache: dict[str, int] = {}
+        # v3.23.8 — cache pengukuran WRAP (teks, lebar) → tinggi: teks
+        # berulang (Resto/Satuan/label CEK/nama barang per grup) tak
+        # diukur ulang tiap refit — boundingRect TextWordWrap adalah
+        # operasi termahal _refit_rows (audit: 100ms utk 2000 baris).
+        self._wrap_cache: dict[tuple[str, int], int] = {}
         # v3.23.7 — override visibilitas kolom oleh USER (menu '◱ Kolom'):
         # None = perilaku responsif otomatis (narrow_hide saat sempit);
         # dict = pilihan eksplisit user (dihormati lintas resize/zoom —
@@ -804,6 +814,7 @@ class DataTable(QTableView):
         self._force_no_wrap = bool(force_no_wrap)
         self._priority_cols = list(priority_cols or [])
         self._h_cache = {}   # v3.23.8 — data baru = konten baru
+        self._wrap_cache = {}
         self._model.set_dataframe(df)
         # Terapkan visibilitas kolom — kolom helper '__*' SELALU
         # disembunyikan (internal row-key/fingerprint — bukan data
@@ -1200,9 +1211,15 @@ class DataTable(QTableView):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        # v3.23.7 — SELALU refit saat tab jadi terlihat: tabel di tab
-        # tersembunyi bisa memuat geometri basi (fit dijalankan saat
-        # viewport belum final). Viewport saat tampil = otoritatif.
+        # v3.23.8 — AUDIT PERFORMA: pindah tab warm dulu SELALU refit
+        # (140ms utk 2000 baris) padahal tak ada perubahan. Refit kini
+        # hanya bila (a) ada fit tertunda (data/zoom baru) ATAU (b) lebar
+        # viewport berubah sejak fit terakhir (geometri basi — tabel di
+        # tab tersembunyi). Tak berubah = lebar fit terakhir MASIH lebar
+        # viewport saat ini → skip aman.
+        if (not self._pending_fit
+                and abs(self.viewport().width() - self._last_fit_w) <= 2):
+            return
         self._pending_fit = True
         self._auto_columns()
 
@@ -1232,6 +1249,13 @@ class DataTable(QTableView):
 
     def _auto_columns(self, sample: int = 250, cap: int = 420,
                       min_w: int | None = None) -> None:
+        # v3.23.8 — AUDIT PERFORMA: tabel TERSEMBUNYI menunda fit ke saat
+        # tampil (viewport stale = hasil fit salah + boros: pipeline load
+        # memicu fit di 9 tab tak terlihat). showEvent memfit dgn geometri
+        # final; _pending_fit menjaga tak ada fit yang hilang.
+        if not self.isVisible():
+            self._pending_fit = True
+            return
         self._pending_fit = False
         model = self._model
         df = model.dataframe
@@ -1240,7 +1264,20 @@ class DataTable(QTableView):
         self._last_fit_w = self.viewport().width()
         avail = self.viewport().width()
         n_cols = len(df.columns)
-        visible = [i for i in range(n_cols) if not self.isColumnHidden(i)]
+        # v3.23.8 — BASIS VISIBILITAS REVERSIBEL (fix bug laten v3.23.7):
+        # fit SELALU mulai dari SET PENUH kolom view (non-__* ∩
+        # visible_cols), lalu narrow_hide menyembunyikan yang DIPERLUKAN
+        # SAAT INI. Dulu basis = state tersembunyi saat ini → kolom yang
+        # disembunyikan di zoom besar TIDAK PERNAH kembali saat zoom
+        # kecil (tertutupi fit geometri-stale tabel tersembunyi saat
+        # load — kolom tersembunyi sejak awal). Siklus zoom kini
+        # simetris: sempit → sembunyi, lega → TAMPIL kembali.
+        _vis_set = (set(self._visible_cols)
+                    if self._visible_cols is not None else None)
+        visible = [i for i in range(n_cols)
+                   if not str(df.columns[i]).startswith("__")
+                   and (_vis_set is None
+                        or str(df.columns[i]) in _vis_set)]
 
         # v3.23.7 — metrik fit IKUT ZOOM (task §3/§6): padding sel &
         # lebar minimum kolom diskalakan dgn font aktif — di 70% kolom
@@ -1492,11 +1529,23 @@ class DataTable(QTableView):
                     w = self.columnWidth(c) - 18
                     if w < 24:
                         continue
-                    if fm.horizontalAdvance(text) > w:
-                        rect = fm.boundingRect(
-                            0, 0, w, 10_000,
-                            Qt.TextFlag.TextWordWrap, text)
-                        need = max(need, rect.height() + 12)
+                    # v3.23.8 — cache per (teks, lebar): 0 = muat tanpa
+                    # wrap; >0 = tinggi wrap. horizontalAdvance +
+                    # boundingRect hanya saat MISS — teks berulang
+                    # (Resto/Satuan/CEK/nama grup) tak diukur ulang.
+                    key_w = (text, w)
+                    hh = self._wrap_cache.get(key_w)
+                    if hh is None:
+                        if fm.horizontalAdvance(text) > w:
+                            rect = fm.boundingRect(
+                                0, 0, w, 10_000,
+                                Qt.TextFlag.TextWordWrap, text)
+                            hh = rect.height() + 12
+                        else:
+                            hh = 0
+                        if len(self._wrap_cache) < 200_000:
+                            self._wrap_cache[key_w] = hh
+                    need = max(need, hh)
                 if abs(self.rowHeight(r) - need) > 1:
                     self.setRowHeight(r, need)
                 key = self._model.row_key(r)
@@ -1509,12 +1558,13 @@ class DataTable(QTableView):
         """Buang cache + ukur ulang saat zoom berubah (pola Waste).
         v3.23.7 — tinggi baris default ikut diskalakan (26px @100% →
         proporsional); state filter/sort/data TIDAK tersentuh.
-        v3.23.8 — cache tinggi per-kunci ikut dibuang (metrik font
-        berubah → tinggi wrap lama basi)."""
+        v3.23.8 — cache tinggi per-kunci + cache wrap ikut dibuang
+        (metrik font berubah → tinggi wrap lama basi)."""
         k = current_font_px() / UI_FONT_PX
         self.verticalHeader().setDefaultSectionSize(
             max(20, round(26 * k)))
         self._h_cache = {}
+        self._wrap_cache = {}
         self._pending_fit = True
         self._auto_columns()
 

@@ -434,7 +434,102 @@ def main() -> int:
     check("S10: set_group_separators(None) → mapping identitas",
           m.rowCount() == len(df) and not m.is_separator(0))
 
+    # ============================================================
+    print("\n[§P] Performa interaksi — kontrak optimasi v3.23.8")
+    # ============================================================
+    # P1 — showEvent skip: pindah tab warm TIDAK refit ulang
+    m.set_group_separators("Nama Barang")
+    m.set_group_zebra(True)
+    tbl._h_cache = {}
+    m.set_dataframe(df)
+    spin(app, 20)
+    tbl._auto_columns()
+    spin(app, 20)
+    fit_ts = tbl._fit_ts
+    last_w = tbl._last_fit_w
+    tbl.hide()
+    tbl.show()
+    spin(app, 20)
+    check("P1: pindah tab warm (hide+show tanpa perubahan) → TIDAK "
+          "refit ulang (dulu selalu: 140ms/2000 baris)",
+          tbl._fit_ts == fit_ts and tbl._last_fit_w == last_w)
+    # perubahan lebar viewport → refit jalan
+    win.resize(1000, 700)
+    spin(app, 30)
+    tbl.hide()
+    tbl.show()
+    spin(app, 20)
+    check("P2: lebar viewport berubah → refit dijalankan (geometri "
+          "basi diperbaiki saat tampil)",
+          tbl._fit_ts != fit_ts)
+    win.resize(1366, 768)
+    spin(app, 30)
+
+    # P3 — cache paint row_colors: fn warna dipanggil SEKALI per baris
+    # (bukan per sel per role — dulu 900 panggilan utk 30×10×3)
+    calls3 = {"n": 0}
+
+    def counting_colors(rec):
+        calls3["n"] += 1
+        return (None, None)
+    m.set_row_colors(counting_colors)
+    n_rows_p = min(30, m.rowCount())
+    n_cols_p = min(8, m.columnCount())
+    for _pass in range(2):
+        for r in range(n_rows_p):
+            for c in range(n_cols_p):
+                m.data(m.index(r, c), Qt.ItemDataRole.BackgroundRole)
+                m.data(m.index(r, c), Qt.ItemDataRole.ForegroundRole)
+                m.data(m.index(r, c), Qt.ItemDataRole.FontRole)
+    n_business = sum(1 for r in range(n_rows_p)
+                     if not m.is_separator(r))
+    check("P3: cache row_colors — fn warna ≤ 1× per baris per pass "
+          "(bukan per sel×role)",
+          calls3["n"] <= n_business * 2,
+          f"calls={calls3['n']} baris-bisnis={n_business} "
+          f"(dulu: {n_rows_p * n_cols_p * 3})")
+
+    # P4 — cache wrap: refit kedua tak mengukur ulang (cache terisi)
+    tbl._wrap_cache = {}
+    tbl._auto_columns()
+    spin(app, 10)
+    n_cached = len(tbl._wrap_cache)
+    check("P4: cache pengukuran wrap terisi (teks berulang tak diukur "
+          "ulang)",
+          n_cached > 0, f"entri={n_cached}")
+
+    # P5 — tabel tersembunyi menunda fit (defer ke showEvent)
+    from src.ui_qt.widgets import DataTable as _DT
+    tbl_hidden = _DT()
+    tbl_hidden.setup_header_filters(set(), None, None)
+    dfh = make_dev_df(20)
+    tbl_hidden.set_dataframe(
+        dfh, visible_cols=[c for c in dfh.columns
+                           if not c.startswith("__")])
+    check("P5: tabel TERSEMBUNYI → fit ditunda (_pending_fit), lebar "
+          "belum dipasang (showEvent yang memfit dgn geometri final)",
+          tbl_hidden._pending_fit and tbl_hidden._last_fit_w == -1
+          and tbl_hidden.columnWidth(0)
+          == tbl_hidden.horizontalHeader().defaultSectionSize(),
+          f"pending={tbl_hidden._pending_fit} "
+          f"last_fit_w={tbl_hidden._last_fit_w} "
+          f"w0={tbl_hidden.columnWidth(0)} (default)")
+
+    # P6 — menu funnel unique-first: label tampilan per nilai unik
+    from src.ui_qt.widgets import _HeaderFilterMenu as _HFM
+    menu = _HFM(tbl, list(df.columns).index("Resto"))
+    unik = {str(v) for v in df["Resto"]}
+    ok_unique = (set(menu._shown.keys()) == unik
+                 and all(menu._shown.values()))
+    menu.deleteLater()
+    check("P6: menu funnel membangun label per NILAI UNIK "
+          "(bukan per baris — 10k baris 4 nilai: 45ms→~4ms)",
+          ok_unique, f"unik={len(unik)}")
+
+    m.set_row_colors(None)
+
     print()
+    print("=" * 64)
     print(f"  HASIL: {_PASS} PASS, {_FAIL} FAIL "
           f"({(time.monotonic() - t_start):.1f}s)")
     if _FAILS:
