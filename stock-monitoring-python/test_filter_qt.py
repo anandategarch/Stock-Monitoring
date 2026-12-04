@@ -134,9 +134,14 @@ def main() -> int:
     win.ctx.set_dataset(df, pd.DataFrame(), pd.DataFrame(), None)
     dev = win._views["dev_gr"]
     ok = wait_settled(dev)
-    n_rows0 = dev._table.model_().rowCount()
+    # v3.23.8 — hitung level DATA (bukan rowCount display: baris
+    # separator grup kini menambah rowCount — snap() membandingkan
+    # dataframe; data vs display tak boleh tercampur)
+    n_rows0 = len(dev._table.model_().dataframe)
+    n_disp0 = dev._table.model_().rowCount()
     check("first render selesai", ok and n_rows0 > 0,
-          f"rows={n_rows0}")
+          f"rows={n_rows0} (display={n_disp0}, "
+          f"separator={n_disp0 - n_rows0})")
 
     from src.ui_qt.widgets import _HeaderFilterMenu
 

@@ -1048,6 +1048,14 @@ class DeviasiViewQt(QWidget):
         model.set_row_colors(_row_colors)
         model.set_row_key_column("__iid")
         model.set_check_column("✓")
+        # v3.23.8 — SEPARATOR BARIS KOSONG ANTAR GRUP "Nama Barang"
+        # (permintaan user; hanya deviasi GR/PCS — tabel lain murni
+        # identitas) + zebra PER-GRUP (parity Tk _apply_group_zebra).
+        # DIPASANG SEBELUM set_dataframe supaya mapping dibangun saat
+        # muat; dataframe TETAP bersih (separator = lapisan tampilan:
+        # filter/sort/export/parity test tak tersentuh).
+        model.set_group_separators("Nama Barang")
+        model.set_group_zebra(True)
         model.set_numeric_columns(
             [c for c in col_ids if c not in
              ("✓", "Resto", "Nama Barang", "Satuan", "CEK")])
@@ -1142,9 +1150,12 @@ class DeviasiViewQt(QWidget):
                         _df = model.dataframe
                         _ci = (list(_df.columns).index("__iid")
                                if "__iid" in _df.columns else None)
-                        iid = (str(_df.iat[idx.row(), _ci])
-                               if _ci is not None
-                               and idx.row() < len(_df) else "")
+                        # v3.23.8 — baris DISPLAY → baris sumber (separator
+                        # grup menyisipkan baris kosong di antara baris data)
+                        _src = model.source_row(idx.row())
+                        iid = (str(_df.iat[_src, _ci])
+                               if _ci is not None and _src >= 0
+                               and _src < len(_df) else "")
                         raw = cek_map.get(iid, "")
                         if raw:
                             QToolTip.showText(event.globalPos(), raw)
@@ -1426,9 +1437,11 @@ class DeviasiViewQt(QWidget):
     def _on_check_toggled(self, row: int, checked: bool, _key) -> None:
         eng = self.engine
         model = self._table.model_()
-        iid = str(model.dataframe.iat[row, list(
+        # v3.23.8 — row = DISPLAY row (signal Qt) → baris sumber
+        _src = model.source_row(row)
+        iid = str(model.dataframe.iat[_src, list(
             model.dataframe.columns).index("__iid")]
-            if "__iid" in model.dataframe.columns else row)
+            if "__iid" in model.dataframe.columns and _src >= 0 else row)
         snap = eng._row_snaps.get(iid)
         if snap is None:
             return
@@ -1497,7 +1510,9 @@ class DeviasiViewQt(QWidget):
             checked = (store.has(fp) or fp in legacy
                        or bool(eng._pair_matched_keys(snap, pair_idx)))
             if bool(df.iat[r, col]) != checked:
-                model.set_check_state(r, checked)
+                # v3.23.8 — r = baris SUMBER → display (set_check_state
+                # menerima display row; separator = lapisan tampilan)
+                model.set_check_state(model.display_row(r), checked)
                 changed = True
         if changed:
             model.notify_column_changed("✓")
@@ -1706,7 +1721,12 @@ class DeviasiViewQt(QWidget):
             if (str(df.iat[r, col_barang]) == str(barang)
                     and (resto is None
                          or str(df.iat[r, col_resto]) == str(resto))):
-                idx = model.index(r, col_barang)
+                # v3.23.8 — r = baris SUMBER → display (separator grup
+                # menyisipkan baris kosong; index() = display row)
+                d = model.display_row(r)
+                if d < 0:
+                    return
+                idx = model.index(d, col_barang)
                 self._table.setCurrentIndex(idx)
                 self._table.scrollTo(idx)
                 self._table.setFocus()

@@ -317,8 +317,124 @@ def main() -> int:
     ctx2.shutdown()
     ctx3.shutdown()
 
+    # ============================================================
+    print("\n[§S] Separator baris kosong antar grup + zebra per-grup")
+    # ============================================================
+    m = tbl.model_()
+    m.set_group_separators("Nama Barang")
+    m.set_group_zebra(True)
+    tbl._h_cache = {}
+    m.set_dataframe(df)
+    spin(app, 20)
+
+    nb = df["Nama Barang"].astype(str).tolist()
+    n_groups = sum(1 for i, v in enumerate(nb) if i == 0 or v != nb[i - 1])
+    n_sep_expected = n_groups - 1
+    check("S1: rowCount = baris data + separator (tiap ganti grup +1)",
+          m.rowCount() == len(df) + n_sep_expected,
+          f"display={m.rowCount()} data={len(df)} grup={n_groups}")
+    sep_rows = [r for r in range(m.rowCount()) if m.is_separator(r)]
+    check("S2: baris separator tepat di batas grup "
+          "(display row kosong di antara grup)",
+          len(sep_rows) == n_sep_expected
+          and all(m.text_at(r, c) == ""
+                  for r in sep_rows
+                  for c in range(m.columnCount())),
+          f"sep={len(sep_rows)}")
+    ok_blank = True
+    from PySide6.QtGui import QColor as _QColor
+    for r in sep_rows[:3]:
+        v = m.data(m.index(r, 2), Qt.ItemDataRole.BackgroundRole)
+        if (v or _QColor()).name() != "#ffffff":
+            ok_blank = False
+            break
+    check("S3: sel separator putih polos (bukan zebra baris-view)",
+          ok_blank)
+    check("S4: dataframe TETAP BERSIH — separator hanya lapisan tampilan "
+          "(len df tak berubah, tak ada baris kosong di data)",
+          len(m.dataframe) == len(df)
+          and all(str(v) for v in m.dataframe["Nama Barang"]),
+          f"len={len(m.dataframe)}")
+
+    # separator inert: tak bisa diseleksi/di-centang/record None
+    sep0 = sep_rows[0]
+    check("S5: separator inert (flags NoItemFlags, record None, "
+          "setData ditolak)",
+          m.flags(m.index(sep0, 0)) == Qt.ItemFlag.NoItemFlags
+          and m.record(sep0) is None
+          and not m.setData(m.index(sep0, 0), Qt.CheckState.Checked,
+                            Qt.ItemDataRole.CheckStateRole))
+
+    # zebra per-grup: seluruh grup satu warna, grup berbeda bergantian
+    def bg_of(src_row: int) -> str:
+        d = m.display_row(src_row)
+        v = m.data(m.index(d, 2), Qt.ItemDataRole.BackgroundRole)
+        return (v or _QColor()).name()
+
+    g0 = [r for r in range(len(df)) if m.group_index(r) == 0]
+    g1 = [r for r in range(len(df)) if m.group_index(r) == 1]
+    ok_zebra = (len({bg_of(r) for r in g0}) == 1
+                and len({bg_of(r) for r in g1}) == 1
+                and bg_of(g0[0]) != bg_of(g1[0]))
+    check("S6: zebra PER-GRUP (parity Tk) — satu grup satu warna, "
+          "grup berikut bergantian",
+          ok_zebra,
+          f"g0={bg_of(g0[0])} g1={bg_of(g1[0])}")
+
+    # sort kolom lain → separator REGENERASI di batas grup baru
+    tbl.sort_once(list(df.columns).index("Deviasi"),
+                  Qt.SortOrder.DescendingOrder)
+    spin(app, 20)
+    nb2 = m.dataframe["Nama Barang"].astype(str).tolist()
+    groups2 = sum(1 for i, v in enumerate(nb2)
+                  if i == 0 or v != nb2[i - 1])
+    sep2 = [r for r in range(m.rowCount()) if m.is_separator(r)]
+    ok_regen = len(sep2) == groups2 - 1
+    # tiap separator tepat setelah perubahan nilai grup (urutan display)
+    ok_pos = True
+    prev = None
+    for r in range(m.rowCount()):
+        if m.is_separator(r):
+            if prev is None or r == m.rowCount() - 1 \
+                    or m.is_separator(r + 1):
+                ok_pos = False
+            continue
+        src = m.source_row(r)
+        v = str(m.dataframe.iat[src, list(df.columns)
+                                .index("Nama Barang")])
+        if prev is not None and v != prev and not m.is_separator(r - 1):
+            ok_pos = False
+        prev = v
+    check("S7: sort kolom lain → separator ikut batas grup BARU "
+          "(regenerasi, bukan indeks beku)",
+          ok_regen and ok_pos,
+          f"sep={len(sep2)} grup={groups2}")
+
+    # funnel counts TIDAK terpolusi nilai kosong separator
+    from src.ui_qt.widgets import _HeaderFilterMenu
+    menu = _HeaderFilterMenu(tbl, list(df.columns).index("Nama Barang"))
+    ok_counts = all(d != "" for d, _n in menu._counts) \
+        and len(menu._counts) == n_groups
+    menu.deleteLater()
+    check("S8: funnel ⧩ menawarkan nilai grup saja (separator tak "
+          "muncul sbg '(kosong)')", ok_counts,
+          f"unik={len(menu._counts)}")
+
+    # tinggi separator ringkas (posisi separator SAAT INI — pasca sort)
+    sep_h = tbl._sep_row_height()
+    cur_seps = [r for r in range(m.rowCount()) if m.is_separator(r)]
+    check("S9: tinggi baris separator ringkas (jeda visual)",
+          bool(cur_seps) and all(tbl.rowHeight(r) == sep_h
+                                 for r in cur_seps[:3]),
+          f"h={sep_h} n={len(cur_seps)}")
+
+    # matikan separator → kembali identitas
+    m.set_group_separators(None)
+    m.set_group_zebra(False)
+    check("S10: set_group_separators(None) → mapping identitas",
+          m.rowCount() == len(df) and not m.is_separator(0))
+
     print()
-    print("=" * 64)
     print(f"  HASIL: {_PASS} PASS, {_FAIL} FAIL "
           f"({(time.monotonic() - t_start):.1f}s)")
     if _FAILS:

@@ -386,16 +386,24 @@ class _HeaderFilterMenu(QWidget):
         # (text_at — format Indonesia '12,50' vs str mentah '12.5');
         # nilai SELEKSI tetap mentah (engine mencocokkan mentah-atau-
         # label — filter_disp_mask).
+        # v3.23.8 — iterasi baris SUMBER (df bersih): tabel ber-separator
+        # grup punya display row ≠ baris df; teks display diambil via
+        # mapping display_row(src).
         shown: dict[str, str] = {}
-        if ov is None and model.rowCount() > 0:
+        if ov is None and len(vals) > 0:
             try:
-                for r in range(model.rowCount()):
-                    raw = vals.iat[r] if r < len(vals) else None
+                for src in range(len(vals)):
+                    raw = vals.iat[src]
                     disp = "" if raw is None or (
                         isinstance(raw, float) and math.isnan(raw)) \
                         else str(raw)
-                    txt = model.text_at(r, self._col)
-                    if disp and txt and disp not in shown:
+                    if not disp or disp in shown:
+                        continue
+                    d = model.display_row(src)
+                    if d < 0:
+                        continue
+                    txt = model.text_at(d, self._col)
+                    if txt:
                         shown[disp] = txt
             except Exception:
                 shown = {}
@@ -680,6 +688,10 @@ class DataTable(QTableView):
         self.horizontalHeader().setSortIndicator(-1,
                                                  Qt.SortOrder.AscendingOrder)
         self.verticalHeader().setDefaultSectionSize(26)
+        # v3.23.8 — izinkan baris separator grup LEBIH RENDAH dari
+        # minimum default 18px (jeda visual ~15px×zoom; baris data
+        # tetap >= defaultSectionSize 26 — tidak terdampak)
+        self.verticalHeader().setMinimumSectionSize(4)
 
         self._pending_fit = False
         self._last_fit_w = -1
@@ -688,6 +700,11 @@ class DataTable(QTableView):
         self._visible_cols: list[str] | None = None
         self._width_caps: dict[str, int] = {}
         self._priority_cols: list[str] = []
+        # v3.23.8 — cache TINGGI BARIS per-konten (kunci kolom __iid):
+        # pasca sort, tinggi wrap baris di-re-apply per-kunci (bukan per-
+        # indeks — dulu sort menukar konten baris tapi tinggi lama nempel
+        # di indeks → baris wrap terpotong/salah-pasang; probe audit §D).
+        self._h_cache: dict[str, int] = {}
         # v3.23.7 — override visibilitas kolom oleh USER (menu '◱ Kolom'):
         # None = perilaku responsif otomatis (narrow_hide saat sempit);
         # dict = pilihan eksplisit user (dihormati lintas resize/zoom —
@@ -705,6 +722,9 @@ class DataTable(QTableView):
 
         self.doubleClicked.connect(self._on_double)
         self.clicked.connect(self._on_clicked)
+        # v3.23.8 — sort/reset model: re-apply tinggi baris dari cache
+        # per-kunci + tinggi separator grup (korektness pasca-sort)
+        self._model.modelReset.connect(self._on_model_reset)
         self.horizontalHeader().sortIndicatorChanged.connect(
             self._on_sort_changed)
         self.horizontalHeader().sectionClicked.connect(
@@ -783,6 +803,7 @@ class DataTable(QTableView):
         self._width_caps = dict(width_caps or {})
         self._force_no_wrap = bool(force_no_wrap)
         self._priority_cols = list(priority_cols or [])
+        self._h_cache = {}   # v3.23.8 — data baru = konten baru
         self._model.set_dataframe(df)
         # Terapkan visibilitas kolom — kolom helper '__*' SELALU
         # disembunyikan (internal row-key/fingerprint — bukan data
@@ -1422,15 +1443,45 @@ class DataTable(QTableView):
             over -= 1
         return {c: max(40, final[c]) for c in vis2}
 
+    def _sep_row_height(self) -> int:
+        """Tinggi baris separator grup — jeda visual ringkas (~55%
+        tinggi default; v3.23.8 task §separator)."""
+        k = current_font_px() / UI_FONT_PX
+        return max(6, round(15 * k))
+
+    def _on_model_reset(self) -> None:
+        """v3.23.8 — pasca sort/reset: tinggi baris wrap di-re-apply dari
+        cache PER-KUNCI konten (bukan per-indeks) + tinggi separator.
+        Murah (O(n) dict-lookup) — tanpa pengukuran ulang."""
+        model = self._model
+        n = model.rowCount()
+        if n <= 0:
+            return
+        sep_h = self._sep_row_height()
+        for r in range(n):
+            if model.is_separator(r):
+                if abs(self.rowHeight(r) - sep_h) > 1:
+                    self.setRowHeight(r, sep_h)
+                continue
+            key = model.row_key(r)
+            h = self._h_cache.get(key)
+            if h is not None and abs(self.rowHeight(r) - h) > 1:
+                self.setRowHeight(r, h)
+
     def _refit_rows(self) -> None:
         n = self._model.rowCount()
         if not (0 < n <= 3000) or self._no_wrap:
             return
         fm = self.fontMetrics()
         default_h = self.verticalHeader().defaultSectionSize()
+        sep_h = self._sep_row_height()
         self._in_fit = True
         try:
             for r in range(n):
+                if self._model.is_separator(r):
+                    if abs(self.rowHeight(r) - sep_h) > 1:
+                        self.setRowHeight(r, sep_h)
+                    continue
                 need = default_h
                 for c in range(self._model.columnCount()):
                     if self.isColumnHidden(c):
@@ -1448,16 +1499,22 @@ class DataTable(QTableView):
                         need = max(need, rect.height() + 12)
                 if abs(self.rowHeight(r) - need) > 1:
                     self.setRowHeight(r, need)
+                key = self._model.row_key(r)
+                if key is not None:
+                    self._h_cache[key] = need
         finally:
             self._in_fit = False
 
     def zoom_refresh(self) -> None:
         """Buang cache + ukur ulang saat zoom berubah (pola Waste).
         v3.23.7 — tinggi baris default ikut diskalakan (26px @100% →
-        proporsional); state filter/sort/data TIDAK tersentuh."""
+        proporsional); state filter/sort/data TIDAK tersentuh.
+        v3.23.8 — cache tinggi per-kunci ikut dibuang (metrik font
+        berubah → tinggi wrap lama basi)."""
         k = current_font_px() / UI_FONT_PX
         self.verticalHeader().setDefaultSectionSize(
             max(20, round(26 * k)))
+        self._h_cache = {}
         self._pending_fit = True
         self._auto_columns()
 
