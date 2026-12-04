@@ -855,6 +855,7 @@ class DataTable(QTableView):
         self._last_sort_section = -1
         self._narrow_hide: list[str] = []
         self._visible_cols: list[str] | None = None
+        self._default_hidden: list[str] = []   # v3.23.10
         self._width_caps: dict[str, int] = {}
         self._priority_cols: list[str] = []
         # v3.23.8 — cache TINGGI BARIS per-konten (kunci kolom __iid):
@@ -1002,13 +1003,23 @@ class DataTable(QTableView):
                       visible_cols: list[str] | None = None,
                       width_caps: dict[str, int] | None = None,
                       force_no_wrap: bool = False,
-                      priority_cols: list[str] | None = None) -> None:
+                      priority_cols: list[str] | None = None,
+                      default_hidden: list[str] | None = None) -> None:
         """v3.23.7 — ``priority_cols``: kolom bisnis UTAMA (Nama Barang,
         Deviasi, dst.) yang (a) tidak pernah disembunyikan otomatis oleh
         narrow_hide responsif, dan (b) saat lebar menyempit menyusut lebih
-        sedikit daripada kolom sekunder (task §3 fit-to-width)."""
+        sedikit daripada kolom sekunder (task §3 fit-to-width).
+
+        v3.23.10 — ``default_hidden``: kolom anggota visible_cols yang
+        disembunyikan DEFAULT (tawarkan di menu ◱ Kolom — dicentang
+        mati sejak awal; user bisa mengaktifkan; override user menang
+        permanen). Beda dgn mengeluarkannya dari visible_cols: itu
+        berarti kolom TIDAK DITAWARKAN menu sama sekali (kontrak kolom
+        view) — default_hidden berarti DITAWARKAN tapi nonaktif default.
+        """
         self._narrow_hide = list(narrow_hide or [])
         self._visible_cols = list(visible_cols) if visible_cols else None
+        self._default_hidden = list(default_hidden or [])
         self._width_caps = dict(width_caps or {})
         self._force_no_wrap = bool(force_no_wrap)
         self._priority_cols = list(priority_cols or [])
@@ -1020,10 +1031,14 @@ class DataTable(QTableView):
         # pengguna; FIX audit: view yang lupa visible_cols menampilkan
         # kolom sampah `__iid`/`__fp`).
         if df is not None and not df.empty:
+            _vis = set(self._visible_cols) \
+                if self._visible_cols is not None else None
             for i, c in enumerate(df.columns):
                 hidden = str(c).startswith("__")
-                if not hidden and self._visible_cols is not None:
-                    hidden = str(c) not in set(self._visible_cols)
+                if not hidden and _vis is not None:
+                    hidden = str(c) not in _vis
+                if not hidden and str(c) in self._default_hidden:
+                    hidden = True
                 self.setColumnHidden(i, hidden)
             # big-table mode (pola Waste): wrap mati + elide kanan.
             # force_no_wrap (freeze-pane pivot): baris SERAGAM 26px di
@@ -1065,11 +1080,38 @@ class DataTable(QTableView):
         disembunyikan otomatis — ◱ Kolom") — kolom tak lagi hilang
         diam-diam tanpa jejak (task §B: jangan menyembunyikan kolom
         secara diam-diam tanpa indikator).
+
+        v3.23.10 — kolom DEFAULT-TERSEMBUNYI view (``default_hidden``,
+        mis. 'Dev. Bulan Lalu' di Deviasi GR/PCS) TIDAK dihitung
+        auto-hidden: itu keputusan default view (bisa dimunculkan
+        user), bukan hasil fit responsif.
+        """
+        if self._user_cols is not None:
+            return []
+        dh = set(self._default_hidden)
+        out: list[str] = []
+        for name in self._menu_column_names():
+            if name in dh:
+                continue   # default-hidden view — bukan auto-hide
+            try:
+                idx = list(self._model.dataframe.columns).index(name)
+            except ValueError:
+                continue
+            if self.isColumnHidden(idx):
+                out.append(name)
+        return out
+
+    def default_hidden_columns(self) -> list[str]:
+        """v3.23.10 — kolom bisnis yang disembunyikan DEFAULT oleh view
+        (``default_hidden``; mode otomatis saja — override user
+        menghapus konsep default). Dipakai view utk catatan footer
+        ("Dev. Bulan Lalu disembunyikan default — ◱ Kolom") supaya
+        keputusan default tidak hilang diam-diam tanpa jejak.
         """
         if self._user_cols is not None:
             return []
         out: list[str] = []
-        for name in self._menu_column_names():
+        for name in self._default_hidden:
             try:
                 idx = list(self._model.dataframe.columns).index(name)
             except ValueError:
@@ -1550,6 +1592,15 @@ class DataTable(QTableView):
         if self._user_cols is not None:
             for c in visible:
                 if not self._user_cols.get(str(df.columns[c]), True):
+                    hidden_now.add(c)
+        elif self._default_hidden:
+            # v3.23.10 — mode OTOMATIS: kolom default-hidden view
+            # (mis. 'Dev. Bulan Lalu' di Deviasi GR/PCS) tetap
+            # tersembunyi di semua lebar (bukan kandidat auto-hide
+            # responsif; override user menghapus konsep default).
+            _dh = set(self._default_hidden)
+            for c in visible:
+                if str(df.columns[c]) in _dh:
                     hidden_now.add(c)
         vis2 = [c for c in visible if c not in hidden_now]
         # v3.23.7 — LOOP sembunyikan-sekunder → fit → ulang: sembunyikan
