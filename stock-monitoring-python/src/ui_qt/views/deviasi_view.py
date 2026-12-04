@@ -401,6 +401,10 @@ class CekFilterMenu(QWidget):
         for i in range(self._list.count()):
             self._list.item(i).setCheckState(Qt.CheckState.Unchecked)
         self._on_change(None)
+        # v3.23.9 — parity Tk `_reset` (withdraw): Reset MENUTUP popup.
+        # Dulu tetap terbuka → 'Selesai ✓' berikutnya menerapkan ulang
+        # nilai sama = refresh ganda (audit interaksi CEK ▾).
+        self.close()
 
     def _apply_and_close(self) -> None:
         sel = set()
@@ -437,10 +441,18 @@ class CekFilterButton(QPushButton):
         menu.show()
 
     def _commit(self, sel) -> None:
-        self._sel = sel
-        n = len(sel) if sel else 0
+        # v3.23.9 — idempoten (parity ⧩ popup kontrak apply-sekali):
+        # seleksi tak berubah → TIDAK memicu refresh ulang (dulu buka
+        # popup lalu 'Selesai' tanpa mengubah apa pun = refresh sia-sia;
+        # Reset lalu Selesai = refresh 2×).
+        new = set(sel) if sel else None
+        old = set(self._sel) if self._sel else None
+        self._sel = new
+        n = len(new) if new else 0
         self.setText(f"CEK ▾ ({n})" if n else "CEK ▾")
-        self._on_change(sel)
+        if new == old:
+            return
+        self._on_change(new)
 
 
 # ============================================================

@@ -130,10 +130,10 @@ def main() -> int:
         QTimer.singleShot(ms, loop.quit)
         loop.exec()
 
-    def wait_settled(dev, timeout: float = 120.0) -> bool:
+    def wait_settled(dev, timeout: float = 120.0, data=None) -> bool:
         t0 = time.perf_counter()
         while (dev._busy or getattr(dev, "_pending", False)
-               or dev.engine.data is not df
+               or (data is not None and dev.engine.data is not data)
                or bool(getattr(win.ctx, "_deferred", None))):
             pump(15)
             if time.perf_counter() - t0 > timeout:
@@ -767,6 +767,138 @@ def main() -> int:
         prev = v
     check("E2 pasca filter separator tetap hanya di batas grup", ok_sep)
     reset_all(dev)
+
+    # ==============================================================
+    # §G INTERAKSI LANJUTAN (bug hunt v3.23.9 — H/kategori-link/
+    #     deep-link/fullscreen/copy/dataset-swap/CEK-menu/sort-teks)
+    # ==============================================================
+    print("\n§G Interaksi lanjutan (bug hunt):")
+    # G1 — Tanggal H di GR: refresh + heading dinamis + PCS ikut
+    h0 = dev.engine.tanggal_h
+    new_h = 20 if h0 != 20 else 21
+    dev._h_edit.setText(str(new_h))
+    dev._apply_h()
+    okg = wait_settled(dev) and wait_settled(pcs)
+    hdr_so = dev._table.model_().headerData(
+        list(dev._table.model_().dataframe.columns).index("SO_H"),
+        Qt.Orientation.Horizontal, Qt.ItemDataRole.DisplayRole)
+    check("G1 Tanggal H GR → heading dinamis + PCS sinkron",
+          okg and dev.engine.tanggal_h == new_h
+          and pcs.engine.tanggal_h == new_h
+          and str(new_h) in str(hdr_so),
+          f"H={dev.engine.tanggal_h}/{pcs.engine.tanggal_h} "
+          f"SO_H={hdr_so!r}")
+
+    # G2 — deep-link focus_pair: select + scroll baris pasangan
+    dev._reset_filter()
+    wait_settled(dev)
+    mdf = dev._table.model_().dataframe
+    tgt = mdf.iloc[len(mdf) // 2]
+    dev.focus_pair(str(tgt["Resto"]), str(tgt["Nama Barang"]))
+    wait_settled(dev)
+    cur = dev._table.currentIndex()
+    cur_src = dev._table.model_().source_row(cur.row()) if cur.isValid() else -1
+    hit = (cur.isValid() and cur_src >= 0
+           and str(mdf.iat[cur_src,
+                           list(mdf.columns).index("Nama Barang")])
+           == str(tgt["Nama Barang"]))
+    check("G2 deep-link focus_pair men-select baris (mapping separator)",
+          hit, f"row={cur.row()} src={cur_src}")
+
+    # G3 — fullscreen ⇄ normal (reparent tabel + kembali)
+    err3 = None
+    try:
+        dev._toggle_fullscreen()
+        pump(80)
+        fs_open = dev._fullscreen_dlg is not None
+        dev._toggle_fullscreen()
+        pump(80)
+        fs_closed = dev._fullscreen_dlg is None
+    except Exception as e:  # pragma: no cover — harness defensif
+        err3 = e
+        fs_open = fs_closed = False
+    check("G3 fullscreen ⇄ normal jalan", err3 is None and fs_open
+          and fs_closed, f"err={err3}")
+
+    # G4 — copy sel terpilih ke clipboard (nilai persis)
+    r0 = dev._table.model_().display_row(0)
+    idx_r = dev._table.model_().index(
+        r0, list(mdf.columns).index("Resto"))
+    dev._table.setCurrentIndex(idx_r)
+    dev._table._copy_selection_to_clipboard()
+    from PySide6.QtWidgets import QApplication as _QA
+    clip_txt = _QA.clipboard().text()
+    expect = str(mdf.iat[0, list(mdf.columns).index("Resto")])
+    check("G4 copy sel → clipboard nilai persis",
+          clip_txt == expect, f"{clip_txt!r} == {expect!r}")
+
+    # G5 — ganti dataset dengan filter aktif → filter dibersihkan jujur
+    dev._on_header_filter("Resto", ["R-BETA"])
+    wait_settled(dev)
+    df2, _n2 = sd.make_big_append1(6, 10)
+    win.ctx.set_dataset(df2, pd.DataFrame(), pd.DataFrame(), None)
+    okg5 = wait_settled(dev, data=df2)
+    check("G5 dataset baru + filter aktif → state bersih + data penuh",
+          okg5 and dev._col_sel == {},
+          f"col_sel={dev._col_sel} rows={n_rows(dev)}")
+    # pulihkan dataset utama utk seksi berikut
+    win.ctx.set_dataset(df, pd.DataFrame(), pd.DataFrame(), None)
+    wait_settled(dev, data=df)
+    wait_settled(pcs, data=df)
+
+    # G6 — CEK ▾ menu: Selesai = 1 refresh dgn seleksi; Reset =
+    #      apply(None) + MENUTUP (dulu tetap terbuka → Selesai berikut
+    #      menerapkan ulang = refresh ganda — audit interaksi)
+    from src.ui_qt.views.deviasi_view import CekFilterMenu
+    g6calls = []
+    orig_oc = dev._cek_btn._on_change
+    def spy_oc(sel):
+        g6calls.append(sel)
+        return orig_oc(sel)
+    dev._cek_btn._on_change = spy_oc
+    menu6 = CekFilterMenu(dev._cek_btn._commit, dev._cek_btn)
+    menu6.show()
+    pump(20)
+    for i in range(2):   # centang 2 label pertama
+        menu6._list.item(i).setCheckState(Qt.CheckState.Checked)
+    menu6._apply_and_close()
+    pump(30)
+    wait_settled(dev)
+    n_after_apply = len(g6calls)
+    menu6b = CekFilterMenu(dev._cek_btn._commit, dev._cek_btn)
+    menu6b.show()
+    pump(20)
+    menu6b._reset()
+    pump(30)
+    closed_after_reset = not menu6b.isVisible()
+    wait_settled(dev)
+    dev._cek_btn._on_change = orig_oc
+    check("G6 CEK ▾ Selesai=1 refresh; Reset apply+TUTUP (bukan dobel)",
+          n_after_apply == 1 and closed_after_reset
+          and len(g6calls) == 2,
+          f"apply={n_after_apply} reset-close={closed_after_reset} "
+          f"total={len(g6calls)}")
+
+    # G7 — sort teks (Nama Barang) dgn separator aktif: asc + desc benar
+    dev._reset_filter()
+    wait_settled(dev)
+    idx_nb = list(dev._table.model_().dataframe.columns).index(
+        "Nama Barang")
+    dev._table.sort_once(idx_nb, Qt.SortOrder.AscendingOrder)
+    pump(30)
+    mm = dev._table.model_()
+    asc = [str(mm.dataframe.iat[mm.source_row(r), idx_nb])
+           for r in range(min(8, mm.rowCount()))
+           if not mm.is_separator(r)]
+    dev._table.sort_once(idx_nb, Qt.SortOrder.DescendingOrder)
+    pump(30)
+    mm = dev._table.model_()
+    desc = [str(mm.dataframe.iat[mm.source_row(r), idx_nb])
+            for r in range(min(8, mm.rowCount()))
+            if not mm.is_separator(r)]
+    check("G7 sort teks asc/desc benar (separator tak mengganggu)",
+          asc == sorted(asc) and desc == sorted(desc, reverse=True),
+          f"asc={asc[:3]} desc={desc[:3]}")
 
     # ==============================================================
     # §F CLEANUP
