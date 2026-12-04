@@ -1121,12 +1121,11 @@ class DeviasiViewQt(QWidget):
         # v3.23.9 — TRANSPARANSI kolom tersembunyi (task §B: "jangan
         # menyembunyikan kolom secara diam-diam tanpa indikator"):
         # footer menyatakan N kolom auto-hidden + jalan keluarnya.
-        status = payload.get("status", "")
-        auto_hidden = self._table.auto_hidden_columns()
-        if auto_hidden:
-            status += (f" · {len(auto_hidden)} kolom disembunyikan otomatis "
-                       f"(◱ Kolom → Tampilkan semua)")
-        self._footer.setText(status)
+        # SATU jalur pemasangan catatan (_refresh_footer_hidden_note) —
+        # dulu _render_rows & signal handler sama-sama menempel catatan
+        # (pola potong salah → bisa menumpuk ganda).
+        self._footer.setText(payload.get("status", ""))
+        self._refresh_footer_hidden_note()
         # AUDIT FIX: kategori combo di-repopulate SETELAH compute —
         # _kategori_lookup baru terisi di dalam _compute_pivot (dulu
         # combo hanya menawarkan 'Semua' + '(Tanpa Kategori)').
@@ -1675,11 +1674,22 @@ class DeviasiViewQt(QWidget):
 
     def _refresh_footer_hidden_note(self) -> None:
         """v3.23.9 — pasang/lepas catatan kolom-auto-hidden di footer
-        (idempoten — dipanggil pasca render & pasca Auto-Fit/resize)."""
+        (idempoten — dipanggil pasca render & pasca Auto-Fit/resize).
+
+        FIX (audit bukti visual): pemotongan lama ``split(" · " +
+        marker)`` TIDAK PERNAH cocok — angka jumlah berada DI ANTARA
+        pemisah dan marker (' · 2 kolom disembunyikan…') → catatan lama
+        tak terpotong → menumpuk ganda tiap refit. Catatan SELALU di
+        akhir teks: potong dari pemisah '·' terakhir sebelum marker.
+        """
         auto_hidden = self._table.auto_hidden_columns()
         txt = self._footer.text()
         marker = "kolom disembunyikan otomatis"
-        base = txt.split(" · " + marker)[0] if marker in txt else txt
+        base = txt
+        i = txt.find(marker)
+        if i >= 0:
+            j = txt.rfind("·", 0, i)
+            base = txt[:j].rstrip() if j >= 0 else ""
         if auto_hidden:
             self._footer.setText(
                 base + f" · {len(auto_hidden)} {marker} "

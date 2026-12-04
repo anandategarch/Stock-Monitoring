@@ -122,3 +122,7 @@
 # tools/screenshot_header_ux.py (bukti visual v3.23.8) — gaya sama:
 # harness best-effort (bootstrap glvnd) senyap.
 "tools/screenshot_header_ux.py" = ["BLE001", "S110"]
+
+# tools/screenshot_filter_column.py (bukti visual v3.23.9) — gaya sama:
+# harness best-effort (bootstrap glvnd) senyap.
+"tools/screenshot_filter_column.py" = ["BLE001", "S110"]
