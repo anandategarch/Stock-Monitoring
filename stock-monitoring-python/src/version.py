@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.11"  # v3.23.11 — deep audit UI/UX keseluruhan: fix kolom internal __iid bocor (Radar jalur 0-anomali + guard df-kosong) · header tabel kosong tetap difit (dulu terpotong 100px) · distribusi surplus lebar proporsional (dulu kolom terakhir CEK menyerap 583px) · tooltip Info Config nilai JSON penuh — lihat CHANGELOG v3.23.11.
+APP_VERSION = "3.23.12"  # v3.23.12 — opsi "Pilih Hanya Ini" (hidup dari sorotan item, dulu mati tanpa search) + tombol "Kosongkan" (clear semua centang, dulu tak ada) + state None-vs-[] jujur (popup tak lagi menampilkan semua-tercentang padahal filter kosong) + Space keyboard toggle + double-click hanya-ini — lihat CHANGELOG v3.23.12.

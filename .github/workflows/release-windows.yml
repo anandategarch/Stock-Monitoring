@@ -117,7 +117,8 @@ jobs:
             test_ui_redesign.py test_mock.py test_ui_qt.py test_ui_layout.py \
             test_zoom_fit.py test_header_ux_perf.py \
             test_filter_column_deep.py test_funnel_click_all_tabs.py \
-            test_uiux_audit_v32311.py \
+            test_uiux_audit_v32311.py test_filter_actions_v32312.py \
+            tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py screenshot_ui.py \
             tools/screenshot_zoom_fit.py tools/screenshot_filter_column.py \
             tools/screenshot_v32310.py tools/probe_audit_v32311.py
@@ -172,6 +173,11 @@ jobs:
         timeout-minutes: 12
         run: |
           QT_QPA_PLATFORM=offscreen .venv/bin/python test_uiux_audit_v32311.py
+
+      - name: Regression aksi popup filter (v3.23.12 — 'Hanya Ini' dari sorotan item + tombol 'Kosongkan' + state None-vs-[] jujur + Space keyboard + double-click hanya-ini)
+        timeout-minutes: 12
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python test_filter_actions_v32312.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15
