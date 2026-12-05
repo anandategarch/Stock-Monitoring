@@ -1115,11 +1115,20 @@ class DeviasiViewQt(QWidget):
         # bisa mengorbankan keduanya di 1024 → lenyap duluan). Bila 12
         # kolom sisanya tetap tak muat, fit menerima penyusutan/elisi
         # + scroll horizontal (perilaku jelas) — BUKAN menyembunyikan
-        # kolom analisis. Kandidat sekunder: Nominal/Sistem/Satuan
-        # (urutan disembunyikan).
+        # kolom analisis.
+        # v3.23.13 — KOLOM Nominal TAMPIL DEFAULT (permintaan user:
+        # "pada tab deviasi gr dan deviasi pcs kolom nominal secara
+        # default muncul juga"): Nominal DIKELUARKAN dari kandidat
+        # narrow_hide — dulu kandidat PERTAMA = kolom PERTAMA yang
+        # hilang saat sempit (probe: GR/PCS @1366 & @900 Nominal
+        # tersembunyi otomatis, auto_hidden=['Nominal', ...]). Kini
+        # kandidat sekunder tinggal Sistem/Satuan; bila tetap sempit
+        # fit menerima elisi + scroll horizontal (pola Rank/Dev to
+        # BOM% v3.23.9 — kolom bernilai tidak "hilang diam-diam").
+        # Override user via ◱ Kolom tetap berlaku dua arah.
         self._table.set_dataframe(
             df, visible_cols=col_ids,
-            narrow_hide=["Nominal", "Sistem", "Satuan"],
+            narrow_hide=["Sistem", "Satuan"],
             priority_cols=["Nama Barang", "Resto", "SO_H", "In_H",
                            "Deviasi", "CEK"],
             default_hidden=list(_default_off))

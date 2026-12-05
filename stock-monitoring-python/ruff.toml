@@ -145,3 +145,14 @@
 # programatik & visual v3.23.12) — gaya sama: guard best-effort senyap.
 "tools/probe_hf_menu_v32312.py" = ["BLE001", "S110"]
 "tools/shot_hf_v32312.py" = ["BLE001", "S110"]
+
+# test_setup_nominal_v32313.py (regresi Nominal default + SETUP offline
+# v3.23.13) — gaya sama dengan suite UI lain: harness defensif
+# melaporkan cek FAIL dgn detail; guard best-effort (bootstrap glvnd)
+# senyap.
+"test_setup_nominal_v32313.py" = ["BLE001", "S110"]
+
+# tools/probe_nominal_v32313.py (bukti programatik v3.23.13 — kolom
+# Nominal Deviasi GR/PCS pra/pasca fix) — gaya sama: guard best-effort
+# (bootstrap glvnd) senyap supaya probe tetap menghasilkan bukti.
+"tools/probe_nominal_v32313.py" = ["BLE001", "S110"]

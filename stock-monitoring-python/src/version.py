@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.12"  # v3.23.12 — opsi "Pilih Hanya Ini" (hidup dari sorotan item, dulu mati tanpa search) + tombol "Kosongkan" (clear semua centang, dulu tak ada) + state None-vs-[] jujur (popup tak lagi menampilkan semua-tercentang padahal filter kosong) + Space keyboard toggle + double-click hanya-ini — lihat CHANGELOG v3.23.12.
+APP_VERSION = "3.23.13"  # v3.23.13 — kolom Nominal Deviasi GR/PCS tampil DEFAULT (dulu kandidat auto-hide PERTAMA — lenyap di layar laptop) + SETUP.bat ramah offline (upgrade pip best-effort, dulu warning "Retrying pypi.org" 5x + gerbang gagal; info Store-Python disaring) — lihat CHANGELOG v3.23.13.
