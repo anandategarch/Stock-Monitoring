@@ -179,6 +179,11 @@ jobs:
         run: |
           QT_QPA_PLATFORM=offscreen .venv/bin/python test_filter_actions_v32312.py
 
+      - name: Regression Nominal default + SETUP offline (v3.23.13 — kolom Nominal Deviasi GR/PCS tampil default + kontrak statis SETUP.bat ramah offline)
+        timeout-minutes: 12
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python test_setup_nominal_v32313.py
+
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15
         run: |
