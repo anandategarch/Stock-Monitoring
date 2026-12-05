@@ -25,7 +25,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pandas as pd
-from PySide6.QtCore import QModelIndex, QPoint, QRect, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QModelIndex, QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -360,6 +360,33 @@ class _HeaderFilterMenu(QWidget):
        memicu refresh 2×).
     4. Esc = BATAL (perubahan dibuang); "Selesai ✓" & klik-di-luar =
        TERAPKAN lalu tutup (dulu SEMUA jalur tutup menerapkan).
+
+    v3.23.12 — KONTRAK "PILIH HANYA INI / KOSONGKAN" (keluhan user:
+    "kenapa tidak ada opsi pilih hanya ini atau clear semua pilihan"):
+
+    5. "◉ Hanya Ini" hidup dari SOROTAN ITEM — dulu tombol hanya aktif
+       bila query search TIDAK kosong (probe P0-A: item di-highlight,
+       tombol tetap abu-abu). Kini: aktif bila (a) search aktif —
+       perilaku lama dipertahankan: centang hanya hasil search — atau
+       (b) ada item ter-sorot (currentRow) — centang HANYA nilai itu.
+       Double-click item = "hanya ini" + terapkan + tutup (jalur cepat).
+    6. "☐ Kosongkan" BARU — kebalikan "Pilih Semua": lepas centang
+       semua item TERLIHAT (search-aware, parity perilaku Pilih Semua
+       yang hanya mencentang yang terlihat; item tersembunyi search
+       mempertahankan centangnya). Tanpa ini, menyaring 1 nilai dari
+       N nilai = uncheck manual N-1 kali (probe P0-B: 10 nilai = 9
+       klik; popup bisa ratusan nilai).
+    7. STATE KOSONG TIDAK BOHONG — dulu ``state or []`` menyatukan
+       None (tanpa filter) dan [] (filter aktif 0 nilai → tabel 0
+       baris): setelah "kosongkan semua + Selesai", popup dibuka
+       ulang menampilkan SEMUA TERCENTANG padahal tabel 0 baris
+       (probe P1-C: 10/10 tercentang). Kini None vs [] dibedakan di
+       ``_build_counts`` + ``_populate`` — popup menggambarkan state
+       filter ASLI.
+    8. KEYBOARD — Space pada item ter-sorot toggle centangnya
+       (dulu QListWidget default TIDAK men-toggle: pengguna keyboard
+       total terkunci dari filter); tombol aksi dinonaktifkan pada
+       empty-state (dulu "Pilih Semua" klik-able tapi no-op senyap).
     """
 
     def __init__(self, view: DataTable, col: int, parent=None) -> None:
@@ -387,6 +414,11 @@ class _HeaderFilterMenu(QWidget):
         # v3.23.9 — pelacakan perubahan centang (dirty) utk kontrak
         # apply-once / Esc-batal (lihat docstring kelas).
         self._list.itemChanged.connect(self._on_item_changed)
+        # v3.23.12 — "Hanya Ini" mengikuti item ter-sorot (currentRow)
+        # + double-click = hanya-ini + tutup + Space toggle (keyboard).
+        self._list.currentItemChanged.connect(self._on_current_changed)
+        self._list.itemDoubleClicked.connect(self._on_item_double)
+        self._list.installEventFilter(self)
         lay.addWidget(self._list)
         # v3.23.9 — EMPTY-STATE eksplisit (populasi 0 nilai karena
         # filter lain menyaring semuanya): daftar kosong + penjelasan —
@@ -399,19 +431,35 @@ class _HeaderFilterMenu(QWidget):
         self._empty_lbl.hide()
         lay.addWidget(self._empty_lbl)
 
+        # v3.23.12 — baris aksi DUA BARIS (keluhan user "tidak ada opsi
+        # pilih hanya ini atau clear semua pilihan"): baris-1 = tiga
+        # aksi seleksi massal (Pilih Semua · Kosongkan · Hanya Ini),
+        # baris-2 = Selesai full-width (target besar). Dulu satu baris
+        # 3-tombol TANPA "Kosongkan" dan "Hanya Ini" mati tanpa search.
         row = QHBoxLayout()
-        b_all = QPushButton("☑ Pilih Semua")
-        b_all.clicked.connect(self._select_all)
-        row.addWidget(b_all)
+        self._b_all = QPushButton("☑ Pilih Semua")
+        self._b_all.setToolTip("Centang semua nilai yang tampil "
+                               "(hasil search bila aktif)")
+        self._b_all.clicked.connect(self._select_all)
+        row.addWidget(self._b_all)
+        self._b_clear = QPushButton("☐ Kosongkan")
+        self._b_clear.setToolTip("Lepas centang semua nilai yang tampil "
+                                 "— kebalikan Pilih Semua; lalu centang "
+                                 "hanya nilai yang diinginkan")
+        self._b_clear.clicked.connect(self._clear_all)
+        row.addWidget(self._b_clear)
         self._b_only = QPushButton("◉ Hanya Ini")
         self._b_only.setEnabled(False)
-        self._b_only.clicked.connect(self._only_search)
+        self._b_only.setToolTip("Centang HANYA nilai yang disorot "
+                                "(klik item dulu) atau hasil search — "
+                                "centang lain dilepas")
+        self._b_only.clicked.connect(self._only_this)
         row.addWidget(self._b_only)
+        lay.addLayout(row)
         b_ok = QPushButton("Selesai ✓")
         b_ok.setObjectName("accent")
         b_ok.clicked.connect(self._finish)
-        row.addWidget(b_ok)
-        lay.addLayout(row)
+        lay.addWidget(b_ok)
 
         self._counts: list[tuple[Any, int]] = []
         self._shown: dict[str, str] = {}
@@ -427,8 +475,13 @@ class _HeaderFilterMenu(QWidget):
         name = model.column_name(self._col)
         # State filter aktif utk kolom ini (nilai terpilih dgn 0 baris
         # tetap tampil — parity '(tersembunyi)').
-        state = self._view._hf_state(name) or []
-        state_vals = {("" if v is None else str(v)) for v in state}
+        # v3.23.12 — None vs [] DIBEDAKAN (probe P1-C): None = tanpa
+        # filter; [] = filter aktif 0 nilai (tabel 0 baris). Dulu
+        # ``state or []`` menyatukan keduanya → popup dibuka ulang
+        # menampilkan SEMUA tercentang padahal filter aktif = kosong.
+        state = self._view._hf_state(name)
+        state_vals = (None if state is None
+                      else {("" if v is None else str(v)) for v in state})
         counts: dict[str, int] = {}
         # ------------------------------------------------------------
         # v3.23.9 — JALUR PROVIDER: view memasok daftar nilai dari
@@ -442,9 +495,10 @@ class _HeaderFilterMenu(QWidget):
             for disp, n in provided:
                 d = "" if disp is None else str(disp)
                 counts[d] = counts.get(d, 0) + int(n)
-            for v in state_vals:
-                if v not in counts:
-                    counts[v] = 0
+            if state_vals is not None:
+                for v in state_vals:
+                    if v not in counts:
+                        counts[v] = 0
             self._shown = {}
             self._counts = sorted(counts.items(),
                                   key=lambda kv: (-kv[1], kv[0]))
@@ -501,9 +555,10 @@ class _HeaderFilterMenu(QWidget):
                                          and math.isnan(val)) \
                 else str(val)
             counts[disp] = counts.get(disp, 0) + int(n)
-        for v in state_vals:
-            if v not in counts:
-                counts[v] = 0
+        if state_vals is not None:
+            for v in state_vals:
+                if v not in counts:
+                    counts[v] = 0
         self._shown = shown
         self._counts = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
 
@@ -520,9 +575,13 @@ class _HeaderFilterMenu(QWidget):
         self._list.blockSignals(True)
         self._list.clear()
         name = self._model.column_name(self._col)
-        state = self._view._hf_state(name) or []
-        state_vals = {("" if v is None else str(v)) for v in state}
-        all_on = not state_vals
+        # v3.23.12 — None vs [] dibedakan (parity _build_counts; probe
+        # P1-C — lihat docstring kelas poin 7): None = tanpa filter
+        # (semua tercentang); [] = filter 0 nilai (semua KOSONG).
+        state = self._view._hf_state(name)
+        state_vals = (None if state is None
+                      else {("" if v is None else str(v)) for v in state})
+        all_on = state_vals is None
         empty = not self._counts
         self._list.setVisible(not empty)
         self._empty_lbl.setVisible(empty)
@@ -537,7 +596,7 @@ class _HeaderFilterMenu(QWidget):
             it.setCheckState(Qt.CheckState.Checked
                              if (all_on or disp in state_vals)
                              else Qt.CheckState.Unchecked)
-            if n == 0 and disp in state_vals:
+            if state_vals is not None and n == 0 and disp in state_vals:
                 it.setText(f"{label}   (tersembunyi — lepas filter lain)")
             self._list.addItem(it)
         self._list.blockSignals(False)
@@ -550,7 +609,29 @@ class _HeaderFilterMenu(QWidget):
             it = self._list.item(i)
             hay = str(it.data(_HF_SEARCH_ROLE) or it.text())
             it.setHidden(bool(q) and q not in hay.lower())
-        self._b_only.setEnabled(bool(q) and self._list.count() > 0)
+        # v3.23.12 — status tombol via satu jalur (search + sorotan +
+        # empty-state; dulu hanya search utk _b_only).
+        self._update_action_buttons()
+
+    def _update_action_buttons(self) -> None:
+        """v3.23.12 — aktif/matikan tombol aksi dari state popup.
+
+        - Pilih Semua / Kosongkan: hidup selama ada item (empty-state
+          = no-op senyap dulu — kini mati eksplisit).
+        - Hanya Ini: hidup bila search aktif (perilaku lama) ATAU ada
+          item ter-sorot (keluhan user — probe P0-A: dulu tombol
+          abu-abu walau item sudah di-highlight).
+        """
+        has_items = self._list.count() > 0
+        q = bool(self._search.text().strip())
+        cur = self._list.currentItem() is not None
+        self._b_all.setEnabled(has_items)
+        self._b_clear.setEnabled(has_items)
+        self._b_only.setEnabled(has_items and (q or cur))
+
+    def _on_current_changed(self, _cur, _prev) -> None:
+        # v3.23.12 — sorotan item berubah → hidupkan "Hanya Ini".
+        self._update_action_buttons()
 
     def _on_item_changed(self, _item) -> None:
         self._dirty = True
@@ -565,17 +646,87 @@ class _HeaderFilterMenu(QWidget):
                 it.setCheckState(Qt.CheckState.Checked)
         self._apply()
 
-    def _only_search(self) -> None:
-        # "Hanya Ini" = centang HANYA nilai yang cocok search (item
-        # lain — termasuk yang tersembunyi search — dilepas centangnya).
-        q = self._search.text().strip().lower()
+    def _clear_all(self) -> None:
+        """v3.23.12 — "☐ Kosongkan": kebalikan "Pilih Semua".
+
+        Lepas centang semua item TERLIHAT (search-aware — parity
+        _select_all yang hanya mencentang yang terlihat; item yang
+        disembunyikan search mempertahankan centangnya). Lanjut alur
+        standar: user mencentang nilai yang diinginkan, Selesai.
+        Semua item terlihat kosong + Selesai = filter 0 nilai → tabel
+        0 baris (semantik v3.23.9 — tidak dilepas diam-diam).
+        """
         for i in range(self._list.count()):
             it = self._list.item(i)
-            hay = str(it.data(_HF_SEARCH_ROLE) or it.text())
-            it.setCheckState(Qt.CheckState.Checked
-                             if (q and q in hay.lower())
-                             else Qt.CheckState.Unchecked)
+            if not it.isHidden():
+                it.setCheckState(Qt.CheckState.Unchecked)
         self._apply()
+
+    def _only_this(self) -> None:
+        """v3.23.12 — "◉ Hanya Ini" dari SOROTAN item atau hasil search.
+
+        - search aktif → centang HANYA nilai yang cocok query (perilaku
+          lama _only_search dipertahankan);
+        - tanpa search → centang HANYA item yang ter-sorot (currentRow)
+          — semua lain dilepas (keluhan user: dulu tombol mati total).
+        """
+        q = self._search.text().strip().lower()
+        if q:
+            for i in range(self._list.count()):
+                it = self._list.item(i)
+                hay = str(it.data(_HF_SEARCH_ROLE) or it.text())
+                it.setCheckState(Qt.CheckState.Checked
+                                 if q in hay.lower()
+                                 else Qt.CheckState.Unchecked)
+        else:
+            cur = self._list.currentItem()
+            if cur is None:
+                return
+            keep = str(cur.data(Qt.ItemDataRole.UserRole) or "")
+            for i in range(self._list.count()):
+                it = self._list.item(i)
+                it.setCheckState(
+                    Qt.CheckState.Checked
+                    if str(it.data(Qt.ItemDataRole.UserRole) or "") == keep
+                    else Qt.CheckState.Unchecked)
+        self._apply()
+
+    def _on_item_double(self, item) -> None:
+        """v3.23.12 — double-click item = "hanya ini" + terapkan + tutup.
+
+        Jalur cepat 1 interaksi utk kasus terumum (saring SATU nilai):
+        dulu harus uncheck N-1 item manual / ketik search + Hanya Ini
+        + Selesai (3 langkah). _apply() me-reset dirty → close() tidak
+        dobel-apply (kontrak satu-apply-per-interaksi tetap).
+        """
+        if not self._counts:
+            return
+        keep = str(item.data(Qt.ItemDataRole.UserRole) or "")
+        for i in range(self._list.count()):
+            it = self._list.item(i)
+            it.setCheckState(
+                Qt.CheckState.Checked
+                if str(it.data(Qt.ItemDataRole.UserRole) or "") == keep
+                else Qt.CheckState.Unchecked)
+        self._apply()
+        self.close()
+
+    def eventFilter(self, obj, ev) -> bool:
+        # v3.23.12 — AKSESIBILITAS KEYBOARD: QListWidget default TIDAK
+        # men-toggle centang item checkable via Space (hanya mouse) —
+        # pengguna keyboard terkunci total dari filter. Space pada item
+        # ter-sorot = toggle centangnya (parity QTreeWidget).
+        if obj is self._list and ev.type() == QEvent.Type.KeyPress \
+                and ev.key() == Qt.Key.Key_Space:
+            it = self._list.currentItem()
+            if it is not None \
+                    and bool(it.flags() & Qt.ItemFlag.ItemIsEnabled):
+                it.setCheckState(
+                    Qt.CheckState.Unchecked
+                    if it.checkState() == Qt.CheckState.Checked
+                    else Qt.CheckState.Checked)
+                return True
+        return super().eventFilter(obj, ev)
 
     def mousePressEvent(self, event) -> None:
         # v3.23.9 — klik DI LUAR rect popup = TERAPKAN lalu tutup

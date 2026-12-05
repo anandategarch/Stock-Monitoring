@@ -135,3 +135,13 @@
 # tools/screenshot_v32310.py (bukti visual v3.23.10) — gaya sama:
 # guard defensif best-effort (bootstrap opsional + hitung aksi menu).
 "tools/screenshot_v32310.py" = ["BLE001", "S110"]
+
+# test_filter_actions_v32312.py (regresi aksi popup filter v3.23.12) —
+# gaya sama dengan suite UI lain: harness defensif melaporkan cek FAIL
+# dgn detail; guard best-effort (bootstrap glvnd) senyap.
+"test_filter_actions_v32312.py" = ["BLE001", "S110"]
+
+# tools/probe_hf_menu_v32312.py + tools/shot_hf_v32312.py (bukti
+# programatik & visual v3.23.12) — gaya sama: guard best-effort senyap.
+"tools/probe_hf_menu_v32312.py" = ["BLE001", "S110"]
+"tools/shot_hf_v32312.py" = ["BLE001", "S110"]
