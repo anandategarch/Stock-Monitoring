@@ -6030,6 +6030,12 @@ class StockMonitorApp:
         # mode 💰 Nominal (H), tab 🧮 Nominal Deviasi (Σ per resto).
         _hm = (audit_result.get("harga_map") if audit_result else None)
         _kv = (audit_result.get("konversi_map") if audit_result else None)
+        # v3.23.14 — tab ☑ Follow Up: peta harga 41.09 + konversi
+        # diteruskan utk KOLOM NOMINAL (Harga 41.09 × deviasi snapshot —
+        # parity tab 📦/🧩); view menjadwalkan render ulang sendiri bila
+        # daftar follow-up ada (baris lama langsung kebagian nominal).
+        with contextlib.suppress(Exception):
+            self.followup_view.set_harga_maps(_hm or {}, _kv or {})
         # v3.11 — peta SALDO SISTEM 42.17 (folder '6. 42.17') → kolom
         # Sistem tab Deviasi GR/PCS (user: saldo sistem ambil dari file
         # 42.17 yang ditarik saat analisa; pasangan di luar peta →

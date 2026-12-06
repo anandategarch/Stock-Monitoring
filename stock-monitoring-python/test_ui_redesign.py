@@ -1718,22 +1718,26 @@ def main():
     n_fu = len(fu.tree.get_children(""))
     check("Tab Follow Up menampilkan 1 baris", n_fu == 1, f"got {n_fu}")
     vals = fu.tree.item(fu.tree.get_children("")[0], "values")
-    check("Snapshot: kolom asal = DEVIASI GR", vals[17] == "DEVIASI GR",
-          f"got {vals[17]!r}")
-    check("Snapshot: ada resto", bool(vals[1]))
-    check("Status TL = Menunggu", vals[18] == "Menunggu",
+    # v3.23.14 — kolom Nominal disisip TEPAT KANAN Deviasi (idx 10):
+    # indeks kolom setelahnya bergeser +1 (Asal 17→18, Status TL
+    # 18→19, DEVIASI 13→14, Selisih 14→15, Cek FU 16→17).
+    check("Snapshot: kolom asal = DEVIASI GR", vals[18] == "DEVIASI GR",
           f"got {vals[18]!r}")
+    check("Snapshot: ada resto", bool(vals[1]))
+    check("Status TL = Menunggu", vals[19] == "Menunggu",
+          f"got {vals[19]!r}")
     # v3.9.6: urutan format file sample — Resto · Nama Barang · 5 kolom
-    # tanggal · Sistem · Deviasi · Loss Surplus to BOM · Keterangan ·
-    # SO · DEVIASI · Selisih · Selisih Deviasi · Cek FU
+    # tanggal · Sistem · Deviasi · Nominal (v3.23.14) · Loss Surplus to
+    # BOM · Keterangan · SO · DEVIASI · Selisih · Selisih Deviasi · Cek FU
     from src.ui.followup_view import COLUMNS as FU_COLUMNS
     fu_cols = [c[0] for c in FU_COLUMNS]
     check("(v3.9.6) Skema FU = format file sample",
           fu_cols[:3] == ["✓", "Resto", "Nama Barang"] and
           fu_cols[3:8] == ["T-2", "T-1", "T", "T+1", "T+2"] and
-          fu_cols[8:14] == ["Sistem", "Deviasi", "Loss Surplus to BOM",
-                            "Keterangan", "SO", "DEVIASI"] and
-          fu_cols[14:17] == ["Selisih", "Selisih Deviasi", "Cek FU"],
+          fu_cols[8:15] == ["Sistem", "Deviasi", "Nominal",
+                            "Loss Surplus to BOM", "Keterangan", "SO",
+                            "DEVIASI"] and
+          fu_cols[15:18] == ["Selisih", "Selisih Deviasi", "Cek FU"],
           f"got {fu_cols}")
     snap0 = next(iter(store.rows.values()))
     check("(v3.9.6) Snapshot FU membawa SO per tanggal",
@@ -1745,14 +1749,14 @@ def main():
           float(vals[5]) == float(snap0.get("so", 0)),
           f"got {vals[5]!r} vs {snap0.get('so')!r}")
     check("(v3.9.6) FU: DEVIASI = snapshot deviasi",
-          vals[13] == vals[9], f"got {vals[13]!r} vs {vals[9]!r}")
+          vals[14] == vals[9], f"got {vals[14]!r} vs {vals[9]!r}")
     # heading tanggal dinamis: H snapshot (25) → 23..27
     headings = [fu.tree.heading(c, "text") for c in ("T-2", "T", "T+2")]
     check("(v3.9.6) FU heading tanggal dinamis (H=25 → 23/25/27)",
           headings == ["23", "25", "27"], f"got {headings}")
     check("(v3.9.6) FU: kolom Selisih/Cek FU kosong (belum dikerjakan)",
-          vals[14] == "-" and vals[16] == "-",
-          f"got {vals[14]!r} / {vals[16]!r}")
+          vals[15] == "-" and vals[17] == "-",
+          f"got {vals[15]!r} / {vals[17]!r}")
 
     # -- lepas ✓ dari tab Follow Up --
     first_fu = fu.tree.get_children("")[0]
@@ -1800,12 +1804,14 @@ def main():
     _hdr = [c.value for c in _ws[1]]
     _h_snap = snap_lap.get("h")
     _d0 = int(_h_snap) - 2 if isinstance(_h_snap, (int, float)) else None
-    check("(v3.11.4) Export header berhenti di Keterangan (11 kolom)",
+    check("(v3.11.4+v3.23.14) Export header berhenti di Keterangan "
+          "(12 kolom — Nominal disisip kanan Deviasi)",
           _hdr[:3] == ["Resto", "Nama Barang", str(_d0)] and
           _hdr[3:7] == [str(_d0 + 1), str(_d0 + 2), str(_d0 + 3),
                         str(_d0 + 4)] and
-          _hdr[7:] == ["Sistem", "Deviasi", "Loss Surplus to BOM",
-                       "Keterangan"] and len(_hdr) == 11,
+          _hdr[7:] == ["Sistem", "Deviasi", "Nominal",
+                       "Loss Surplus to BOM", "Keterangan"] and
+          len(_hdr) == 12,
           f"got {_hdr}")
     _wb.close()
     os.unlink(xlsx_path)
@@ -20361,44 +20367,50 @@ def main():
         _wb90 = _oxl90.load_workbook(_x90)
         _ws90 = _wb90["FOLLOW UP"]
         _hdr90 = [c.value for c in _ws90[1]]
-        check("(v3.11.4) FU export: header 11 kolom BERHENTI di "
-              "Keterangan — heading tanggal angka H=25 → 23..27 (kolom "
-              "kerja FU SO/DEVIASI/Selisih/Selisih Deviasi/Cek FU/PIC + "
-              "pelacakan Asal/Status TL/Ditambahkan DIHAPUS)",
+        check("(v3.11.4+v3.23.14) FU export: header 12 kolom BERHENTI di "
+              "Keterangan — heading tanggal angka H=25 → 23..27 + "
+              "Nominal TEPAT KANAN Deviasi (kolom kerja FU SO/DEVIASI/"
+              "Selisih/Selisih Deviasi/Cek FU/PIC + pelacakan Asal/"
+              "Status TL/Ditambahkan DIHAPUS)",
               _hdr90 == ["Resto", "Nama Barang", "23", "24", "25",
-                         "26", "27", "Sistem", "Deviasi",
+                         "26", "27", "Sistem", "Deviasi", "Nominal",
                          "Loss Surplus to BOM", "Keterangan"],
               f"got {_hdr90}")
-        check("(v3.11.4) FU export: nilai MENTAH numerik (1234567 · "
-              "1234.5 · -1234.5 · rasio -1.0053 — bisa dihitung ulang di "
-              "Excel)",
+        check("(v3.11.4+v3.23.14) FU export: nilai MENTAH numerik "
+              "(1234567 · 1234.5 · -1234.5 · rasio -1.0053 — bisa "
+              "dihitung ulang di Excel; Nominal kosong — export §90 "
+              "tanpa peta harga 41.09)",
               _ws90["C2"].value == 1234567
               and _ws90["E2"].value == 1234.5
               and _ws90["I2"].value == -1234.5
-              and _ws90["J2"].value == -1.0053,
+              and _ws90["J2"].value is None
+              and _ws90["K2"].value == -1.0053,
               f"C2={_ws90['C2'].value!r} I2={_ws90['I2'].value!r} "
-              f"J2={_ws90['J2'].value!r}")
+              f"J2={_ws90['J2'].value!r} K2={_ws90['K2'].value!r}")
         check("(v3.11.4) FU export: kolom tanggal 23..27 + Sistem + "
               "Deviasi ber-format '#,##0;[Red](#,##0)' (separator "
               "ribuan TANPA desimal + minus merah kurung — number-format "
-              "Excel menggantikan Font merah per-sel lama)",
+              "Excel menggantikan Font merah per-sel lama; Nominal J2 "
+              "kosong TIDAK ter-format — hanya sel numerik sah)",
               all(_ws90.cell(row=2, column=_c90).number_format
-                  == "#,##0;[Red](#,##0)" for _c90 in range(3, 10)),
+                  == "#,##0;[Red](#,##0)" for _c90 in range(3, 10))
+              and _ws90["J2"].number_format == "General",
               f"C2={_ws90['C2'].number_format!r} "
-              f"H2={_ws90['H2'].number_format!r}")
+              f"H2={_ws90['H2'].number_format!r} "
+              f"J2={_ws90['J2'].number_format!r}")
         check("(v3.11.4) FU export: kolom Loss Surplus to BOM "
               "ber-format '0.00%;[Red](0.00%)' (PERSEN — rasio -1.0053 → "
               "'(100.53%)' merah; UI kolom ini menampilkan rasio gaya "
-              "sample '1,01')",
-              _ws90["J2"].number_format == "0.00%;[Red](0.00%)",
-              f"got {_ws90['J2'].number_format!r}")
+              "sample '1,01'; v3.23.14 kini di kolom K — kanan Nominal)",
+              _ws90["K2"].number_format == "0.00%;[Red](0.00%)",
+              f"got {_ws90['K2'].number_format!r}")
         check("(v3.11.4) FU export: kolom teks tak ter-format (Resto/"
               "Nama Barang/Keterangan General) + Keterangan = snapshot "
-              "cek",
+              "cek (v3.23.14 — kini kolom L, kanan Loss Surplus to BOM)",
               _ws90["A2"].number_format == "General"
-              and _ws90["K2"].number_format == "General"
-              and _ws90["K2"].value == "Turun Drastis",
-              f"K2={_ws90['K2'].value!r}")
+              and _ws90["L2"].number_format == "General"
+              and _ws90["L2"].value == "Turun Drastis",
+              f"L2={_ws90['L2'].value!r}")
         check("(v3.11.4) FU export: snapshot LAMA tanpa field tanggal → "
               "sel kosong TANPA number-format (degrade anggun tanpa "
               "crash); kolom yang ADA tetap numerik + ter-format",
@@ -20409,10 +20421,10 @@ def main():
               and _ws90["I3"].value == 0
               and _ws90["I3"].number_format == "#,##0;[Red](#,##0)",
               f"C3={_ws90['C3'].value!r} I3={_ws90['I3'].value!r}")
-        check("(v3.11.4) FU export: freeze A2 + autofilter 11 kolom + "
-              "tulis ATOMIK tanpa .tmp tertinggal",
+        check("(v3.11.4+v3.23.14) FU export: freeze A2 + autofilter 12 "
+              "kolom + tulis ATOMIK tanpa .tmp tertinggal",
               _ws90.freeze_panes == "A2"
-              and _ws90.auto_filter.ref == "A1:K3"
+              and _ws90.auto_filter.ref == "A1:L3"
               and not os.path.exists(_x90 + ".tmp.xlsx"),
               f"filter={_ws90.auto_filter.ref!r}")
         _wb90.close()

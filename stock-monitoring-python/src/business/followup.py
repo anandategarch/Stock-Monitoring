@@ -22,8 +22,9 @@ utk file korup, flag last_recovery / last_save_error).
   auto-done palsu).
 - export_xlsx(path) → sheet "FOLLOW UP": kolom BERHENTI di Keterangan
   (Resto · Nama Barang · SO tanggal H−2..H+2 · Sistem · Deviasi ·
-  Loss Surplus to BOM · Keterangan) + number-format "#,##0;[Red](#,##0)"
-  dan persen "0.00%;[Red](0.00%)"; tulis atomik.
+  Nominal · Loss Surplus to BOM · Keterangan) + number-format
+  "#,##0;[Red](#,##0)", persen "0.00%;[Red](0.00%)" dan Rp
+  '"Rp "#,##0;[Red]("Rp "#,##0)'; tulis atomik.
 - import_xlsx(path) (v3.12.2) — PEMULIHAN: baca kembali file EXPORT
   (format sama persis) → snapshot dibangun ulang & MERGE ke daftar
   (dedup soft-key + idempoten; user: "ada opsi import Follow up misal
@@ -91,13 +92,18 @@ DATE_COL_IDS = ["T-2", "T-1", "T", "T+1", "T+2"]
 
 # Nama kolom sheet FOLLOW UP (export) — urutan PERSIS sheet Follow UP
 # file sample user: Resto · Nama Barang · [SO tgl H-2..H+2] · Sistem ·
-# Deviasi · Loss Surplus to BOM · Keterangan.
+# Deviasi · Nominal · Loss Surplus to BOM · Keterangan.
 # v3.11.4 — BERHENTI di Keterangan (user: "Setelah kolom keterangan
 # kapus aja"): kolom kerja FU + pelacakan app DIHAPUS dari export.
+# v3.23.14 — kolom Nominal DISISIPKAN TEPAT KANAN Deviasi (user:
+# "pada tab follow up bisa gak ditambahkan nominal juga") — nilai
+# mentah + number-format Rp; masih SEBELUM Keterangan (kontrak
+# "berhenti di Keterangan" tetap).
 EXPORT_COLS = [
     "Resto", "Nama Barang",
 ] + DATE_COL_IDS + [
-    "Sistem", "Deviasi", "Loss Surplus to BOM", "Keterangan",
+    "Sistem", "Deviasi", "Nominal", "Loss Surplus to BOM",
+    "Keterangan",
 ]
 
 # v3.11.4 — number-format export (user: "kolom 23 24 25 26 27 Sistem
@@ -107,6 +113,44 @@ EXPORT_COLS = [
 # bukan objek Font per sel).
 _INT_NUMFMT = "#,##0;[Red](#,##0)"
 _PCT_NUMFMT = "0.00%;[Red](0.00%)"
+# v3.23.14 — kolom Nominal (parity v3.9.51 "Semua data nominal diberi
+# format Currency Rp"; tanpa desimal — konsisten preferensi export
+# v3.11.4 "separator , dan tanpa desimal").
+_RP_NUMFMT = '"Rp "#,##0;[Red]("Rp "#,##0)'
+
+
+def fu_nominal_value(snap, harga_map, konversi_map):
+    """v3.23.14 — Nominal Rp satu baris follow-up = Harga 41.09
+    (dinormalkan ke satuan pasangan via ``lookup_harga_pair``
+    nominal_common — PERSIS rumus kolom Nominal tab 📦/🧩 Deviasi
+    GR/PCS) × deviasi snapshot.
+
+    Float | None: None = tak terhitung (deviasi kosong / barang tanpa
+    harga 41.09 / satuan tak terkonversi); 0.0 bila deviasi persis 0
+    (semantik v3.9.38 — tanpa lookup harga). Dipakai render tabel
+    (engine ``_fu_nominal``), export, dan popup filter — dihitung dari
+    PETA HARGA AKTIF per pemanggilan (baris lama followup.json pun
+    langsung kebagian nominal saat harga dimuat).
+    """
+    from .nominal_common import lookup_harga_pair  # lazy — hindari beban import modul saat load followup.py
+
+    dev = snap.get("deviasi")
+    if dev is None or (isinstance(dev, float) and pd.isna(dev)):
+        return None
+    try:
+        dev_f = float(dev)
+    except (TypeError, ValueError):
+        return None
+    if pd.isna(dev_f):
+        return None
+    if dev_f == 0.0:
+        return 0.0
+    harga = lookup_harga_pair(harga_map, konversi_map,
+                              snap.get("barang", ""),
+                              snap.get("satuan", ""))[0]
+    if harga is None:
+        return None
+    return float(harga) * dev_f
 
 # Pergeseran kolom tanggal relatif H (T-2 → h−2 … T+2 → h+2)
 DATE_COL_OFFSETS = dict(zip(DATE_COL_IDS, (-2, -1, 0, 1, 2)))
@@ -831,7 +875,9 @@ class FollowUpStore:
                 _notify_recovery(self, pr, f"korup: {e}")
 
     # -- export ------------------------------------------------------------------
-    def export_xlsx(self, path: str, closing_key: int | None = None) -> str:
+    def export_xlsx(self, path: str, closing_key: int | None = None,
+                    harga_map: dict | None = None,
+                    konversi_map: dict | None = None) -> str:
         """Tulis sheet 'FOLLOW UP' — FORMAT FILE SAMPLE (v3.9.6 → v3.11.4).
 
         Urutan kolom v3.11.4 (user: "Setelah kolom keterangan kapus aja")
@@ -840,8 +886,17 @@ class FollowUpStore:
         Status TL · Ditambahkan) DIHAPUS dari export (tabel UI tetap
         lengkap — pengerjaan FU tetap di app): Resto · Nama Barang ·
         [SO tgl H-2..H+2 — heading angka tanggal, mis. H=25 →
-        23/24/25/26/27] · Sistem · Deviasi · Loss Surplus to BOM ·
-        Keterangan.
+        23/24/25/26/27] · Sistem · Deviasi · Nominal · Loss Surplus to
+        BOM · Keterangan.
+
+        v3.23.14 — kolom Nominal (user: "pada tab follow up bisa gak
+        ditambahkan nominal juga"): Harga 41.09 (dinormalkan ke satuan
+        pasangan — ``harga_map``/``konversi_map`` peta aktif, default {}
+        = kolom kosong) × deviasi snapshot; nilai MENTAH + number-format
+        '"Rp "#,##0;[Red]("Rp "#,##0)' (minus merah kurung — pola
+        kolom lain); barang tanpa harga → sel kosong (tak ter-format).
+        Tetap SEBELUM Keterangan — kontrak "berhenti di Keterangan"
+        (v3.11.4) tidak berubah.
 
         v3.11.59 — FIX BUG 4 (LOW): heading kolom tanggal memakai
         _date_heading_labels — offset yang jatuh ≤ 0 (H=1/2) ber-label
@@ -897,12 +952,13 @@ class FollowUpStore:
 
         # v3.11.4 — posisi kolom (indeks 0-based) utk number-format:
         # tanggal = posisi DATE_COL_IDS di EXPORT_COLS (stabil 1:1 dgn
-        # header) + Sistem + Deviasi → "#,##0" tanpa desimal; Loss
-        # Surplus to BOM → persen.
+        # header) + Sistem + Deviasi → "#,##0" tanpa desimal; Nominal →
+        # Rp; Loss Surplus to BOM → persen.
         _date_pos = {i for i, c in enumerate(EXPORT_COLS)
                      if c in DATE_COL_IDS}
         _int_pos = _date_pos | {
             header.index(c) for c in ("Sistem", "Deviasi") if c in header}
+        _rp_pos = {header.index(c) for c in ("Nominal",) if c in header}
         _pct_pos = {header.index(c) for c in ("Loss Surplus to BOM",)
                     if c in header}
 
@@ -915,6 +971,9 @@ class FollowUpStore:
                 snap.get("so", ""), snap.get("so_p1", ""),
                 snap.get("so_p2", ""),
                 snap.get("sistem", ""), snap.get("deviasi", ""),
+                # v3.23.14 — Nominal (peta harga aktif; None → sel
+                # kosong, 0.0/angka → number-format Rp).
+                fu_nominal_value(snap, harga_map, konversi_map),
                 snap.get("loss_bom", ""),
                 # v3.11.59 — FIX BUG 3 (LOW): kolom Keterangan memakai
                 # _cek_display_text — fungsi yang SAMA dgn UI tabel
@@ -933,6 +992,8 @@ class FollowUpStore:
                         and not isinstance(v, bool) and pd.notna(v)):
                     if j in _int_pos:
                         cell.number_format = _INT_NUMFMT
+                    elif j in _rp_pos:
+                        cell.number_format = _RP_NUMFMT
                     elif j in _pct_pos:
                         cell.number_format = _PCT_NUMFMT
 
@@ -941,7 +1002,8 @@ class FollowUpStore:
             ws.auto_filter.ref = (
                 f"A1:{get_column_letter(len(header))}{len(order) + 1}")
         widths = {"Resto": 10, "Nama Barang": 30, "Sistem": 11,
-                  "Deviasi": 11, "Loss Surplus to BOM": 12,
+                  "Deviasi": 11, "Nominal": 13,
+                  "Loss Surplus to BOM": 12,
                   "Keterangan": 18}
         for j, c in enumerate(header, start=1):
             # v3.11.59 — FIX BUG 4: heading tanggal bisa "31•"/"lalu"

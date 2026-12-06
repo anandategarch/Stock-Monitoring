@@ -109,6 +109,11 @@ class FollowUpView(FollowUpEngineMixin, tk.Frame):
         # ✓/double-click mengabaikan clone generasi lama (defense-in-depth).
         self._render_gen = 0
         self._clone_wins: list = []
+        # v3.23.14 — peta harga aktif (Harga 41.09 + rasio konversi)
+        # utk kolom Nominal; di-set app via set_harga_maps() saat
+        # pipeline selesai (render ulang terjadwal otomatis).
+        self._harga_map: dict = {}
+        self._konversi_map: dict = {}
         # v3.9.17: minus merah PER CELL (konsisten view lain sejak v3.9.2)
         self._cell_tags = CELL_TAGS_SUPPORTED
         self._neg_cells: list = []
@@ -355,6 +360,30 @@ class FollowUpView(FollowUpEngineMixin, tk.Frame):
         except tk.TclError:
             pass
 
+    def set_harga_maps(self, harga_map, konversi_map) -> None:
+        """v3.23.14 — pasang peta harga 41.09 + konversi (pipeline
+        selesai) & jadwalkan render ulang supaya kolom Nominal baris
+        yang sudah ada terisi (idempoten — dipanggil tiap load data;
+        peta baru/beda saja menjadwalkan render, mencegah render busuk
+        saat load berulang dgn peta identik)."""
+        hm = dict(harga_map or {})
+        kv = dict(konversi_map or {})
+        if hm == self._harga_map and kv == self._konversi_map:
+            return
+        self._harga_map = hm
+        self._konversi_map = kv
+        if self.store.rows:
+            self._schedule_render()
+
+    def _schedule_render(self) -> None:
+        """v3.23.14 — debounce render (pola listener _on_store_changed):
+        after(0) + koalesensi timer lama."""
+        with contextlib.suppress(tk.TclError, AttributeError):
+            if self._render_after is not None:
+                with contextlib.suppress(Exception):
+                    self.after_cancel(self._render_after)
+            self._render_after = self.after(0, self._render_scheduled)
+
     def _render_scheduled(self):
         """v3.9.72 — FIX 3: wrapper after(0) — bersihkan id timer lalu
         jalankan render penuh (listener jalur tab lain / clear)."""
@@ -390,7 +419,12 @@ class FollowUpView(FollowUpEngineMixin, tk.Frame):
         vals = []
         for snap in rows:
             info = self.store.resolved.get(snap.get("fp", ""), {})
-            values = self._fu_row_values(snap, bool(info), info)
+            # v3.23.14 — nominal ikut supaya popup ⧩ kolom Nominal
+            # menampilkan nilai yang SAMA dgn tabel.
+            values = self._fu_row_values(
+                snap, bool(info), info,
+                nominal=self._fu_nominal(snap, self._harga_map,
+                                         self._konversi_map))
             if other and not all(str(values[k]) in s for k, s in other):
                 continue
             vals.append(str(values[j]))
@@ -523,7 +557,11 @@ class FollowUpView(FollowUpEngineMixin, tk.Frame):
             except (TypeError, ValueError):
                 dev_f = 0.0
 
-            values = self._fu_row_values(snap, resolved, info)
+            # v3.23.14 — Nominal (Harga 41.09 aktif × deviasi snapshot)
+            nominal = self._fu_nominal(snap, self._harga_map,
+                                       self._konversi_map)
+            values = self._fu_row_values(snap, resolved, info,
+                                         nominal=nominal)
             if active and not all(str(values[j]) in s for j, s in active):
                 continue
 
@@ -543,6 +581,7 @@ class FollowUpView(FollowUpEngineMixin, tk.Frame):
                     ("T+2", snap.get("so_p2")),
                     ("Sistem", snap.get("sistem")),
                     ("Deviasi", dev_f),
+                    ("Nominal", nominal),
                     ("DEVIASI", dev_f),
                     ("Loss Surplus to BOM", snap.get("loss_bom")),
                     ("SO", snap.get("so")),
@@ -755,7 +794,12 @@ class FollowUpView(FollowUpEngineMixin, tk.Frame):
                 n_shown = n
                 break
             info = self.store.resolved.get(snap.get("fp", ""), {})
-            values = self._fu_row_values(snap, bool(info), info)
+            # v3.23.14 — nominal ikut (nilai index values harus
+            # selaras COLUMNS — kolom baru menggeser indeks).
+            values = self._fu_row_values(
+                snap, bool(info), info,
+                nominal=self._fu_nominal(snap, self._harga_map,
+                                         self._konversi_map))
             if all(str(values[j]) in s for j, s in active):
                 n_shown += 1
         _hint = (zero_row_filter_message(self._col_sel)
@@ -800,8 +844,12 @@ class FollowUpView(FollowUpEngineMixin, tk.Frame):
             # v3.11.59 — FIX BUG 4 (LOW): kunci penutupan bulan-lalu
             # diteruskan ke export supaya heading kolom tanggal Excel
             # SAMA dgn heading tabel UI ('31•'/'lalu', bukan '0'/'−1').
+            # v3.23.14 — peta harga aktif diteruskan utk kolom Nominal
+            # (parity jalur Qt).
             return self.store.export_xlsx(
-                filepath, closing_key=self._closing_so_key_cached())
+                filepath, closing_key=self._closing_so_key_cached(),
+                harga_map=self._harga_map,
+                konversi_map=self._konversi_map)
 
         def done(path):
             # FIX C-06 (audit 2-c): frasa instruksi "Kolom PIC / ...

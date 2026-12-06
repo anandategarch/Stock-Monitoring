@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import math
+import re
 import time
 from collections.abc import Callable
 from typing import Any
@@ -308,6 +309,15 @@ def _hf_zone_px() -> int:
     """Lebar zona ikon funnel dalam sel header (px, skala zoom)."""
     k = current_font_px() / UI_FONT_PX
     return max(16, round(20 * k))
+
+
+# v3.23.14 — deteksi sel ANGKA TERFORMAT utk hard-floor lebar (anti
+# angka terpotong): digit + pemisah Indonesia ('.' ribuan / ',' desimal
+# / spasi-nbsp), minus kurung, prefiks 'Rp '/'×'/'+', suffix '%'.
+# Konservatif: string ber-huruf ('PO.2026…', '3 hari', 'SELIMET') TIDAK
+# cocok — teks tetap boleh ter-elide (tooltip utuh), angka tidak.
+_NUMCELL_RE = re.compile(
+    r"^\(?\s*(?:Rp\s+|\u00d7)?[+\-]?\d[\d.,\s\u00a0]*\)?\s*%?$")
 
 
 # v3.23.10 — warna header kolom IN (permintaan user: "Header IN 24 dan
@@ -1138,6 +1148,12 @@ class DataTable(QTableView):
         # v3.23.9 — himpunan auto-hidden terakhir (utk sinyal perubahan
         # auto_hide_changed — indikator footer view).
         self._last_auto_hidden: frozenset[str] = frozenset()
+        # v3.23.14 — lantai konten numerik FIT TERAKHIR (diagnostika/
+        # kontrak test: kolom dgn width < lantai = angka terpotong —
+        # HARUS kosong; dipakai test_zoom_fit membedakan overflow
+        # "terlindungi" (Σ konten > viewport — scrollbar jujur) vs bug
+        # fit).
+        self._num_hard_last: dict[int, int] = {}
 
         self.doubleClicked.connect(self._on_double)
         self.clicked.connect(self._on_clicked)
@@ -1855,6 +1871,7 @@ class DataTable(QTableView):
         hfm = _header_metrics().horizontalAdvance
         floors: dict[int, int] = {}
         widths: dict[int, int] = {}
+        hws: dict[int, int] = {}
         n_rows = min(sample, len(df))
         for c in visible:
             name = model.headerData(c, Qt.Orientation.Horizontal,
@@ -1864,6 +1881,7 @@ class DataTable(QTableView):
                 # v3.23.8 — ruang ikon funnel dalam-sel (skala zoom;
                 # dulu strip terpisah 22px)
                 hw += _hf_zone_px()
+            hws[c] = hw
             w = hw
             for r in range(n_rows):
                 text = model.text_at(r, c)
@@ -1881,6 +1899,72 @@ class DataTable(QTableView):
             if str(df.columns[c]) in self._hf_cols:
                 floors[c] = max(floors[c], 60)
             widths[c] = min(w, cap_c)
+
+        # v3.23.14 — ANGKA TAK BOLEH TERPOTONG (user: "pada tab pivot
+        # angka nya tidak kelihatan atau terpotong, pastikan semua
+        # terlihat dan tidak terpotong"): kolom NUMERIK diberi
+        # HARD-FLOOR = lebar konten TERLEBAR kolom — dihitung dari SCAN
+        # PENUH ber-stride (≤800 sampel merata, bukan hanya 250 baris
+        # pertama yang bisa melewatkan nilai terlebar di tabel besar)
+        # — lalu DIKECUALIKAN dari semua pass penyusutan fit (pass-2
+        # slack & pass-3 cukur lihat _fit_widths). Kolom teks tetap
+        # boleh ter-elide (tooltip menampilkan utuh), angka TIDAK —
+        # digit terpotong tidak terbaca. Deteksi: kolom dinyatakan
+        # numeric oleh view (set_numeric_columns) ATAU heuristik ≥60%
+        # sel sampel cocok pola angka-terformat. Bila Σ hard-floor
+        # melebihi viewport, sisa kelebihan dibawa scrollbar horizontal
+        # (data tetap utuh terlihat — lebih jujur daripada memotong
+        # digit tengah; narrow_hide responsif tetap menyembunyikan
+        # kolom sekunder dulu seperti biasa).
+        num_hard: dict[int, int] = {}
+        n_df = len(df)
+        _mnum = getattr(self._model, "_numeric_cols", None) or set()
+        _scan_step = max(1, n_df // 800)
+        for c in visible:
+            nm = str(df.columns[c])
+            is_num = nm in _mnum
+            if not is_num and n_df:
+                hits = tot = 0
+                for r in range(min(24, n_df)):
+                    t = model.text_at(r, c)
+                    s = str(t).strip() if t is not None else ""
+                    if not s or s in ("-", "—", "×∞"):
+                        continue
+                    tot += 1
+                    if _NUMCELL_RE.match(s):
+                        hits += 1
+                is_num = tot > 0 and hits >= max(1, int(tot * 0.6))
+            if not is_num:
+                continue
+            longest = ""
+            for r in range(0, n_df, _scan_step):
+                t = model.text_at(r, c)
+                if t is None:
+                    continue
+                s = str(t)
+                if len(s) > len(longest):
+                    longest = s
+            if not longest:
+                continue
+            # v3.23.14 — margin numerik PRESISI: teks + 2×padding sel
+            # aktual (QSS itm_ph = 8px × zoom, lihat theme) + slack 6px;
+            # pengukuran font header DemiBold utk teks sel sudah
+            # over-estimasi (~+5%) — total ini menjaga digit utuh tanpa
+            # lebar sia-sia (margin +pad umum 26-31px membuat Σ meluber
+            # viewport di zoom tinggi).
+            _pad_n = max(12, round(18 * k))
+            nw = hfm(longest[:60]) + _pad_n + 6
+            hard_c = max(60, nw)
+            num_hard[c] = hard_c
+            # LANTAI kolom numerik = max(header, konten angka) — BUKAN
+            # max(dengan min_w_eff): angka boleh lebih sempit dari floor
+            # umum (Σ muat viewport di zoom tinggi — tanpa scrollbar)
+            # ASALKAN DIGIT UTUH; header hanya elide bila konten lebih
+            # pendek dari judul (tooltip utuh — kontrak task §3).
+            floors[c] = max(hws.get(c, 0), hard_c)
+            if str(df.columns[c]) in self._hf_cols:
+                floors[c] = max(floors[c], 60)
+            widths[c] = max(widths[c], hard_c)
         # Basis visibilitas responsive:
         # - override USER (menu Kolom) dihormati penuh (tak ada auto-hide)
         # - mode otomatis: narrow_hide menyembunyikan kolom sekunder
@@ -1914,7 +1998,7 @@ class DataTable(QTableView):
         # Override user (menu Kolom) mem-break loop — pilihan user final.
         while self._user_cols is None:
             widths_f = self._fit_widths(vis2, widths, floors, avail,
-                                        prio, min_w_eff)
+                                        prio, min_w_eff, num_hard)
             elided = [c for c in vis2 if widths_f[c] < floors[c]]
             if (sum(widths_f.values()) <= avail and not elided) \
                     or not self._narrow_hide:
@@ -1931,7 +2015,7 @@ class DataTable(QTableView):
             vis2 = [c for c in vis2 if c != cand]
             hidden_now.add(cand)
         widths = self._fit_widths(vis2, widths, floors, avail, prio,
-                                  min_w_eff)
+                                  min_w_eff, num_hard)
         # v3.23.11 — AUDIT UI (P3): DISTRIBUSI SURPLUS LEBAR. Dulu
         # stretchLastSection menumpuk SELURUH ruang sisa viewport pada
         # kolom TERAKHIR (bukti probe Deviasi GR @1920: kolom CEK
@@ -1953,6 +2037,10 @@ class DataTable(QTableView):
         self.setUpdatesEnabled(False)
         self._in_fit = True
         try:
+            # v3.23.14 — publikasikan lantai konten numerik fit ini
+            # (kontrak test: kolom numerik TIDAK boleh di bawah lantainya
+            # — angka utuh; lihat _num_hard_last di __init__).
+            self._num_hard_last = dict(num_hard)
             # v3.23.9 — kolom internal '__*' SELALU dipaksa tersembunyi
             # saat fit (defensif: jalur menu kolom lama view deviasi
             # pernah men-set visible __iid/__fp — sampah md5 tampil di
@@ -1990,7 +2078,8 @@ class DataTable(QTableView):
 
     def _fit_widths(self, vis2: list[int], widths: dict[int, int],
                     floors: dict[int, int], avail: int,
-                    prio: set[str], min_w_eff: int) -> dict[int, int]:
+                    prio: set[str], min_w_eff: int,
+                    hard: dict[int, int] | None = None) -> dict[int, int]:
         """Skala proporsional bila total lebar melebihi viewport.
 
         v3.23.7 — bobot PRIORITAS: kolom prioritas menyusut dgn akar
@@ -2000,14 +2089,25 @@ class DataTable(QTableView):
         bila SEMUA kolom sudah di floor namun Σ masih > avail
         (header tak bisa lebih sempit), cukur 1px berantai dari kolom
         terlebar non-prioritas supaya scrollbar 1-15px hilang.
+
+        v3.23.14 — ``hard``: HARD-FLOOR kolom numerik (lebar konten
+        angka terlebar — lihat _auto_columns): kolom ini TIDAK
+        menyumbang slack dan TIDAK boleh dicukur pass-2/3 — digit
+        angka harus terlihat penuh (keluhan user angka pivot
+        terpotong). Bila setelah semua kolom teks di lantai Σ tetap
+        melebihi avail, kelebihan dibiarkan (scrollbar horizontal)
+        — semua angka tetap terbaca utuh.
         """
+        hard = hard or {}
         if not vis2 or avail <= 0:
-            return {c: max(widths[c], floors[c]) for c in vis2}
+            return {c: max(widths[c], floors[c], hard.get(c, 0))
+                    for c in vis2}
         # v3.23.7 FIX: floor diterapkan SEBELUM cek muat — dulu jalur
         # tanpa-scale mengembalikan lebar konten mentah (kolom 'IN'
         # rekap 49px → funnel ⧩ di bawah ambang hit-test 60px). Bila
         # Σfloor-an MASIH > avail, jatuh ke jalur scale (pass-2/3 cukur).
-        floored = {c: max(widths[c], floors[c]) for c in vis2}
+        floored = {c: max(widths[c], floors[c], hard.get(c, 0))
+                   for c in vis2}
         if sum(floored.values()) <= avail:
             return floored
         widths = floored
@@ -2020,10 +2120,12 @@ class DataTable(QTableView):
                       if nm in prio else widths[c] * scale)
         sraw = sum(raw.values())
         if sraw > 0:
-            final = {c: max(int(raw[c] * avail / sraw), floors[c])
+            final = {c: max(int(raw[c] * avail / sraw), floors[c],
+                            hard.get(c, 0))
                      for c in vis2}
         else:
-            final = {c: max(int(widths[c] * scale), floors[c])
+            final = {c: max(int(widths[c] * scale), floors[c],
+                            hard.get(c, 0))
                      for c in vis2}
         # pass-2: buang kelebihan proporsional dari kolom > floor
         # (kolom prioritas menyumbang kelebihan lebih sedikit).
@@ -2037,7 +2139,11 @@ class DataTable(QTableView):
             over = sum(final.values()) - avail
             if over <= 0:
                 break
-            slack = {c: final[c] - floors[c] for c in vis2}
+            # v3.23.14 — slack dihitung dari lantai EFEKTIF (floor ATAU
+            # hard-floor numerik) — kolom angka tidak menyumbang
+            # penyusutan di bawah lebar kontennya.
+            slack = {c: final[c] - max(floors[c], hard.get(c, 0))
+                     for c in vis2}
             pw = {c: (0.4 if str(self._model.dataframe.columns[c]) in prio
                       else 1.0) for c in vis2}
             sweight = sum(slack[c] * pw[c] for c in vis2)
@@ -2063,25 +2169,37 @@ class DataTable(QTableView):
         guard = 0
         floor3 = max(48, round(min_w_eff * 0.72))
         funnel_cols = self._hf_cols
+        # v3.23.14 — LANTAI FUNNEL tetap 60px (pin W3 test_zoom_fit —
+        # zona ikon + judul layak baca; gerbang hit-test 44px,
+        # v3.23.8): TIDAK direlaksasi demi menghilangkan scrollbar —
+        # bila Σ lantai konten numerik + lantai funnel melebihi viewport
+        # (kombinasi ekstrem zoom × resolusi), kelebihan dibawa scrollbar
+        # horizontal yang jujur; angka tetap UTUH (tak elide).
+        funnel_floor = 60
         while over > 0 and guard < 4096:
             guard += 1
             nm = {c: str(self._model.dataframe.columns[c]) for c in vis2}
             # lantai per-kolom: kolom funnel ⧩ TIDAK boleh turun di bawah
-            # 60px (menjaga zona ikon + judul terbaca; gerbang hit-test
-            # kini 44px — v3.23.8 — namun elision dilarang lebih dulu
-            # utk kolom funnel).
-            f3 = {c: (60 if nm[c] in funnel_cols else floor3)
+            # funnel_floor (menjaga zona ikon + judul terbaca; gerbang
+            # hit-test kini 44px — v3.23.8).
+            f3 = {c: (funnel_floor if nm[c] in funnel_cols else floor3)
                   for c in vis2}
+            # v3.23.14 — lantai EFEKTIF per-kolom: kolom numerik boleh
+            # menyusut sampai LEBAR KONTENnya (hard) — digit angka tetap
+            # UTUH (tak elide) — hanya judul header yang boleh ter-elide
+            # di kombinasi ekstrem (tooltip menampilkan utuh; kontrak
+            # task §3). Kolom teks: lantai f3 seperti biasa.
+            eff = {c: max(f3[c], hard.get(c, 0)) for c in vis2}
             cands = [c for c in vis2
-                     if final[c] > f3[c]
+                     if final[c] > eff[c]
                      and nm[c] not in prio and nm[c] not in funnel_cols]
             if not cands:
                 cands = [c for c in vis2
-                         if final[c] > f3[c] and nm[c] not in prio]
+                         if final[c] > eff[c] and nm[c] not in prio]
             if not cands:
-                cands = [c for c in vis2 if final[c] > f3[c]]
+                cands = [c for c in vis2 if final[c] > eff[c]]
             if not cands:
-                break
+                break   # Σ tetap > avail → scrollbar horizontal (jujur)
             c = max(cands, key=lambda x: final[x])
             final[c] -= 1
             over -= 1

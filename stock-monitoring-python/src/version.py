@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.13"  # v3.23.13 — kolom Nominal Deviasi GR/PCS tampil DEFAULT (dulu kandidat auto-hide PERTAMA — lenyap di layar laptop) + SETUP.bat ramah offline (upgrade pip best-effort, dulu warning "Retrying pypi.org" 5x + gerbang gagal; info Store-Python disaring) — lihat CHANGELOG v3.23.13.
+APP_VERSION = "3.23.14"  # v3.23.14 — kolom Nominal tab ☑ Follow Up + angka tidak terpotong semua tabel (hard-floor kolom numerik di fit — keluhan angka pivot terpotong) — lihat CHANGELOG v3.23.14.

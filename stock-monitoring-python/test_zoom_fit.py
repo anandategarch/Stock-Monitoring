@@ -214,7 +214,15 @@ def main() -> int:
     from src.ui_qt.widgets import DataTable, _header_metrics
 
     def table_overflow_findings(tag: str) -> list[str]:
-        """Tabel visible dgn Σ lebar kolom > viewport (hscroll)."""
+        """Tabel visible dgn Σ lebar kolom > viewport (hscroll).
+
+        v3.23.14 — OVERFLOW TERLINDUNGI dikecualikan: kombinasi ekstrem
+        (zoom tinggi × resolusi sempit) dgn kolom numerik yang SEMUANYA
+        masih DI ATAS lantai kontennya (``_num_hard_last`` — digit angka
+        UTUH, tak terpotong) boleh memakai scrollbar horizontal jujur
+        — memaksa Σ muat akan memotong digit (justru bug yang diperbaiki
+        v3.23.14). Overflow dgn kolom numerik DI BAWAH lantai konten =
+        angka terpotong = KEPECELULAN TETAP (bug)."""
         out: list[str] = []
         for v in win._views.values():
             for t in v.findChildren(DataTable):
@@ -228,8 +236,17 @@ def main() -> int:
                             for c in range(mm.columnCount())
                             if not t.isColumnHidden(c))
                 if total > vp + 2:
+                    hard = getattr(t, "_num_hard_last", None) or {}
+                    # kolom TERSEMBUNYI dilompati (Qt melaporkan w=0 utk
+                    # section tersembunyi — angkanya memang tak ditampilkan)
+                    cut = [c for c, hfl in hard.items()
+                           if not t.isColumnHidden(c)
+                           and t.columnWidth(c) < hfl]
+                    if hard and not cut:
+                        continue   # angka utuh — scrollbar jujur (OK)
                     out.append(f"[{tag}] {t.objectName() or 'tbl'} "
-                               f"Σ{total} > vp{vp}")
+                               f"Σ{total} > vp{vp}"
+                               + (f" ANGKA-TERPOTONG={cut}" if cut else ""))
         return out
 
     def funnel_overlap_findings(tag: str) -> list[str]:
@@ -284,6 +301,7 @@ def main() -> int:
     funnel_all: list[str] = []
     elide_laptop: list[str] = []   # 1366 z70/z80 — target utama task
     prio_missing: list[str] = []
+    numeric_cut: list[str] = []     # v3.23.14 — angka di bawah lantai konten
     PRIO_EXPECT = {
         "dev_gr": ["Nama Barang", "SO_H", "In_H", "Deviasi", "CEK"],
         "dev_pcs": ["Nama Barang", "SO_H", "In_H", "Deviasi", "CEK"],
@@ -304,6 +322,17 @@ def main() -> int:
                 findings_all += geometry_findings(win, tag)
                 overflow_all += table_overflow_findings(tag)
                 funnel_all += funnel_overlap_findings(tag)
+                # v3.23.14 — ANGKA TAK TERPOTONG: semua kolom numerik
+                # ≥ lantai kontennya (digit utuh) di SEMUA kombinasi.
+                for t in win._views[key].findChildren(DataTable):
+                    hardn = getattr(t, "_num_hard_last", None) or {}
+                    for _cc, _hf in hardn.items():
+                        if not t.isColumnHidden(_cc) \
+                                and t.columnWidth(_cc) < _hf:
+                            _nm_c = str(t.model_().dataframe.columns[_cc])
+                            numeric_cut.append(
+                                f"[{tag}] {_nm_c} "
+                                f"w={t.columnWidth(_cc)} < konten{_hf}")
                 if (w, h) == (1366, 768) and z in (70, 80):
                     elide_laptop += header_elide_findings(tag)
                 if key in PRIO_EXPECT:
@@ -322,12 +351,18 @@ def main() -> int:
     check("W1: 10 tab × 12 kombinasi — 0 kontrol terpotong/timpan "
           "(data termuat)", not findings_all,
           "; ".join(findings_all[:3]) or "bersih")
-    check("W2: 0 scrollbar horizontal tabel SEMUA tab × 12 kombinasi",
+    check("W2: 0 scrollbar horizontal tabel SEMUA tab × 12 kombinasi "
+          "(v3.23.14 — KECUALI overflow terlindungi: angka di atas "
+          "lantai konten utuh; scrollbar jujur, bukan digit terpotong)",
           not overflow_all,
           "; ".join(overflow_all[:3]) or "bersih")
     check("W3: funnel ⧩ tetap hidup/terlihat (zona ≥60px) semua "
           "kombinasi", not funnel_all,
           "; ".join(funnel_all[:3]) or "bersih")
+    check("W5b (v3.23.14): ANGKA TIDAK TERPOTONG — kolom numerik ≥ "
+          "lantai konten di SEMUA 12 kombinasi (akar fix keluhan user "
+          "angka pivot terpotong)", not numeric_cut,
+          "; ".join(numeric_cut[:3]) or "bersih")
     check("W4: kolom PRIORITAS tetap tampak di semua kombinasi",
           not prio_missing,
           "; ".join(prio_missing[:3]) or "bersih")

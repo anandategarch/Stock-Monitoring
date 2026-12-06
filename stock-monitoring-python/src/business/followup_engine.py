@@ -13,17 +13,22 @@ from __future__ import annotations
 __all__ = ["FollowUpEngineMixin"]
 import pandas as pd
 
-from .followup import CHECK_ON, _cek_display_text
+from .followup import CHECK_ON, _cek_display_text, fu_nominal_value
+from .nominal_common import fmt_rp_cell
 from .widgets_base import fmt_int_id
 
 # ==================== helper module-level (verbatim) ====================
 
 # kolom tabel Follow Up — FORMAT FILE SAMPLE (v3.9.6):
 # ✓ · Resto · Nama Barang · [SO tgl H-2..H+2 — id "T-2".."T+2", heading
-# dinamis angka tanggal] · Sistem · Deviasi · Loss Surplus to BOM ·
-# Keterangan · SO · DEVIASI · Selisih · Selisih Deviasi · Cek FU · PIC ·
-# Status TL · Ditambahkan (kolom kerja FU dari resolved store; Asal &
-# tracking app tetap dibawa di bagian akhir).
+# dinamis angka tanggal] · Sistem · Deviasi · Nominal · Loss Surplus to
+# BOM · Keterangan · SO · DEVIASI · Selisih · Selisih Deviasi · Cek FU ·
+# PIC · Status TL · Ditambahkan (kolom kerja FU dari resolved store;
+# Asal & tracking app tetap dibawa di bagian akhir).
+# v3.23.14 — kolom Nominal (user: "pada tab follow up bisa gak
+# ditambahkan nominal juga") TEPAT KANAN Deviasi (parity posisi kolom
+# Nominal tab 📦/🧩 Deviasi GR/PCS — nominal = Harga 41.09 × deviasi
+# snapshot, format Rp fmt_rp_cell).
 COLUMNS = [
     ("✓", 34, "center"),
     ("Resto", 90, "w"),
@@ -35,6 +40,7 @@ COLUMNS = [
     ("T+2", 64, "e"),
     ("Sistem", 80, "e"),
     ("Deviasi", 80, "e"),
+    ("Nominal", 110, "e"),
     ("Loss Surplus to BOM", 105, "e"),
     ("Keterangan", 140, "w"),
     ("SO", 80, "e"),
@@ -118,12 +124,29 @@ class FollowUpEngineMixin:
              .replace(".", ",").replace("\u00a0", "."))
         return f"({s})" if f < 0 else s
 
-    def _fu_row_values(self, snap, resolved, info) -> list:
+    @staticmethod
+    def _fu_nominal(snap, harga_map, konversi_map):
+        """v3.23.14 — Nominal Rp satu baris follow-up = Harga 41.09
+        (dinormalkan ke satuan pasangan, helper lookup_harga_pair —
+        PERSIS rumus kolom Nominal tab 📦/🧩 Deviasi GR/PCS) × deviasi
+        SNAPSHOT. Delegasi ke ``followup.fu_nominal_value`` (sumber
+        tunggal — dipakai juga export_xlsx; kelas Tk & Qt share).
+        """
+        return fu_nominal_value(snap, harga_map, konversi_map)
+
+    def _fu_row_values(self, snap, resolved, info,
+                       nominal=None) -> list:
         """Nilai terformat satu baris follow-up (urutan COLUMNS — dipakai
         render + filter header supaya nilai popup == yang tampil).
         v3.9.6: urutan FORMAT FILE SAMPLE — SO per tanggal (H-2..H+2),
         Sistem, Deviasi, Loss Surplus to BOM, Keterangan, kolom kerja FU
-        (SO/DEVIASI salinan + Selisih/Selisih Deviasi/Cek FU dari info)."""
+        (SO/DEVIASI salinan + Selisih/Selisih Deviasi/Cek FU dari info).
+        v3.23.14: kolom Nominal (TEPAT KANAN Deviasi) = ``nominal``
+        diformat fmt_rp_cell ('Rp 1.825' / negatif '(Rp 1.825)'; None/
+        NaN/0 → '-'; parity format kolom Nominal tab Deviasi). Nilai
+        dihitung PEMANGGIL via ``_fu_nominal`` (peta harga aktif) —
+        param opsional default None = kolom tampil '-' (kompatibel
+        pemanggil lama / pra-pipeline)."""
         dev = snap.get("deviasi", 0)
         try:
             dev_f = float(dev)
@@ -153,6 +176,7 @@ class FollowUpEngineMixin:
             _so(snap.get("so_p2")),
             _so(snap.get("sistem")),
             dev_txt,
+            fmt_rp_cell(nominal),
             self._fu_pct(snap.get("loss_bom")),
             # FIX 6d1-04 — segmen ANALISA ('Berubah Arah' / 'Peningkatan
             # Tertinggi +p%') DIBEDAKAN dari 7 label CEK kanonik (mirror

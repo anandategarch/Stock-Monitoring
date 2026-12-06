@@ -62,6 +62,7 @@ class _FuEngine:
     """Method/format Tk-shared (murni pandas — tanpa widget)."""
 
     _fu_row_values = TkFollowUp._fu_row_values
+    _fu_nominal = staticmethod(TkFollowUp._fu_nominal)
     _fu_num = staticmethod(TkFollowUp._fu_num)
     _fu_pct = staticmethod(TkFollowUp._fu_pct)
     _fu_isblank = staticmethod(TkFollowUp._fu_isblank)
@@ -72,9 +73,11 @@ class _FuEngine:
 
 
 # Kolom numerik utk minus merah per sel (parity tag Tk)
+# v3.23.14 — 'Nominal' ikut (parse_num_id mengurai 'Rp 1.825' /
+# '(Rp 1.825)' — negatif tetap merah).
 _FU_NUM_COLS = tuple(DATE_COL_IDS) + (
-    "Sistem", "Deviasi", "Loss Surplus to BOM", "SO", "DEVIASI",
-    "Selisih", "Selisih Deviasi")
+    "Sistem", "Deviasi", "Nominal", "Loss Surplus to BOM", "SO",
+    "DEVIASI", "Selisih", "Selisih Deviasi")
 
 
 class FollowUpViewQt(QWidget):
@@ -176,13 +179,20 @@ class FollowUpViewQt(QWidget):
         self._btn_export.setEnabled(True)
         self._btn_clear.setEnabled(True)
         col_ids = [c[0] for c in self.engine.COLUMNS]
+        # v3.23.14 — peta harga aktif utk kolom Nominal (parity tab
+        # Deviasi: harga 41.09 dari ctx — refresh otomatis saat
+        # data_ready setelah pipeline).
+        _hm = getattr(self.ctx, "harga_map", None) or {}
+        _kv = getattr(self.ctx, "konversi_map", None) or {}
         items = []
         fp_iid = {}
         resolved_iid = {}
         for i, snap in enumerate(rows):
             info = store.resolved.get(snap.get("fp", ""), {})
             resolved = bool(info)
-            values = self.engine._fu_row_values(snap, resolved, info)
+            nominal = self.engine._fu_nominal(snap, _hm, _kv)
+            values = self.engine._fu_row_values(snap, resolved, info,
+                                                nominal=nominal)
             items.append(("", f"row_{i}", {"values": values, "tags": ()}))
             fp_iid[f"row_{i}"] = snap.get("fp", "")
             resolved_iid[f"row_{i}"] = resolved
@@ -227,8 +237,7 @@ class FollowUpViewQt(QWidget):
              ("✓", "Resto", "Nama Barang", "Keterangan", "Asal",
               "Status TL", "PIC", "Ditambahkan", "Cek FU")])
         self._table.set_dataframe(
-            df, narrow_hide=["SO", "DEVIASI", "Satuan", "KATEGORI",
-                             "Ditambahkan", "PIC"],
+            df, narrow_hide=["SO", "DEVIASI", "Ditambahkan", "PIC"],
             priority_cols=["✓", "Resto", "Nama Barang", "Status TL",
                            "Asal"])
         # heading tanggal dinamis ('23'..'27' / '31•' — parity v3.9.6)
@@ -362,7 +371,11 @@ class FollowUpViewQt(QWidget):
         closing = self._closing_key()
 
         def work():
-            return {"msg": store.export_xlsx(path, closing_key=closing),
+            return {"msg": store.export_xlsx(
+                        path, closing_key=closing,
+                        harga_map=getattr(self.ctx, "harga_map", None) or {},
+                        konversi_map=getattr(self.ctx, "konversi_map",
+                                             None) or {}),
                     "path": path}
 
         def done(res):

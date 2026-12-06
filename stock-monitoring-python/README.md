@@ -4,7 +4,7 @@ Aplikasi desktop untuk monitoring stok resto. Porting pipeline Power Query M (1.
 
 > **UI PRODUKSI = PySide6** (sejak v3.22.0): `MULAI.bat` → `pythonw -m src.ui_qt`; build EXE PyInstaller entry Qt. **UI Tkinter lama tetap hidup HANYA sebagai referensi pengujian regresi** (`python -m src.ui`) — bukan jalur produksi.
 >
-> **Versi terkini: v3.23.13** — riwayat lengkap: [CHANGELOG.md](CHANGELOG.md)
+> **Versi terkini: v3.23.14** — riwayat lengkap: [CHANGELOG.md](CHANGELOG.md)
 
 ## Fitur Utama
 
@@ -60,7 +60,7 @@ Aplikasi desktop untuk monitoring stok resto. Porting pipeline Power Query M (1.
 | 🚨 Radar Anomali | Pasangan (Barang × Resto × Satuan) dengan deviasi TERGESER LEVEL — engine 4 gerbong validasi (≥2 hari bersambung · lompatan mendadak ≥50% · masih aktif di tanggal H · ×2 baseline + Δ≥5); kolom Resto · Nama Barang · Tanggal Kejadian · Durasi · Rasio · Deviasi · Penyebab + tooltip analisa lengkap; filter KATEGORI ter-link 2-arah dgn tab 📦/🧩 |
 | 📤 Rekap Selisih IN | IN (Accurate) vs Barang Masuk + kolom SO + Hasil Audit + PO Menunggu; mode hitung Bulan Ini / Lalu+Ini; mode 📈 Analisa = tabel selisih (Resto·Tgl·Barang) urut \|selisih\|↓; export per resto |
 | 💰 Nominal Deviasi | Σ Nominal Deviasi per resto + perbandingan bulan lalu + baris TOTAL. Sub-tab: **Per Resto** · **Tanpa Harga** (global) · **Saldo Sistem Minus** (pasangan Eksternal/Campuran minus) · *(v3.17.0 — sub-tab **Analisa Kronis** dihapus)* |
-| ☑ Follow Up | Shortlist baris tercentang (persist `followup.json`) + export |
+| ☑ Follow Up | Shortlist baris tercentang (persist `followup.json`) + kolom **Nominal** (Harga 41.09 × deviasi snapshot, format Rp) + export (Nominal ikut) · impor pemulihan |
 | 🛒 Rincian PO | Daftar PO + item; keterangan & status tampil sebagai anotasi `↳` di kolom Pemasok/Nomor # |
 
 ## Interaksi Tabel (semua tab)
