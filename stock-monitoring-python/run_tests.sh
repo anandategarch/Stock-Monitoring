@@ -83,6 +83,12 @@ DISPLAY=":$DISPLAY_NUM" "$PY" test_mock.py || _rc=$?
 # v3.23.5 — regression deep-audit calc (murni pandas — tanpa display)
 echo "[test] menjalankan: $PY test_calc_audit.py"
 "$PY" test_calc_audit.py || _rc=$?
+# v3.23.15 — PARITY ZERO-LOGIC PERF (GATE WAJIB: frozen reference
+# pra-optimasi 728008f vs implementasi live — 104 cek §1–§10; murni
+# pandas, tanpa display). CI release-windows.yml menjalankan suite yang
+# sama (gerbang wajib — lihat job tests step "Parity zero-logic perf").
+echo "[test] menjalankan: $PY test_perf_parity.py"
+"$PY" test_perf_parity.py || _rc=$?
 # v3.22.0 — suite UI PySide6 (OFFSCREEN — UI PRODUKSI; tanpa Xvfb)
 echo "[test] menjalankan: $PY test_ui_qt.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_ui_qt.py || _rc=$?

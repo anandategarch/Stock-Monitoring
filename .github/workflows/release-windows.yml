@@ -119,7 +119,9 @@ jobs:
             test_filter_column_deep.py test_funnel_click_all_tabs.py \
             test_uiux_audit_v32311.py test_filter_actions_v32312.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
-            test_engine_parity.py test_calc_audit.py screenshot_ui.py \
+            test_engine_parity.py test_calc_audit.py \
+            test_perf_parity.py \
+            screenshot_ui.py \
             tools/screenshot_zoom_fit.py tools/screenshot_filter_column.py \
             tools/screenshot_v32310.py tools/probe_audit_v32311.py
           echo "py_compile OK"
@@ -138,6 +140,16 @@ jobs:
       - name: Regression deep-audit calc (v3.23.5 — pipeline hardening & kebenaran perhitungan; murni pandas, tanpa display)
         timeout-minutes: 10
         run: .venv/bin/python test_calc_audit.py
+
+      - name: Parity zero-logic perf (v3.23.15 — GATE WAJIB — frozen reference pra-optimasi vs implementasi live, 104 cek §1–§10)
+        timeout-minutes: 15
+        run: |
+          .venv/bin/python test_perf_parity.py
+
+      - name: Verifikasi hasil benchmark ter-commit (v3.23.15 — JSON before/after ikut repo — engine + pipeline + views_qt + summary)
+        timeout-minutes: 5
+        run: |
+          .venv/bin/python tools/verify_benchmarks_v32315.py
 
       - name: Suite UI PySide6 offscreen (UI PRODUKSI — 10 tab + filter/sort + freeze-pane + followup + popup + pipeline mock + cancel + export + thread hygiene + kategori manual)
         timeout-minutes: 10
