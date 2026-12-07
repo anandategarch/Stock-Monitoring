@@ -10,16 +10,23 @@ deviasi_view (CEK "RI Balancing"); in_selisih_view me-re-export nama
 lama (_doc_code_str/_doc_period/_doc_month/_ri_balancing) demi
 kompatibilitas test.
 
-RI Balancing (periode bisnis 26→25, tanggal-aware):
-- Satu periode = tgl 26 bulan lalu s/d tgl 25 bulan RI (dua bulan
-  kalender). RI bertanggal 1-25 → periodenya {bulan-1, bulan}; tanggal
-  26-31 → {bulan, bulan+1} (wrap tahun Des↔Jan).
-- Balancing = Nomor PO dari periode DI LUAR dua bulan itu (contoh: RI
-  1 Okt ↔ PO Agustus → balancing; PO September → bukan, masih satu
-  periode dengan RI-nya).
-- Hanya dokumen ber-prefiks "RI."; tanpa tanggal dokumen valid
-  (NaN/invalid) → fallback aturan lama: periode RI ≠ periode PO
-  (konservatif — tetap dianggap mencurigakan).
+RI Balancing (v3.23.17 — klarifikasi user, menggantikan periode
+bisnis 26→25 v3.9.24):
+- Balancing = PERIODE Nomor PO BUKAN {bulan proses, bulan lalu}
+  (user: "kondisinya harusnya jika Nomor PO PO.2026.11.26783 pada
+  angka 11 itu bukan bulan ini atau bulan lalu ... Misal aku proses
+  bulan ini dan nomor POnya PO.2026.12.02043 dan bulan lalu
+  PO.2026.11.27838, yang memenuhi RI balancing adalah nomor PO
+  PO.2026.09.27838").
+- Bulan proses per-dokumen: Tanggal POSITIF (rekap berjalan) → bulan
+  nomor RI-nya; Tanggal NEGATIF (dokumen bulan lalu) → bulan RI + 1;
+  tanpa tanggal valid → fallback bulan RI-nya sendiri.
+- Hanya dokumen ber-prefiks "RI." (PI = invoice pembelian, bukan
+  balancing).
+- Aturan lama 26→25 (RI tgl 26-31 menyeret bulan +1 ke periode)
+  DIHAPUS bersama _ri_period_months (dead code) — PO bulan lalu
+  (mis. PO.2026.11 saat proses Desember) salah-flag balancing oleh
+  RI bertgl 26-31 (akar keluhan user).
 """
 import re
 
@@ -89,19 +96,6 @@ def _shift_period(y: int, m: int, delta: int):
     return (idx // 12, idx % 12 + 1)
 
 
-def _ri_period_months(p_ri, day: int) -> set:
-    """v3.9.24 (klarifikasi user) — dua (tahun, bulan) yang dicakup
-    PERIODE BISNIS dokumen RI: satu periode = tgl 26 bulan lalu s/d
-    tgl 25 bulan RI (cut-off 25/26). RI bertanggal 1-25 → periodenya
-    {bulan-1, bulan} (mis. RI Okt tgl 1 → periode 26 Sep–25 Okt →
-    {Sep, Okt}); RI bertanggal 26-31 → {bulan, bulan+1} (RI 26 Sep
-    & RI 1 Okt satu periode). Wrap tahun Des↔Jan ditangani."""
-    y, m = p_ri
-    if day <= 25:
-        return {(y, m), _shift_period(y, m, -1)}
-    return {(y, m), _shift_period(y, m, +1)}
-
-
 def _day_of(tanggal):
     """v3.9.24 — tanggal dokumen (kolom Tanggal = HARI bulan; bulan-lalu
     NEGATIF, mis. -28 = tgl 28 bulan lalu) → hari absolut 1..31;
@@ -122,18 +116,31 @@ def _day_of(tanggal):
 
 
 def _ri_balancing(nomor, nomor_po, tanggal=None) -> str:
-    """v3.9.24 (klarifikasi user) — "RI Balancing" bila PERIODE Nomor PO
-    DI LUAR dua bulan periode bisnis RI-nya (26 bulan lalu – 25 bulan
-    RI). Contoh user: RI.2026.10.10354 transaksi 1 Okt (periodennya
-    26 Sep–25 Okt) + PO.2026.08.00571 (Agustus ∉ {Sep, Okt}) →
-    "RI Balancing"; PO September / Oktober → "" (satu periode dgn
-    RI-nya, BUKAN balancing — v3.9.19-23 salah flag kasus ini).
-    tanggal = kolom Tanggal baris dokumen (hari bulan; bulan-lalu
-    negatif); menentukan sisi batas 25/26 periode.
-    Tanpa tanggal valid (NaN/invalid/None — panggilan test lama §29/§30
-    2-arg) → FALLBACK aturan lama v3.9.19-23: periode RI ≠ periode PO
-    (bulan ≠ bulan, tahun-aware FIX 35-c1) → flag (konservatif: tanggal
-    tak terverifikasi tetap dianggap mencurigakan).
+    """v3.23.17 (klarifikasi user) — "RI Balancing" bila PERIODE Nomor
+    PO BUKAN {bulan proses, bulan lalu}: contoh proses Desember 2026 —
+    PO.2026.12 (bulan ini) & PO.2026.11 (bulan lalu) → BUKAN
+    balancing; PO.2026.09 (bulan lebih lama) → "RI Balancing"
+    (user: "kondisinya harusnya jika Nomor PO PO.2026.11.26783 pada
+    angka 11 itu bukan bulan ini atau bulan lalu. Misal aku proses
+    bulan ini dan nomor POnya PO.2026.12.02043 dan bulan lalu
+    PO.2026.11.27838, yang memenuhi RI balancing adalah nomor PO
+    PO.2026.09.27838").
+
+    Bulan proses per-dokumen (kolom Tanggal = hari bulan; bulan-lalu
+    NEGATIF):
+    - Tanggal POSITIF (dokumen rekap berjalan) → bulan nomor RI-nya;
+    - Tanggal NEGATIF (dokumen bulan lalu) → bulan nomor RI + 1
+      (dokumen RI.2026.11 di proses Desember);
+    - tanpa tanggal valid (None/NaN/invalid — panggilan 2-arg test
+      lama §29/§30) → FALLBACK: bulan proses = bulan RI-nya sendiri
+      (tebakan terbaik yang tersedia — PO bulan sama / sebulan sebelum
+      RI dianggap normal, bukan balancing).
+
+    Menggantikan aturan periode bisnis 26→25 v3.9.24 (RI tgl 26-31
+    menyeret bulan +1 ke periode → PO bulan lalu, mis. PO.2026.11
+    saat proses Desember, SALAH-FLAG balancing oleh RI bertgl 26-31
+    Desember — akar keluhan user).
+
     Tetap hanya dokumen RI (prefiks "RI." — PI = invoice pembelian,
     bukan balancing); bulan 1-2 digit numerik ("8" == "08")."""
     n = _doc_code_str(nomor)
@@ -143,23 +150,27 @@ def _ri_balancing(nomor, nomor_po, tanggal=None) -> str:
     p_po = _doc_period(nomor_po)
     if p_ri is None or p_po is None:
         return ""
-    day = _day_of(tanggal)
-    if day is None:
-        # fallback aturan lama: bulan (tahun-aware) beda → balancing
-        return "RI Balancing" if p_ri != p_po else ""
-    return "RI Balancing" if p_po not in _ri_period_months(p_ri, day) \
+    # bulan proses per-dokumen: positif = bulan RI; negatif = +1 bulan
+    ref = p_ri
+    if _day_of(tanggal) is not None:
+        try:
+            if float(tanggal) < 0:
+                ref = _shift_period(*p_ri, 1)
+        except (TypeError, ValueError):
+            pass
+    return "RI Balancing" if p_po not in {ref, _shift_period(*ref, -1)} \
         else ""
 
 
 def ri_balancing_docs(in_detail: pd.DataFrame | None):
     """v3.9.23 — daftar dokumen IN "RI Balancing" per pasangan
     (Nama Barang, NAMA RESTO) dari frame detail IN per-dokumen.
-    v3.9.24: kolom Tanggal baris ikut dipakai (periode bisnis 26→25 —
-    lihat _ri_balancing); frame tanpa kolom Tanggal → fallback aturan
-    lama bulan≠bulan.
+    v3.23.17: kolom Tanggal baris ikut dipakai (bulan proses /
+    bulan lalu — lihat _ri_balancing); frame tanpa kolom Tanggal →
+    fallback bulan RI-nya sendiri.
 
     Return dict {(barang, resto): [nomor, ...]} — nomor dokumen RI
-    ber-periode PO di luar periode bisnisnya (urut, unik). Frame in_detail
+    ber-periode PO di luar {bulan proses, bulan lalu} (urut, unik). Frame in_detail
     berasal dari query_in: kolom NAMA RESTO · Nama Barang · Tanggal ·
     Value · Nomor · Nomor PO · SOURCE IN · JENIS (per dokumen × item —
     pemetaan Nomor↔Nomor PO BERSIH, tidak ter-campur seperti kolom

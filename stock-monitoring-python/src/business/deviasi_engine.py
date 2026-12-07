@@ -798,15 +798,15 @@ class DeviasiEngineMixin:
 
         # v3.9.23 (poin 6) — CEK "RI Balancing" KOLOM UTAMA: pasangan
         # (barang, resto) yang punya ≥1 dokumen IN ber-PERIODE Nomor PO
-        # DI LUAR periode bisnis RI-nya (v3.9.24 klarifikasi user: satu
-        # periode = tgl 26 bulan lalu s/d 25 bulan RI — RI 1 Okt ↔ PO
-        # Sep TETAP satu periode [tak di-flag]; PO Agu di luar periode
-        # → balancing) dgn TANGGAL DOKUMEN ≤ H (scope analisa — dokumen
+        # BUKAN {bulan proses, bulan lalu} (v3.23.17 klarifikasi user:
+        # proses Desember → PO.2026.12/PO.2026.11 NORMAL, PO.2026.09
+        # balancing; dulu aturan periode bisnis 26→25 v3.9.24 — RI
+        # bertgl 26-31 menyeret bulan +1 → PO bulan lalu salah-flag)
+        # dgn TANGGAL DOKUMEN ≤ H (scope analisa — dokumen
         # tercatat setelah H belum termasuk; tanggal bulan-lalu negatif
         # tetap masuk, kronologis sebelum tanggal 1). Logika periode =
         # _ri_balancing (doc_codes — sama dgn popup Rincian IN & Catatan
-        # Audit, tanggal-aware batas 25/26 + wrap tahun, hanya dokumen
-        # berprefiks "RI.").
+        # Audit, hanya dokumen berprefiks "RI.").
         # Cache per (identitas in_detail, h) — scan O(n) regex hanya saat
         # data/H berubah, bukan tiap refresh.
         _rib = self._ri_bal_cache
