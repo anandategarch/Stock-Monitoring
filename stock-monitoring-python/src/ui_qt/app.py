@@ -350,28 +350,97 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------
     def _on_refresh_sources(self) -> None:
-        """Refresh sumber: invalidasi read-cache pipeline lalu re-run."""
+        """v3.23.17 — Refresh sumber PER-FILE (user: "refresh sumber
+        juga tidak bisa per file seperti dulu ya? atau cek barangkali
+        ada bug karna ketika aku refresh tidak terjadi apa apa").
+
+        AKAR BUG lama (Qt): (1) dialog per-file Tk v3.9.37 TIDAK pernah
+        di-port — tombol ini hanya menebak nama fungsi cache
+        ("clear_read_cache"/"invalidate_read_cache") yang TIDAK ADA di
+        helpers (API asli: read_cache_invalidate) → getattr None →
+        invalidasi TIDAK pernah terjadi senyap → re-run menyajikan
+        CACHE LAMA → "tidak terjadi apa apa"; (2) kemampuan pilih file
+        lenyap. Kini: dialog ↻ Refresh File Sumber port penuh (parity
+        Tk) — centang file berubah sejak run terakhir, Refresh Terpilih
+        (invalidasi selektif) / Refresh Semua, lalu re-run pipeline."""
         from PySide6.QtWidgets import QMessageBox
         if self.ctx.is_running:
             QMessageBox.information(
                 self, "Refresh Sumber",
                 "Pipeline sedang berjalan — tunggu selesai dulu.")
             return
+        # gate config (parity Tk _refresh_dialog: config wajib ada &
+        # terbaca — tanpa itu tak ada sumber utk discan)
+        from .shared import config_path as _cfg_path
+        from src.config import Config
+        if not _cfg_path().exists():
+            QMessageBox.critical(
+                self, "Config Tidak Ada",
+                f"config.json tidak ditemukan:\n{_cfg_path()}")
+            return
         try:
-            from src.pipeline import helpers
-            for fn_name in ("clear_read_cache", "invalidate_read_cache"):
-                fn = getattr(helpers, fn_name, None)
-                if callable(fn):
-                    fn()
-                    break
-        except Exception:
-            _LOG.debug("clear read-cache gagal", exc_info=True)
-        reply = QMessageBox.question(
-            self, "Refresh Sumber",
-            "Cache baca file sumber dibersihkan. Jalankan pipeline "
-            "ulang sekarang?")
-        if reply == QMessageBox.StandardButton.Yes:
-            self._views["proses"]._start()
+            cfg = Config(str(_cfg_path()))
+        except (OSError, ValueError, RuntimeError, KeyError) as exc:
+            QMessageBox.critical(
+                self, "Config Error",
+                f"Tidak bisa membaca config.json:\n{exc}")
+            return
+        try:
+            from .refresh_sources import RefreshSourcesDialog
+            RefreshSourcesDialog(
+                self, cfg,
+                # basis flag "● berubah" = waktu MULAI run terakhir
+                # (v3.14.1 FIX S-18 — bukan waktu selesai); None bila
+                # belum pernah run.
+                last_run_at=getattr(self.ctx, "last_run_started_at",
+                                    None),
+                on_refresh=self._refresh_sources,
+                can_refresh=self._can_refresh_now).exec()
+        except Exception as exc:  # defensive — dialog jangan matikan app
+            QMessageBox.critical(
+                self, "Refresh Sumber",
+                f"Gagal membuka dialog:\n{exc}")
+
+    def _can_refresh_now(self) -> bool:
+        """Gate utk dialog ↻ Refresh (dicek SEBELUM cache diinvalidasi —
+        audit 66 #4): pipeline hidup / masih menghentikan → False."""
+        if self.ctx.is_running:
+            return False
+        proses = self._views.get("proses")
+        return not (proses is not None and proses._worker is not None)
+
+    def _refresh_sources(self, paths):
+        """Invalidasi read-cache pipeline (None = SEMUA; list = TERPILIH)
+        lalu jalankan ulang (parity Tk _refresh_sources v3.9.37 +
+        guard audit 66 #4: cache TIDAK dibuang bila pipeline hidup)."""
+        from PySide6.QtWidgets import QMessageBox
+        from src.business.widgets_base import fmt_int_id
+        from src.pipeline.helpers import read_cache_invalidate
+        if self.ctx.is_running or not self._can_refresh_now():
+            QMessageBox.information(
+                self, "Sedang Berjalan",
+                "Pipeline sedang berjalan — cache bacaan TIDAK dibuang "
+                "dan refresh DIBATALKAN.\n\nTunggu hingga selesai atau "
+                "klik Stop, lalu buka Refresh Sumber lagi.")
+            return
+        n = read_cache_invalidate(paths)
+        if paths is None:
+            self.ctx.log(
+                f"\n[REFRESH] Cache baca dibuang SEMUA "
+                f"({fmt_int_id(n)} entry) — semua file sumber dibaca "
+                "ulang dari disk.")
+        elif n:
+            self.ctx.log(
+                f"\n[REFRESH] {fmt_int_id(n)} bacaan file terpilih "
+                "dibuang — file itu akan dibaca ulang dari disk.")
+        else:
+            self.ctx.log(
+                "\n[REFRESH] File terpilih belum punya bacaan cache — "
+                "akan dibaca saat pipeline berjalan.")
+        self.ctx.set_status(
+            "↻ Refresh sumber — membaca ulang file yang dipilih…",
+            "running")
+        self._views["proses"]._start()
 
     def _on_export(self) -> None:
         """Export app-level — PARITY PENUH Tk _export_excel (dulu hanya

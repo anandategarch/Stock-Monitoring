@@ -95,6 +95,15 @@ class ProcessViewQt(QWidget):
         self._btn_stop.setEnabled(False)
         self._btn_stop.clicked.connect(self._stop)
         row.addWidget(self._btn_stop)
+        # v3.23.17 — tombol ↻ Refresh File Sumber… di kartu kontrol
+        # (parity Tk tab Proses '🔄 Refresh File Sumber…' — dua pintu utk
+        # aksi yang sama: toolbar + tab proses; user: "refresh sumber
+        # juga tidak bisa per file seperti dulu ya?"). Delegate ke
+        # MainWindow._on_refresh_sources (dialog per-file + invalidasi
+        # selektif + re-run).
+        self._btn_refresh = QPushButton("↻ Refresh File Sumber…")
+        self._btn_refresh.clicked.connect(self._on_refresh_sources)
+        row.addWidget(self._btn_refresh)
         # v3.23.6 — AUDIT LOADING (task §5): indikator indeterminate saat
         # pipeline berjalan — progres file-per-file TAK dapat dihitung
         # persen (reader pandas satu file besar) → indeterminate jujur,
@@ -379,6 +388,15 @@ class ProcessViewQt(QWidget):
         self._flush_thresholds()
         self._start()
 
+    def _on_refresh_sources(self) -> None:
+        """v3.23.17 — pintu tab Proses utk dialog ↻ Refresh File Sumber
+        (delegate ke MainWindow — pemilik gate is_running/config dan
+        jalur re-run; parity Tk tombol ganda toolbar + tab proses)."""
+        win = self.window()
+        handler = getattr(win, "_on_refresh_sources", None)
+        if callable(handler):
+            handler()
+
     def _flush_thresholds(self) -> None:
         """Push nilai spin pra-pipeline ke shared-state + persist
         (parity Tk: nilai terketik tak boleh hilang senyap)."""
@@ -406,6 +424,10 @@ class ProcessViewQt(QWidget):
         self._t0 = time.monotonic()
         self._timer.start()
         self.ctx.is_running = True
+        # v3.23.17 — waktu MULAI run (basis flag "● berubah" dialog ↻
+        # Refresh File Sumber — v3.14.1 FIX S-18; parity Tk
+        # _last_run_started_at).
+        self.ctx.last_run_started_at = time.time()
         self._worker = PipelineWorker(parent=self)
         self._worker.log_line.connect(self.ctx.log)
         self._worker.log_line.connect(self._on_stage_log)

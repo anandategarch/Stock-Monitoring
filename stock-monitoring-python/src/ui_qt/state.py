@@ -89,6 +89,12 @@ class AppContext(QObject):
         self.rekap_barangs: set = set()
         self._lalu_file_df: pd.DataFrame | None = None
         self.last_run_time: datetime | None = None
+        # v3.23.17 — waktu pipeline TERAKHIR MULAI (time.time(), basis
+        # flag "● berubah" dialog ↻ Refresh File Sumber — v3.14.1 FIX
+        # S-18: basis MULAI bukan selesai; file berubah DI TENGAH run
+        # terbaca versi lamanya, mtime < waktu selesai → tetap tertandai).
+        # None = belum pernah run (belum ada yang tercentang default).
+        self.last_run_started_at: float | None = None
         self.data_version = 0
 
         # --- follow up store (persist followup.json) ---------------
