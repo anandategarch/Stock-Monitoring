@@ -1,0 +1,479 @@
+{
+  "kind": "benchmark_summary_v32315",
+  "contract": "Zero Logic Change · Zero Output Regression · Lower RAM · Faster Processing — angka direproduksi dari file mentah ter-commit di benchmarks/results/",
+  "environment": {
+    "engine": {
+      "cpu": 2,
+      "ram_total_mb": 4041.6,
+      "python": "3.12.16",
+      "pandas": "2.2.3",
+      "numpy": "2.1.3",
+      "map_unique": true,
+      "twin_series": true,
+      "reps": 3
+    },
+    "pipeline": {
+      "cpu": 2,
+      "ram_total_mb": 4041.6,
+      "python": "3.12.16",
+      "pandas": "2.2.3",
+      "numpy": "2.1.3",
+      "tk": "9.0"
+    },
+    "views_qt": {
+      "tool": "benchmark_views_qt.py",
+      "ui": "PySide6 (src/ui_qt — UI PRODUKSI v3.22)",
+      "platform": "offscreen",
+      "pyside6": "6.12.1",
+      "python": "3.12.16",
+      "timestamp": "2026-12-07T02:43:27.737259+00:00"
+    },
+    "datasets": {
+      "engine_scales_rows": {
+        "100k": 101556,
+        "300k": 301320,
+        "600k": 602640,
+        "900k": 903960
+      },
+      "pipeline_big_rows": 549480,
+      "views_qt_rows": 899496,
+      "fingerprint_rows": {
+        "append1": 29344
+      }
+    }
+  },
+  "method": "before = git worktree 728008f (v3.23.14 pra-optimasi) · after = branch perf/v3.23.15-zero-logic · script benchmark IDENTIK kedua sisi · satu mesin sekuensial · best-of-3 (engine, reps tercatat) · PeakSampler RSS 50 ms level proses (whole-app: startup→close termasuk tekanan 10 tab) · digest output before==after wajib identik (verifikasi: tools/verify_benchmarks_v32315.py) · mikro-fungsi (engine_bench) DAN performa aplikasi keseluruhan (pipeline+views_qt) dilaporkan TERPISAH",
+  "micro_engine": {
+    "100k": {
+      "rows": 101556,
+      "pairs": 364,
+      "pair_frames": {
+        "before_s": 0.3413,
+        "after_s": 0.0665,
+        "x": 5.13,
+        "peak_mb": {
+          "before": 20.1,
+          "after": 5.4,
+          "delta_pct": -73.1
+        }
+      },
+      "pair_series_maps": {
+        "before_s": 0.3071,
+        "after_s": 0.0699,
+        "x": 4.39,
+        "peak_mb": {
+          "before": 6.2,
+          "after": 1.2,
+          "delta_pct": -80.6
+        }
+      },
+      "pair_kategori_map": {
+        "before_s": 0.3051,
+        "after_s": 0.0827,
+        "x": 3.69,
+        "peak_mb": {
+          "before": 1.8,
+          "after": 1.9,
+          "delta_pct": 5.6
+        }
+      },
+      "radar_flow": {
+        "before_s": 0.3624,
+        "after_s": 0.0924,
+        "x": 3.92
+      },
+      "com_gap_map": {
+        "before_s": 0.4604,
+        "after_s": 0.4788,
+        "x": 0.96
+      },
+      "fmt_map": {
+        "before_s": 0.0875,
+        "after_s": 0.0881,
+        "x": 0.99
+      },
+      "fmt_map_unique_s_after": 0.0766,
+      "digests_identical": true
+    },
+    "300k": {
+      "rows": 301320,
+      "pairs": 1080,
+      "pair_frames": {
+        "before_s": 1.0632,
+        "after_s": 0.2347,
+        "x": 4.53,
+        "peak_mb": {
+          "before": 40.5,
+          "after": 0.0,
+          "delta_pct": -100.0
+        }
+      },
+      "pair_series_maps": {
+        "before_s": 0.8951,
+        "after_s": 0.2071,
+        "x": 4.32,
+        "peak_mb": {
+          "before": 24.0,
+          "after": 3.6,
+          "delta_pct": -85.0
+        }
+      },
+      "pair_kategori_map": {
+        "before_s": 0.9106,
+        "after_s": 0.2507,
+        "x": 3.63,
+        "peak_mb": {
+          "before": 11.9,
+          "after": 12.6,
+          "delta_pct": 5.9
+        }
+      },
+      "radar_flow": {
+        "before_s": 1.1455,
+        "after_s": 0.303,
+        "x": 3.78
+      },
+      "com_gap_map": {
+        "before_s": 1.3199,
+        "after_s": 1.3787,
+        "x": 0.96
+      },
+      "fmt_map": {
+        "before_s": 0.2619,
+        "after_s": 0.2608,
+        "x": 1.0
+      },
+      "fmt_map_unique_s_after": 0.1586,
+      "digests_identical": true
+    },
+    "600k": {
+      "rows": 602640,
+      "pairs": 2160,
+      "pair_frames": {
+        "before_s": 2.1653,
+        "after_s": 0.485,
+        "x": 4.46,
+        "peak_mb": {
+          "before": 110.9,
+          "after": 83.7,
+          "delta_pct": -24.5
+        }
+      },
+      "pair_series_maps": {
+        "before_s": 1.8211,
+        "after_s": 0.4218,
+        "x": 4.32,
+        "peak_mb": {
+          "before": 45.1,
+          "after": 18.6,
+          "delta_pct": -58.8
+        }
+      },
+      "pair_kategori_map": {
+        "before_s": 1.8682,
+        "after_s": 0.5275,
+        "x": 3.54,
+        "peak_mb": {
+          "before": 27.1,
+          "after": 72.0,
+          "delta_pct": 165.7
+        }
+      },
+      "radar_flow": {
+        "before_s": 2.3131,
+        "after_s": 0.6261,
+        "x": 3.69
+      },
+      "com_gap_map": {
+        "before_s": 2.5101,
+        "after_s": 2.5711,
+        "x": 0.98
+      },
+      "fmt_map": {
+        "before_s": 0.5383,
+        "after_s": 0.5215,
+        "x": 1.03
+      },
+      "fmt_map_unique_s_after": 0.2324,
+      "digests_identical": true
+    },
+    "900k": {
+      "rows": 903960,
+      "pairs": 3240,
+      "pair_frames": {
+        "before_s": 3.3794,
+        "after_s": 0.7238,
+        "x": 4.67,
+        "peak_mb": {
+          "before": 116.3,
+          "after": 85.6,
+          "delta_pct": -26.4
+        }
+      },
+      "pair_series_maps": {
+        "before_s": 2.7516,
+        "after_s": 0.6284,
+        "x": 4.38,
+        "peak_mb": {
+          "before": 45.1,
+          "after": 20.4,
+          "delta_pct": -54.8
+        }
+      },
+      "pair_kategori_map": {
+        "before_s": 2.8438,
+        "after_s": 0.794,
+        "x": 3.58,
+        "peak_mb": {
+          "before": 28.1,
+          "after": 99.4,
+          "delta_pct": 253.7
+        }
+      },
+      "radar_flow": {
+        "before_s": 3.5863,
+        "after_s": 0.9321,
+        "x": 3.85
+      },
+      "com_gap_map": {
+        "before_s": 2.8127,
+        "after_s": 2.7864,
+        "x": 1.01
+      },
+      "fmt_map": {
+        "before_s": 0.7907,
+        "after_s": 0.8019,
+        "x": 0.99
+      },
+      "fmt_map_unique_s_after": 0.291,
+      "digests_identical": true
+    }
+  },
+  "micro_peak_probe_isolated": {
+    "note": "peak TERISOLASI per fungsi — proses segar per fungsi (attribution bersih, tanpa artefak reuse-arena pengukuran sekuensial); best-of-3 waktu, peak=max",
+    "rows": 903960,
+    "fns": {
+      "pair_frames": {
+        "before_s": 3.453,
+        "after_s": 0.62,
+        "x": 5.57,
+        "before_peak_mb": 315.8,
+        "after_peak_mb": 225.1,
+        "peak_delta_pct": -28.7
+      },
+      "pair_series_maps": {
+        "before_s": 2.834,
+        "after_s": 0.581,
+        "x": 4.88,
+        "before_peak_mb": 135.5,
+        "after_peak_mb": 40.3,
+        "peak_delta_pct": -70.3
+      },
+      "pair_kategori_map": {
+        "before_s": 2.884,
+        "after_s": 0.711,
+        "x": 4.06,
+        "before_peak_mb": 117.1,
+        "after_peak_mb": 70.4,
+        "peak_delta_pct": -39.9
+      },
+      "radar_flow": {
+        "before_s": 3.669,
+        "after_s": 0.83,
+        "x": 4.42,
+        "before_peak_mb": 197.2,
+        "after_peak_mb": 23.2,
+        "peak_delta_pct": -88.2
+      }
+    }
+  },
+  "app_pipeline": {
+    "cold": {
+      "before_total_s": 8.699,
+      "after_total_s": 7.606,
+      "x": 1.14,
+      "before_peak_rss_mb": 501.9,
+      "after_peak_rss_mb": 501.6,
+      "rows": 549480
+    },
+    "warm": {
+      "before_total_s": 7.19,
+      "after_total_s": 6.257,
+      "x": 1.15,
+      "before_peak_rss_mb": 533.4,
+      "after_peak_rss_mb": 529.2,
+      "rows": 549480
+    },
+    "refresh_one": {
+      "before_total_s": 7.436,
+      "after_total_s": 6.118,
+      "x": 1.22,
+      "before_peak_rss_mb": 533.3,
+      "after_peak_rss_mb": 534.2,
+      "rows": 549480
+    },
+    "refresh_all": {
+      "before_total_s": 8.273,
+      "after_total_s": 6.77,
+      "x": 1.22,
+      "before_peak_rss_mb": 534.3,
+      "after_peak_rss_mb": 534.2,
+      "rows": 549480
+    },
+    "cold_fingerprint_identical": true
+  },
+  "app_views_qt": {
+    "dataset_rows": 899496,
+    "n_runs": {
+      "before": 2,
+      "after": 2
+    },
+    "first_render": {
+      "before": 10.045,
+      "after": 6.947,
+      "x": 1.45
+    },
+    "first_render_runs": {
+      "before": [
+        9.657,
+        10.045
+      ],
+      "after": [
+        7.094,
+        6.947
+      ]
+    },
+    "first_compute": {
+      "before": 6.708,
+      "after": 3.621,
+      "x": 1.85
+    },
+    "first_render_only": {
+      "before": 0.055,
+      "after": 0.06,
+      "x": 0.92
+    },
+    "rerender_cache": {
+      "before": 1.115,
+      "after": 1.051,
+      "x": 1.06
+    },
+    "filter_render": {
+      "before": 1.476,
+      "after": 1.366,
+      "x": 1.08
+    },
+    "filter_render_runs": {
+      "before": [
+        1.356,
+        1.476
+      ],
+      "after": [
+        1.361,
+        1.366
+      ]
+    },
+    "sort_two_pass": {
+      "before": 0.738,
+      "after": 0.193,
+      "x": 3.82
+    },
+    "pivot_render": {
+      "before": 1.37,
+      "after": 1.267,
+      "x": 1.08
+    },
+    "peak_rss_mb_whole_app": {
+      "before": 955.0,
+      "after": 1119.4,
+      "x": 0.85
+    },
+    "peak_rss_mb_whole_app_runs": {
+      "before": [
+        956.0,
+        955.0
+      ],
+      "after": [
+        1078.4,
+        1119.4
+      ],
+      "mean_before": 955.5,
+      "mean_after": 1098.9,
+      "note": "peak transient = watermark RSS sampler 50ms — after CONSISTENTLY lebih tinggi di 2 run (render lebih cepat → alokasi tab lebih banyak hidup bersamaan); final RSS steady-state JUSTRU lebih rendah — lihat final_rss_mb"
+    },
+    "final_rss_mb": {
+      "before": 734.5,
+      "after": 714.3,
+      "x": 1.03
+    },
+    "final_rss_mb_runs": {
+      "before": [
+        731.3,
+        734.5
+      ],
+      "after": [
+        714.4,
+        714.3
+      ]
+    },
+    "all_10_tabs": {
+      "before": {
+        "config": 0.032,
+        "proses": 0.489,
+        "pivot": 4.632,
+        "dev_gr": 0.358,
+        "dev_pcs": 0.031,
+        "radar": 6.029,
+        "in_selisih": 0.038,
+        "nominal": 4.403,
+        "followup": 0.022,
+        "rincian": 0.021
+      },
+      "after": {
+        "config": 0.078,
+        "proses": 0.074,
+        "pivot": 1.371,
+        "dev_gr": 0.415,
+        "dev_pcs": 0.255,
+        "radar": 4.392,
+        "in_selisih": 0.12,
+        "nominal": 4.06,
+        "followup": 0.021,
+        "rincian": 0.021
+      },
+      "before_all_ready": true,
+      "after_all_ready": true
+    }
+  },
+  "fingerprint_parity": {
+    "keys_identical_before_after": {
+      "append1_df": true,
+      "audit_desc": true,
+      "audit_desc_bulan_ini": true,
+      "audit_df": true,
+      "audit_df_bulan_ini": true,
+      "audit_kpi": true,
+      "bk_map": true,
+      "com_gap_h12": true,
+      "com_gap_h12_p50": true,
+      "com_rendah": true,
+      "com_tinggi": true,
+      "detect_h25": true,
+      "detect_h25_pivot": true,
+      "detect_h25_ss": true,
+      "dup_doc_numbers": true,
+      "harga_map": true,
+      "in_detail_df": true,
+      "konversi_map": true,
+      "pair_frames": true,
+      "pair_kategori_map": true,
+      "pair_series_maps_h12": true,
+      "pair_series_maps_h25": true,
+      "pair_series_maps_h31": true,
+      "rincian_po_df": true,
+      "rows": true,
+      "sa_map": true,
+      "saldo_sistem_map": true
+    }
+  }
+}

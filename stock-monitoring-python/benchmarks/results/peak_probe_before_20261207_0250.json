@@ -1,0 +1,50 @@
+{
+  "kind": "peak_probe",
+  "tag": "before",
+  "started_utc": "2026-12-07T02:49:51.565645+00:00",
+  "machine": {
+    "cpu": 2,
+    "ram_total_mb": 4041.6,
+    "python": "3.12.16"
+  },
+  "env": {
+    "pandas": "2.2.3",
+    "numpy": "2.1.3"
+  },
+  "scale": {
+    "restos": 60,
+    "barang": 54
+  },
+  "reps": 3,
+  "fns": {
+    "pair_frames": {
+      "s": 3.453,
+      "peak_delta_mb": 315.8,
+      "base_mb": 282.8,
+      "out_len": 3240
+    },
+    "pair_series_maps": {
+      "s": 2.834,
+      "peak_delta_mb": 135.5,
+      "base_mb": 287.9,
+      "out_len": 3
+    },
+    "pair_kategori_map": {
+      "s": 2.884,
+      "peak_delta_mb": 117.1,
+      "base_mb": 292.9,
+      "out_len": 3240
+    },
+    "radar_flow": {
+      "s": 3.669,
+      "peak_delta_mb": 197.2,
+      "base_mb": 426.8,
+      "out_len": 252
+    }
+  },
+  "data": {
+    "rows": 903960,
+    "pairs": 3240
+  },
+  "finished_utc": "2026-12-07T02:50:32.132810+00:00"
+}
