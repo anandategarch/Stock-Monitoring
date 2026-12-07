@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.14"  # v3.23.14 — kolom Nominal tab ☑ Follow Up + angka tidak terpotong semua tabel (hard-floor kolom numerik di fit — keluhan angka pivot terpotong) — lihat CHANGELOG v3.23.14.
+APP_VERSION = "3.23.15"  # v3.23.15 — PERF zero-logic: engine maps factorize-vectorize 3.8-5.0x + twin series/map_unique + RAM -72..95% (output 100% identik — lihat CHANGELOG v3.23.15 & docs/PERFORMANCE_OPTIMIZATION_REPORT.md).
