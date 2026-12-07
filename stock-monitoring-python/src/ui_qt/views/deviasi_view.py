@@ -1095,6 +1095,15 @@ class DeviasiViewQt(QWidget):
         # (sel Rank yang ber-highlight/aktif tetap menang — konsisten
         # kontrak v3.23.10 'ke mana aku melihat menang').
         model.set_heat_map(_rank_heat_bg)
+        # v3.23.17 — WARNA FONT KHUSUS KOLOM CEK (user: "bisa gak pada
+        # tab deviasi gr dan deviasi pcs jangan terlalu banyak warna font
+        # kecuali untuk kolom cek"): whitelist ForegroundRole = {"CEK"}
+        # — sel di luar CEK menampilkan teks default (minus-merah/
+        # zero-abu/warna-label-baris dimatikan di kolom lain; v3.23.16
+        # minus-merah universal tetap hidup di tabel TAB LAIN). Kolom CEK
+        # tetap berwarna: com tinggi/rendah (bold + fg) & warna label
+        # utama. Latar (highlight amber/zebra/heat Rank) TIDAK tersentuh.
+        model.set_font_color_columns(("CEK",))
         # bg/fg per pasangan (dict multi) — model membaca via lookup:
 
         def _row_colors(rec: dict):
