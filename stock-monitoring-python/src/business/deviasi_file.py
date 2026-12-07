@@ -31,6 +31,13 @@ import pandas as pd
 # ---------------------------------------------------------------------------
 # Konstanta minggu/bulan (identik era komparasi)
 # ---------------------------------------------------------------------------
+# v3.23.15 — PERF (zero-logic): pola regex PRECOMPILED module-level —
+# dulu inline literal per panggilan (re.split/re.sub/re.search per-baris
+# via .map — cache kompilasi re di-query tiap kali); perilaku IDENTIK.
+_BULAN_SPLIT_RE = re.compile(r"[^A-Z0-9]+")
+_WS_RE = re.compile(r"\s+")
+_DIGIT_RE = re.compile(r"(\d+)")
+
 WEEK_TO_H = {
     "WEEK 1": 7,
     "WEEK 2": 14,
@@ -93,7 +100,7 @@ def _bulan_num(v) -> int:
     s = str(v).strip().upper()
     if not s or s == "NAN":
         return 0
-    for tok in re.split(r"[^A-Z0-9]+", s):
+    for tok in _BULAN_SPLIT_RE.split(s):
         if not tok:
             continue
         if tok in _BULAN_NUM:
@@ -140,7 +147,7 @@ def _norm_resto(v) -> str:
 
 def _norm_name(v) -> str:
     """Normalisasi nama barang utk pencocokan: upper + rapat spasi ganda."""
-    return re.sub(r"\s+", " ", str(v).strip().upper())
+    return _WS_RE.sub(" ", str(v).strip().upper())
 
 
 def _week_h(label) -> "int | None":
@@ -149,7 +156,7 @@ def _week_h(label) -> "int | None":
     s = str(label).strip().upper()
     if s in WEEK_TO_H:
         return WEEK_TO_H[s]
-    m = re.search(r"(\d+)", s)
+    m = _DIGIT_RE.search(s)
     if m:
         return min(7 * int(m.group(1)), 31)
     return None

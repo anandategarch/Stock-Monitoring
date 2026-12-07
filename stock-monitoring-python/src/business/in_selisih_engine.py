@@ -14,7 +14,13 @@ __all__ = ["InSelisihEngineMixin"]
 import numpy as np
 import pandas as pd
 
-from ..pipeline.helpers import norm_nama_barang_key, norm_nama_resto_key
+from ..pipeline.helpers import (
+    map_unique,
+    norm_nama_barang_key,
+    norm_nama_barang_key_series,
+    norm_nama_resto_key,
+    norm_nama_resto_key_series,
+)
 from .doc_codes import _doc_code_str, _doc_period, _ri_balancing, duplicated_doc_numbers
 from .export_sheets import tgl_label, tgl_range_mask
 from .widgets_base import filter_disp_mask, fmt_int_id, zero_row_filter_message
@@ -197,14 +203,14 @@ def _duplicated_doc_dates(in_detail: pd.DataFrame | None,
     d = d[d["_nomor"].ne("")]
     if d.empty:
         return out
-    d["_tgl"] = d["Tanggal"].map(_tgl_key)
+    d["_tgl"] = map_unique(d["Tanggal"], _tgl_key)
     d = d[d["_tgl"].notna()]
     # v3.16.0 — FIX (audit V3 M-2): kunci dup kini NORMALIZED (doc_codes
     # duplicated_doc_numbers di-normalize saat build) — pembanding sisi
     # baris ikut dinormalisasi supaya pasangan drift tetap ketemu;
     # out-key ikut kanonik (sinkron _add lookup engine-normalized).
-    d["_b"] = d["Nama Barang"].astype(str).map(norm_nama_barang_key)
-    d["_r"] = d["NAMA RESTO"].astype(str).map(norm_nama_resto_key)
+    d["_b"] = norm_nama_barang_key_series(d["Nama Barang"].astype(str))
+    d["_r"] = norm_nama_resto_key_series(d["NAMA RESTO"].astype(str))
     for (b, r), nomors in dup.items():
         sub = d[(d["_b"] == str(b))
                 & (d["_r"] == str(r))
@@ -972,9 +978,11 @@ class InSelisihEngineMixin:
             # v3.16.0 — FIX (audit V3 M-1): fallback cache-miss juga
             # NORMALIZED (parity jalur cache — dgn tanpa ini, double-click
             # sebelum refresh pertama membandingkan mentah vs kanonik).
-            _norm = (norm_nama_resto_key if col == "NAMA RESTO"
-                     else norm_nama_barang_key)
-            return d[col].astype(str).map(_norm)
+            # v3.23.15 — PERF: twin series (paritas per-elemen .map).
+            _norm_s = (norm_nama_resto_key_series
+                       if col == "NAMA RESTO"
+                       else norm_nama_barang_key_series)
+            return _norm_s(d[col].astype(str))
 
         d = det
         # v3.16.0 — FIX (audit V3 M-1): kedua sisi KANONIK — baris tabel

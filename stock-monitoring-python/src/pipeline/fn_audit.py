@@ -215,8 +215,8 @@ def _attach_so_kemarin(out: pd.DataFrame,
     # bk_map). Sebelumnya cuma .astype(str) (RAW) → mismatch saat rekap
     # raw case/whitespace beda dari append1 canonical → saldo_awal_map
     # .get() miss → SO Kemarin salah → ΔSO/COM/Selisih wrong.
-    resto = out["Resto"].map(norm_nama_resto_key)
-    item = out["Nama Item"].map(norm_nama_barang_key)
+    resto = norm_nama_resto_key_series(out["Resto"])
+    item = norm_nama_barang_key_series(out["Nama Item"])
     new_pair = (resto != resto.shift(1)) | (item != item.shift(1))
 
     # ffill SO DALAM PASANGAN: nilai teramati TERAKHIR sebelum baris t.
@@ -1028,8 +1028,8 @@ def _apply_kode_it_ri(audit: pd.DataFrame, kode_map: dict) -> None:
     audit["Kode IT/RI"] = ""
     if not kode_map or audit.empty:
         return
-    resto = audit["Resto"].map(norm_nama_resto_key)
-    item = audit["Nama Item"].map(norm_nama_barang_key)
+    resto = norm_nama_resto_key_series(audit["Resto"])
+    item = norm_nama_barang_key_series(audit["Nama Item"])
     tgl = pd.to_numeric(audit["Tanggal"], errors="coerce")
     vals = []
     for r, b, t in zip(resto, item, tgl):
@@ -1080,8 +1080,8 @@ def _apply_po_menunggu(audit: pd.DataFrame, kpi: dict,
     # paritas sisi PO (_po_menunggu_pairs) yg juga menormalkan. Sebelumnya
     # cuma .str.strip() (case/whitespace mentah) → mismatch saat audit
     # frame belum dinormalkan append1 (test/mock) atau drift ejaan.
-    resto = audit["Resto"].map(norm_nama_resto_key)
-    item = audit["Nama Item"].map(norm_nama_barang_key)
+    resto = norm_nama_resto_key_series(audit["Resto"])
+    item = norm_nama_barang_key_series(audit["Nama Item"])
     status = audit["Status Analisis Audit"].astype(str)
     detail = audit["Detail & Catatan Audit"].astype(str).tolist()
     # pandas 3 (CoW): to_numpy() tanpa konversi dtype → view READ-ONLY →
@@ -1354,8 +1354,8 @@ def build_audit_from_app(rekap_so_df: pd.DataFrame | None,
     # v3.11.35 — kunci bk_map DINORMALISASI kanonik paritas append1.py
     # (sumber bk_map). Sebelumnya .astype(str) RAW → mismatch → Qty BK
     # NaN → COM = SO_prev + IN − 0 − SO wrong.
-    _r = audit["Resto"].map(norm_nama_resto_key)
-    _b = audit["Nama Item"].map(norm_nama_barang_key)
+    _r = norm_nama_resto_key_series(audit["Resto"])
+    _b = norm_nama_barang_key_series(audit["Nama Item"])
     _t = pd.to_numeric(audit["Tanggal"], errors="coerce") \
         .astype("float64")
     if bk_map:
