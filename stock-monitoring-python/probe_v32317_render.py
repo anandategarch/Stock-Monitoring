@@ -17,11 +17,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from src.ui_qt._qtbootstrap import ensure_qt_system_libs
+
 ensure_qt_system_libs()
 
-import pandas as pd  # noqa: E402
-from PySide6.QtCore import Qt, QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication, QTabWidget  # noqa: E402
+import pandas as pd
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QApplication
 
 _QAPP = QApplication.instance() or QApplication(sys.argv[:1])
 RESULTS: list[tuple[str, bool, str]] = []
@@ -47,7 +48,7 @@ def wait_until(fn, timeout=120.0):
         try:
             if fn():
                 return True
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 — harness probe
             pass
         _t.sleep(0.02)
     return False
@@ -58,7 +59,6 @@ def main() -> int:
     from pathlib import Path
     tmpdir = Path(tempfile.mkdtemp(prefix="sm_probe_"))
 
-    import test_mock as TM
     import src.business.followup as _bfu
     import src.ui.followup as _fu
     _fu._BASE = tmpdir

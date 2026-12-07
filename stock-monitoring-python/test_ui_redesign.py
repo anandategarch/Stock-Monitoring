@@ -6743,10 +6743,10 @@ def main():
         _day_of as _day34,
     )
     from src.ui.doc_codes import (
-        ri_balancing_docs as _rbd34,
+        _shift_period as _shp34,
     )
     from src.ui.doc_codes import (
-        _shift_period as _shp34,
+        ri_balancing_docs as _rbd34,
     )
     from src.ui.in_selisih_view import _ri_balancing as _rib34
     from src.ui.in_selisih_view import _ri_balancing_by_date as _rbd34d

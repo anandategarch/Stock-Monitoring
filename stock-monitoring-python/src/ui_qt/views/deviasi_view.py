@@ -105,10 +105,9 @@ def _rank_heat_bg(value, col_name: str):
     if t >= 1.0:
         return None
     r0, g0, b0 = _RANK_HEAT_START
-    return "#{:02x}{:02x}{:02x}".format(
-        round(r0 + (255 - r0) * t),
-        round(g0 + (255 - g0) * t),
-        round(b0 + (255 - b0) * t))
+    return f"#{round(r0 + (255 - r0) * t):02x}" \
+           f"{round(g0 + (255 - g0) * t):02x}" \
+           f"{round(b0 + (255 - b0) * t):02x}"
 
 
 def _cek_row_color(cek_raw: str):

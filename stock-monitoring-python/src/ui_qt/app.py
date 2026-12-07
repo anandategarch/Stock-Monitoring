@@ -371,8 +371,9 @@ class MainWindow(QMainWindow):
             return
         # gate config (parity Tk _refresh_dialog: config wajib ada &
         # terbaca — tanpa itu tak ada sumber utk discan)
-        from .shared import config_path as _cfg_path
         from src.config import Config
+
+        from .shared import config_path as _cfg_path
         if not _cfg_path().exists():
             QMessageBox.critical(
                 self, "Config Tidak Ada",
@@ -414,6 +415,7 @@ class MainWindow(QMainWindow):
         lalu jalankan ulang (parity Tk _refresh_sources v3.9.37 +
         guard audit 66 #4: cache TIDAK dibuang bila pipeline hidup)."""
         from PySide6.QtWidgets import QMessageBox
+
         from src.business.widgets_base import fmt_int_id
         from src.pipeline.helpers import read_cache_invalidate
         if self.ctx.is_running or not self._can_refresh_now():

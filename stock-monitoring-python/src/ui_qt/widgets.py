@@ -13,12 +13,11 @@ Inti:
 - ``FilterHeader(QHeaderView)`` + ``_HeaderFilterMenu`` — filter nilai
   per kolom (parity ⧩ popup Tk: daftar nilai + jumlah, cari, pilih
   semua/hanya ini; multi-pilih match-exact nilai TERFORMAT).
-- ``Card``, ``KpiCard``, ``WLabel``, ``icon_header``, ``StatusChip``,
-  ``EmptyState``, ``busy_feedback``.
+- ``Card``, ``KpiCard``, ``WLabel``, ``icon_header``,
+  ``EmptyState``.
 """
 from __future__ import annotations
 
-import contextlib
 import math
 import re
 import time
@@ -121,22 +120,6 @@ def icon_header(text: str, icon_name: str = "info", parent=None,
     return row
 
 
-class StatusChip(QFrame):
-    """Chip kecil berwarna (fg/bg inline QSS)."""
-
-    def __init__(self, text: str, fg: str, bg: str, parent=None) -> None:
-        super().__init__(parent)
-        self.setFixedHeight(22)
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(10, 0, 10, 0)
-        lbl = QLabel(text)
-        lbl.setStyleSheet(
-            f"color: {fg}; background: transparent; font-weight: 600;")
-        lay.addWidget(lbl)
-        self.setStyleSheet(
-            f"background: {bg}; border-radius: 11px; border: none;")
-
-
 class EmptyState(QWidget):
     """State kosong (judul + subjudul + aksi opsional)."""
 
@@ -179,22 +162,12 @@ class EmptyState(QWidget):
         lay.addStretch(1)
 
 
-@contextlib.contextmanager
-def busy_feedback(status_cb: Callable[[str, str], None] | None = None,
-                  label: str = "Memproses"):
-    """Kursor sibuk + status selama kerja sinkron berat (pola Waste)."""
-    t0 = time.perf_counter()
-    QGuiApplication.setOverrideCursor(Qt.CursorShape.BusyCursor)
-    if status_cb:
-        status_cb(f"⏳ {label} …", "running")
-    try:
-        QApplication.processEvents()
-        yield
-    finally:
-        QGuiApplication.restoreOverrideCursor()
-        if status_cb:
-            status_cb(f"✓ {label} ({(time.perf_counter() - t0) * 1000:.0f} ms)",
-                      "done")
+# v3.23.17 — DEAD CODE DIHAPUS (user: "pastikan dead code terhapus
+# juga") — StatusChip (chip fg/bg, 0 pemanggil) + busy_feedback
+# (contextmanager kursor-sibuk, 0 pemanggil; jalur beban sinkron kini
+# pakai _busy_on/_busy_off lokal view + indikator indeterminate proses
+# v3.23.6). Hanya definisi + sebutan docstring modul — tak pernah
+# diimpor/dipanggil di seluruh repo (bukti grep ekakta).
 
 
 # ============================================================

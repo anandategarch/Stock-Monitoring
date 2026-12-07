@@ -18,10 +18,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from src.ui_qt._qtbootstrap import ensure_qt_system_libs
+
 ensure_qt_system_libs()
 
-from PySide6.QtCore import QTimer  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication
 
 _QAPP = QApplication.instance() or QApplication(sys.argv[:1])
 RESULTS: list = []
@@ -47,7 +48,7 @@ def wait_until(fn, timeout=180.0):
         try:
             if fn():
                 return True
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 — harness probe
             pass
         _t.sleep(0.02)
     return False
@@ -119,7 +120,7 @@ def main() -> int:
     spin(30)
     check("A1: dialog scan file sumber (baris > 0)",
           dlg._table.rowCount() > 0, f"rows={dlg._table.rowCount()}")
-    chg = [i for i, e in enumerate(dlg._entries if hasattr(dlg, '_entries') else []  # noqa: E501
+    chg = [i for i, e in enumerate(dlg._entries if hasattr(dlg, '_entries') else []
              ) if e["changed"]]
     check("B1: file yang DISENTUH ditandai berubah + tercentang",
           len(chg) == 1 and chg[0] in dlg._checked,
@@ -146,7 +147,7 @@ def main() -> int:
     spin(20)
 
     # --- (C) invalidasi selektif + re-run ------------------------------
-    n_before = _H.read_cache_invalidate(None)  # bersihkan semua dulu
+    _H.read_cache_invalidate(None)  # bersihkan semua dulu
     # isi ulang via run #2 TANPA refresh → cache terisi lagi
     done_res.clear()
     # run #2 juga perlu timestamp (pola _start)
@@ -206,7 +207,7 @@ def main() -> int:
     # --- gate: pipeline hidup → tolak (cache tak dibuang) ---------------
     win.ctx.is_running = True
     _e5, _f5, _h5, _m5 = _H.read_cache_stats()
-    from PySide6.QtWidgets import QMessageBox  # noqa: E402
+    from PySide6.QtWidgets import QMessageBox
     _orig_info = QMessageBox.information
     called_info: list = []
     QMessageBox.information = staticmethod(

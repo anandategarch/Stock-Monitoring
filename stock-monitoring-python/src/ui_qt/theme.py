@@ -94,12 +94,6 @@ def set_current_font_px(px: int) -> None:
     _CURRENT_PX = max(8, min(28, int(px)))
 
 
-def font_scale() -> float:
-    """Faktor skala zoom aktif (1.0 = 100%) — basis penskalaan token
-    padding/ikon/tinggi-baris (v3.23.7)."""
-    return _CURRENT_PX / UI_FONT_PX
-
-
 def _kv(v: int, k: float) -> int:
     """Skala token px proporsional (k=1 → identik; min 0)."""
     return v if k == 1.0 else max(0, round(v * k))
