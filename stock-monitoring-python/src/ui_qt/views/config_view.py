@@ -157,8 +157,12 @@ class ConfigViewQt(QWidget):
         b_browse.clicked.connect(self._browse)
         row.addWidget(b_browse)
         b_reload = QPushButton("↻ Reload Config")
-        b_reload.setToolTip("Baca ulang config.json ke form (buangkan "
-                            "perubahan yang belum disimpan)")
+        b_reload.setToolTip(
+            "Baca ulang config.json ke form (buangkan perubahan yang "
+            "belum disimpan). v3.23.16: mapping 'KategoriManual' yang "
+            "diedit manual di config.json LANGSUNG diterapkan ke tab "
+            "aktif (deviasi GR/PCS · pivot · nominal · rekap selisih IN) "
+            "— tanpa re-run pipeline — setelah tombol ini ditekan.")
         b_reload.clicked.connect(self._load_current)
         row.addWidget(b_reload)
         b_save = QPushButton("💾 Simpan Config")
@@ -749,6 +753,31 @@ class ConfigViewQt(QWidget):
             install_iid_tooltip(
                 self._info, lambda iid: full_of.get(iid, ""))
             self._refresh_kategori_manual_card()
+            # v3.23.16 — FIX "manual key tidak ngelink" (user: "di "
+            # "config misal aku ketik manual key ... untuk tab deviasi "
+            # "gr dan deviasi pcs kenapa seperti tidak ngelink"): "
+            # "KategoriManual yang diedit MANUAL di config.json kini "
+            # "LIVE-DITERAPKAN saat config dimuat ulang (tombol ↻ Reload "
+            # "Config — parity instant-apply tombol 🎯 Identifikasi: "
+            # "mutasi KATEGORI append1_df in-place + notify SEMUA view "
+            # "ber-kategori). Dulu: mapping baru tampil di daftar kanan, "
+            # "TETAPI kolom Kategori (app) tab 📦/🧩 dsb. tetap nilai lama "
+            # "sampai pipeline di-run ulang — persis keluhan "
+            # "'tidak ngelink'. Saat startup (tanpa data) apply_live "
+            # "no-op 0 baris.
+            try:
+                n_applied = self._apply_kategori_manual_live()
+            except Exception:
+                _LOG.exception("live-apply KategoriManual saat reload gagal")
+                n_applied = 0
+            if n_applied:
+                self.ctx.log(
+                    f"[KATEGORI MANUAL] Config dimuat ulang — "
+                    f"{n_applied:,} baris KATEGORI langsung diterapkan "
+                    "ke tampilan aktif")
+                self.ctx.set_status(
+                    f"✓ Config dimuat ulang · {n_applied:,} baris "
+                    "kategori manual diterapkan", "done")
         except Exception as e:
             warn_box(self, "Config", f"Gagal membaca config.json: {e}")
 
