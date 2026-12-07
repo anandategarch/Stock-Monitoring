@@ -47,12 +47,12 @@ awal — klik = daftarkan pasangan shift ke daftar ☑ (asal 'RADAR';
 snapshot so/sistem/deviasi per H dari frame — pola snap deviasi_view);
 ☑ LEVEL PASANGAN (entri lama GR/PCS/IMPOR ber-pasangan-sama ikut
 menandai — isolasi satuan GR↔PCS tetap; mirror v3.12.3 deviasi_view);
-uncek DIKONFIRMASI (jaga-jaga klik tak sengaja — pola _confirm_
-unfollow); listener store → sel ✓ radar ikut sinkron saat toggle dari
-tab mana pun.
+v3.23.23 — uncek LANGSUNG mengeluarkan (popup konfirmasi dihapus —
+user: "Harusnya untuk hapus follow up"); listener store → sel ✓ radar
+ikut sinkron saat toggle dari tab mana pun.
 """
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 import pandas as pd
 
@@ -336,8 +336,8 @@ class AnomaliRadarView(RadarEngineMixin, tk.Frame):
               "PO, BM, est nominal)"), "#475569"),
             # v3.18.2 — kolom ✓ (pola legenda ✓ tab 📦/🧩 v3.12.3).
             (("✓ = tambah/keluarkan daftar pantauan (tab Follow Up; "
-              "☑ = baris/pasangan sudah masuk daftar — uncek ada "
-              "konfirmasi)"), "#475569"),
+              "☑ = baris/pasangan sudah masuk daftar — uncek LANGSUNG "
+              "mengeluarkan)"), "#475569"),
         ])
         legend.pack(fill="x", padx=12, pady=(6, 0))
         self._legend = legend   # v3.18.2 — chip ✓ dibaca test/legenda
@@ -688,7 +688,8 @@ class AnomaliRadarView(RadarEngineMixin, tk.Frame):
 
     # ------------------------------------------------------------------
     # ✓ FOLLOW-UP (v3.18.2 — pola deviasi_view: klik sel ✓ = daftar/
-    # keluar; ☑ level PASANGAN; uncek dikonfirmasi; listener store)
+    # keluar; ☑ level PASANGAN; listener store; v3.23.23 — uncek
+    # LANGSUNG mengeluarkan tanpa popup konfirmasi)
     # ------------------------------------------------------------------
     @staticmethod
     def _pair_key_parts(snap: dict) -> tuple[str, str, str]:
@@ -729,31 +730,6 @@ class AnomaliRadarView(RadarEngineMixin, tk.Frame):
                     out.append(k)
         return out
 
-    def _confirm_unfollow(self, snap: dict, n_ent: int) -> bool:
-        """Konfirmasi sebelum mengeluarkan (pola deviasi_view v3.12.3):
-        return True = lanjut hapus; False = batal. Opt-out programmatic:
-        ``view.confirm_unfollow = False``."""
-        if not self.confirm_unfollow:
-            return True
-        extra = (f"\n({n_ent} entri lama pasangan ini ikut terhapus)"
-                 if n_ent > 1 else "")
-        try:
-            return messagebox.askyesno(
-                "Keluarkan dari daftar Follow Up?",
-                "Keluarkan baris ini dari daftar ☑ Follow Up?\n\n"
-                f"Resto : {snap.get('resto', '')}\n"
-                f"Barang : {snap.get('barang', '')}{extra}\n\n"
-                "Klik Tidak bila centang ini lepas tanpa sengaja — "
-                "baris tetap dipantau.\n"
-                "Daftar yang terhapus masih bisa dipulihkan lewat "
-                "📥 Impor Excel di tab ☑ Follow Up (bila ada file "
-                "export).",
-                parent=self.winfo_toplevel())
-        except tk.TclError:
-            return True
-
-    confirm_unfollow: bool = True
-
     def _on_tree_click(self, event):
         """Klik sel ✓ = toggle follow-up (pola deviasi_view._on_tree_click:
         identifikasi kolom by NAME — bukan posisi display)."""
@@ -773,15 +749,10 @@ class AnomaliRadarView(RadarEngineMixin, tk.Frame):
         if not fp or snap is None:
             return
         keys = self._pair_matched_keys(snap, self._pair_key_index())
+        # v3.23.23 — KONFIRMASI UNCEK DIHAPUS (user: "Harusnya untuk
+        # hapus follow up") — uncek LANGSUNG mengeluarkan tanpa popup
+        # (sapuan entri pasangan-sama tetap utuh).
         if keys:
-            if not self._confirm_unfollow(snap, len(keys)):
-                try:
-                    self.status_var.set(
-                        "Batal — baris tetap di daftar ☑ Follow Up "
-                        f"(total {len(self.store)} baris)")
-                except tk.TclError:
-                    pass
-                return
             for k in keys:
                 self.store.toggle(k, snap)
             checked_now = bool(self._pair_matched_keys(

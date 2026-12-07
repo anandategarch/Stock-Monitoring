@@ -486,13 +486,13 @@ from tkinter import ttk
 
 # ============================================================================
 # (v3.12.3) §103 PRE-FLIGHT — stub messagebox DEVIASI VIEW (auto-Ya).
-# Konfirmasi uncek ✓ tab 📦/🧩 (v3.12.3 _confirm_unfollow) memakai
-# messagebox.askyesno NATIVE — di Xvfb tanpa interaksi itu MEM-BLOCK
-# seluruh suite (dialog modal menunggu klik yang tak pernah datang).
-# BINDING modul deviasi_view diganti stub (BUKAN mutasi objek
-# tkinter.messagebox global — modul lain tak terpengaruh; pola patch
-# §18/§30): askyesno → auto-Ya + rekaman calls; §103 membalik `result`
-# per-kasus utk menguji jalur 'Tidak' (batal) dan memeriksa argumen.
+# v3.23.23 — popup konfirmasi uncek DIHAPUS (user: "Harusnya untuk
+# hapus follow up") → askyesno tak lagi dipanggil deviasi_view; stub
+# tetap dipasang sebagai trip-wire Xvfb (jika jalur askyesno muncul
+# lagi di modul itu, suite tak mem-block; §103-D kini memakai
+# rekaman calls sebagai BUKTI dialog TIDAK dipanggil). Binding modul
+# deviasi_view diganti stub (BUKAN mutasi tkinter.messagebox global —
+# pola patch §18/§30).
 # ============================================================================
 import src.ui.deviasi_view as _dvm103
 from src.ui.app import APP_VERSION, StockMonitorApp
@@ -21889,6 +21889,50 @@ def main():
               (str(Path(_tmp94e) / "nope"), (2026, 9), 1)) == []
           and _abp94(None) == []
           and _abp94((_tmp94e, (2026, 99), 1)) == [])
+    # ---- (E7 v3.23.23) fallback TOLERAN + normalisasi folder --------
+    # user: "Auto File Deviasi Bulan Lalu cek kenapa tidak bisa dan
+    # muncul file tidak ada" — nama canonical ketat tak ketemu → scan
+    # per-token: bulan lengkap/singkat + tahun 4/2-digit DI MANA PUN.
+    _tmp94e2 = _tf94.mkdtemp(prefix="t94_devbulan_toleran_")
+    for _nm94t in ("22.OKT 2026.xlsx", "23.NOV 26.xlsx",
+                   "laporan 19.juli 2026 FINAL.xlsx", "readme.txt"):
+        (Path(_tmp94e2) / _nm94t).write_text("x", encoding="utf-8")
+    _p94t = [Path(p).name for p in
+             _abp94((_tmp94e2, (2026, 12), 5))]
+    check("(v3.23.23) §94-E7a FALLBACK TOLERAN: bulan SINGKAT "
+          "(OKT/NOV) + tahun 4-digit / 2-digit stand-alone ('26) + "
+          "prefix hilang ('laporan 19.juli 2026 FINAL') semua cocok — "
+          "urut kronologis JUL·OKT·NOV",
+          _p94t == ["laporan 19.juli 2026 FINAL.xlsx",
+                    "22.OKT 2026.xlsx", "23.NOV 26.xlsx"],
+          f"got {_p94t}")
+    check("(v3.23.23) §94-E7b prioritas: kandidat canonical & skor — "
+          "prefix 12+m (+2) + nama bulan LENGKAP (+2) menang atas "
+          "kandidat singkat/tanpa-prefix; ext .xlsx menang atas .xls",
+          # folder E1 (canonical) TIDAK berubah walau toleran aktif —
+          # canonical menang mutlak (zero-regression E1 di atas).
+          [Path(p).name for p in _abp94((_tmp94e, (2026, 9), 1))]
+          == ["20.AGUSTUS 2026.xlsx"],
+          f"got {[Path(p).name for p in _abp94((_tmp94e, (2026, 9), 1))]}")
+    from src.ui.deviasi_file import norm_dev_folder as _ndf94
+    check("(v3.23.23) §94-E7c norm_dev_folder: kutip tepi + spasi + "
+          "backslash/slash ekor dibersihkan (folder NYATA tak lagi "
+          "dianggap 'tidak ada' gara-gara kosmetik path); "
+          "idempoten + None/'' → ''",
+          _ndf94('  "C:\\KERJA\\DATA BASE DEVIASI\\DEVIASI_BULANAN\\"  ')
+          == "C:\\KERJA\\DATA BASE DEVIASI\\DEVIASI_BULANAN"
+          and _ndf94(_ndf94("C:/X/Y/")) == "C:/X/Y"
+          and _ndf94(None) == "" and _ndf94("") == ""
+          and _ndf94("'C:\\X'") == "C:\\X",
+          "norm_dev_folder unit")
+    _p94n = [Path(p).name for p in
+             _abp94((_tmp94e + os.sep, (2026, 9), 2))]
+    check("(v3.23.23) §94-E7d folder BER-PEMISAH EKOR (trailing "
+          "\\/) tetap lolos via normalisasi internal "
+          "auto_bulanan_paths (dulu isdir() gagal → [])",
+          _p94n == ["19.JULI 2026.xlsx", "20.AGUSTUS 2026.xlsx"],
+          f"got {_p94n}")
+
     # v3.11.30 — E3..E6 era komparasi (maybe_auto_load_last) DIHAPUS
     # bersama view-nya; padanannya kini app-level: mode 'auto' +
     # _auto_load_lalu → _load_lalu_paths (dipakai §95-D7/D8).
@@ -23747,9 +23791,8 @@ def main():
               dv.tree.set(_iid103, "✓") == "☑",
               f"got {dv.tree.set(_iid103, '✓')!r}")
 
-        # ---- (D) uncek + dialog 'Tidak' → BATAL ----------------------
+        # ---- (D) uncek LANGSUNG hapus (v3.23.23 popup dihapus) ------
         _mb103.calls.clear()
-        _mb103.result = False
         _bbox103 = dv.tree.bbox(_iid103)
         check("(v3.12.3) §103 prasyarat: bbox baris tersedia",
               bool(_bbox103))
@@ -23760,42 +23803,16 @@ def main():
             ev103.y = _bbox103[1] + _bbox103[3] // 2
             dv._on_tree_click(ev103)
             root.update()
-            check("(v3.12.3) §103-D uncek + jawaban 'Tidak' → BATAL: "
-                  "dialog dipanggil TEPAT 1×, entri IMPOR tetap di "
-                  "store, sel tetap ☑, status 'Batal' (jaga-jaga klik "
-                  "tak sengaja — user)",
-                  len(_mb103.calls) == 1
-                  and _fpimp103 in store.rows
-                  and dv.tree.set(_iid103, "✓") == "☑"
-                  and "Batal" in dv.status_var.get(),
-                  f"calls={len(_mb103.calls)} n={len(store.rows)} "
-                  f"cell={dv.tree.set(_iid103, '✓')!r} "
-                  f"st={dv.status_var.get()!r}")
-
-            # ---- (I) argumen dialog --------------------------------
-            _a103, _k103 = _mb103.calls[-1]
-            check("(v3.12.3) §103-I dialog: judul menyebut 'Keluarkan "
-                  "dari daftar Follow Up' + isi memuat Resto & Barang "
-                  "baris + parent = toplevel view",
-                  "Follow Up" in str(_a103[0])
-                  and _r103 in str(_a103[1])
-                  and _b103 in str(_a103[1])
-                  and _k103.get("parent") is dv.winfo_toplevel(),
-                  f"title={_a103[0]!r} parent={_k103.get('parent')!r}")
-
-            # ---- (E) uncek + dialog 'Ya' → hapus --------------------
-            _mb103.result = True
-            dv._on_tree_click(ev103)
-            root.update()
-            check("(v3.12.3) §103-E uncek + jawaban 'Ya' → entri IMPOR "
-                  "terhapus (pasangan keluar daftar; daftar kini "
-                  "kosong → pesan 'Dikeluarkan — daftar Follow Up "
-                  "kosong'), sel ☐ (tanpa dialog ke-2)",
-                  _fpimp103 not in store.rows
+            check("(v3.23.23) §103-D uncek LANGSUNG mengeluarkan TANPA "
+                  "popup (user: 'Harusnya untuk hapus follow up') — "
+                  "entri IMPOR terhapus, sel ☐, status Keluar/, "
+                  "dialog TIDAK pernah dipanggil (stub trip-wire 0 call)",
+                  len(_mb103.calls) == 0
+                  and _fpimp103 not in store.rows
                   and dv.tree.set(_iid103, "✓") == "☐"
                   and ("Keluar" in dv.status_var.get()
                        or "Dikeluarkan" in dv.status_var.get()),
-                  f"n={len(store.rows)} "
+                  f"calls={len(_mb103.calls)} n={len(store.rows)} "
                   f"cell={dv.tree.set(_iid103, '✓')!r} "
                   f"st={dv.status_var.get()!r}")
 
@@ -23814,19 +23831,20 @@ def main():
                   f"calls={len(_mb103.calls)} n={len(store.rows)} "
                   f"cell={dv.tree.set(_iid103, '✓')!r}")
 
-            # ---- (H) opt-out programmatic ---------------------------
-            _mb103.calls.clear()
-            dv.confirm_unfollow = False
-            dv._on_tree_click(ev103)   # uncek LANGSUNG tanpa konfirmasi
-            root.update()
-            dv.confirm_unfollow = True
-            check("(v3.12.3) §103-H opt-out confirm_unfollow=False → "
-                  "uncek langsung tanpa dialog (pintu programmatic/"
-                  "test), entri terhapus + sel ☐",
-                  len(_mb103.calls) == 0
-                  and _fp103 not in store.rows
-                  and dv.tree.set(_iid103, "✓") == "☐",
-                  f"calls={len(_mb103.calls)} n={len(store.rows)}")
+            # ---- (H) v3.23.23: popup & opt-out confirm_unfollow -------
+            # DIHAPUS bersama _confirm_unfollow (D = kontrak baru: uncek
+            # tanpa dialog, sapuan pair tetap utuh).
+            check("(v3.23.23) §103-H dead-code dibongkar: attribute "
+                  "confirm_unfollow & method _confirm_unfollow LENYAP "
+                  "dari view (bukan cuma tak dipanggil)",
+                  not hasattr(dv, "confirm_unfollow")
+                  and not hasattr(dv, "_confirm_unfollow"),
+                  f"confirm={hasattr(dv, 'confirm_unfollow')} "
+                  f"method={hasattr(dv, '_confirm_unfollow')}")
+
+            # ---- (E/I v3.12.3) dialog 'Tidak'/'Ya' + argumen dialog ----
+            # DIHAPUS v3.23.23: dialog tidak ada lagi — D meng-cover
+            # hapus-langsung + sel ☐ + status Keluar/Dikeluarkan.
 
         # ---- (G) jalur LISTENER: notify_changed → ☑ tanpa render ----
         _gen103 = dv._render_gen
@@ -25123,43 +25141,37 @@ def main():
               and any(s.get("asal") == "RADAR"
                       for s in _store110.rows.values()),
               f"n={len(_store110)}")
-        # B3 — uncek menyapu SEMUA entri pasangan-sama (GR + RADAR)
-        # + dialog dikonfirmasi (stub askyesno auto-Ya — pola §103).
+        # B3 — v3.23.23: uncek LANGSUNG menyapu SEMUA entri pasangan-sama
+        # (GR + RADAR) TANPA dialog (popup konfirmasi dihapus — user:
+        # "Harusnya untuk hapus follow up"; messagebox sudah tak diimpor
+        # modul radar — bukti dead-code dibongkar).
         import src.ui.anomali_radar_view as _arv110
-        _calls110: list = []
+        _has_mb110 = hasattr(_arv110, "messagebox")
+        _has_confirm110 = hasattr(_rv110, "_confirm_unfollow")
+        _keys110 = _rv110._pair_matched_keys(
+            _snap110, _rv110._pair_key_index())
 
-        class _MB110:
-            def askyesno(self, *a, **kw):
-                _calls110.append((a, kw))
-                return True
+        class _Ev110:
+            pass
 
-        _orig_mb110 = _arv110.messagebox
-        _arv110.messagebox = _MB110()
-        try:
-            _keys110 = _rv110._pair_matched_keys(
-                _snap110, _rv110._pair_key_index())
-
-            class _Ev110:
-                pass
-
-            _ev110 = _Ev110()
-            _ev110.widget = _rv110.tree
-            _bb110 = _rv110.tree.bbox(_iid110)
-            _ev110.x = _bb110[0] + 8
-            _ev110.y = _bb110[1] + _bb110[3] // 2
-            _rv110._on_tree_click(_ev110)
-            root.update()
-        finally:
-            _arv110.messagebox = _orig_mb110
-        check("(v3.18.2) §110-B3: uncek DIKONFIRMASI (askyesno — judul "
-              "'Keluarkan dari daftar Follow Up?') + menyapu SEMUA entri "
-              "pasangan-sama (GR + RADAR) → sel ☐ + store kosong utk "
-              "pasangan",
-              bool(_calls110)
-              and len(_store110) == 0
+        _ev110 = _Ev110()
+        _ev110.widget = _rv110.tree
+        _bb110 = _rv110.tree.bbox(_iid110)
+        _ev110.x = _bb110[0] + 8
+        _ev110.y = _bb110[1] + _bb110[3] // 2
+        _rv110._on_tree_click(_ev110)
+        root.update()
+        check("(v3.23.23) §110-B3: uncek LANGSUNG mengeluarkan TANPA "
+              "dialog + menyapu SEMUA entri pasangan-sama (GR + RADAR) "
+              "→ sel ☐ + store kosong utk pasangan + dead-code "
+              "dibongkar (messagebox & _confirm_unfollow lenyap)",
+              len(_store110) == 0
               and _rv110.tree.set(_iid110, "✓") == "☐"
-              and _calls110[0][1].get("parent") is _rv110.winfo_toplevel(),
-              f"calls={len(_calls110)} n={len(_store110)}")
+              and bool(_keys110)
+              and not _has_mb110
+              and not _has_confirm110,
+              f"n={len(_store110)} keys={len(_keys110)} "
+              f"mb={_has_mb110} confirm={_has_confirm110}")
         # B4 — listener store: toggle dari 'tab lain' menyinkronkan sel ✓
         # radar tanpa re-render (pola _refresh_check_cells deviasi_view).
         _gen110 = len(_rv110.tree.get_children(""))
@@ -25182,9 +25194,12 @@ def main():
             for _w110 in _chip110.winfo_children():
                 if isinstance(_w110, tk.Label):
                     _leg110.append(_w110.cget("text"))
-        check("(v3.18.2) §110-B5: legenda radar memuat chip '✓' "
-              "(tambah/keluarkan daftar pantauan — konfirmasi uncek)",
+        check("(v3.23.23) §110-B5: legenda radar memuat chip '✓' "
+              "(tambah/keluarkan daftar pantauan — uncek LANGSUNG "
+              "mengeluarkan, teks v3.23.23)",
               any(_t110.startswith("✓ = tambah/keluarkan")
+                  and "LANGSUNG mengeluarkan" in _t110
+                  and "konfirmasi" not in _t110
                   for _t110 in _leg110),
               f"got {[t for t in _leg110 if '✓' in t]}")
         _top110.destroy()
@@ -26443,9 +26458,10 @@ def main():
     from src.ui.pivot_view import PivotTableView as _PV120
 
     check("(v3.23.21) §120-A6: GROWTH_BASIS_CHOICES kanonik "
-          "('kemarin','mean','median') — 'kemarin' default & validasi "
-          "nilai tak dikenal jatuh ke sana",
-          _GBC120 == ("kemarin", "mean", "median"))
+          "('kemarin','tgl1','mean','median') — 'kemarin' default-"
+          "engine & validasi nilai tak dikenal jatuh ke sana (v3.23.23 "
+          "+ 'tgl1' — user: 'hitun dari tgl 1')",
+          _GBC120 == ("kemarin", "tgl1", "mean", "median"))
 
     # ---- (A) helper murni: _compute_growth_vs_baseline --------------
     def _mx120(vals):
@@ -26517,6 +26533,40 @@ def main():
     check("(v3.23.21) §120-A5: item TANPA baris 3.DEVIASI (KeyError) → "
           "SEMUA NaN (mirror _compute_growth)",
           len(_gn120) == 1 and pd.isna(_gn120.iloc[0]))
+
+    # ---- (A7 v3.23.23) helper tgl1: baseline per bulan ---------------
+    def _mxn120(vals, cols):
+        return pd.DataFrame(
+            [vals], index=pd.MultiIndex.from_tuples([("B", "3.DEVIASI")]),
+            columns=cols)
+    _tgl120 = [-27, -26, -25, 1, 2, 3, 4]
+    _gT120 = _PV120._compute_growth_vs_baseline(
+        _mxn120([100.0, 150.0, 75.0, 50.0, 100.0, 25.0, 25.0],
+                _tgl120), "B", _tgl120, "tgl1")
+    check("(v3.23.23) §120-A7a: tgl1 BLOK CAMPURAN — baseline blok "
+          "negatif = tanggal TERAWAL blok itu (-25 = hari 25•, nilai "
+          "75; -27/-26 = +33,3%/+100%) & baseline blok berjalan = tgl 1 "
+          "(nilai 50; t1 0% · t2 +50% · t3/t4 −50%) — "
+          "kolom tgl 1 TAK lagi kosong (user: 'hitun dari tgl 1')",
+          abs(_gT120[-27] - (100.0 - 75.0) / 75.0 * 100) < 1e-9
+          and abs(_gT120[-26] - (150.0 - 75.0) / 75.0 * 100) < 1e-9
+          and abs(_gT120[-25] - 0.0) < 1e-9
+          and abs(_gT120[1] - 0.0) < 1e-9
+          and abs(_gT120[2] - (100.0 - 50.0) / 50.0 * 100) < 1e-9
+          and abs(_gT120[3] - (25.0 - 50.0) / 50.0 * 100) < 1e-9
+          and abs(_gT120[4] - (25.0 - 50.0) / 50.0 * 100) < 1e-9,
+          f"got {_gT120.tolist()}")
+    _gTz120 = _PV120._compute_growth_vs_baseline(
+        _mxn120([0.0, 10.0], [1, 2]), "B", [1, 2], "tgl1")
+    _gTf120 = _PV120._compute_growth_vs_baseline(
+        _mxn120([40.0, 80.0], [5, 6]), "B", [5, 6], "tgl1")
+    check("(v3.23.23) §120-A7b: tgl1 PEMBAGI-0 (tgl 1 |Dev|=0 → "
+          "0-0=0,0% · ≠0=NaN) & FALLBACK tgl 1 tak ada di "
+          "data (mulai tgl 5) → baseline tanggal TERAWAL bulan "
+          "itu (5: 0% · 6: +100%)",
+          _gTz120[1] == 0.0 and pd.isna(_gTz120[2])
+          and _gTf120[5] == 0.0 and abs(_gTf120[6] - 100.0) < 1e-9,
+          f"z={_gTz120.tolist()} f={_gTf120.tolist()}")
 
     # ---- (B) payload routing via engine Tk (state dict) -------------
     def _r120(barang, jenis, t, nilai):
@@ -26613,6 +26663,19 @@ def main():
           "METRICS resto membuang growth/COM)",
           _growth_vals120(_pl120f) is None
           and "growth vs" not in _pl120f["status"])
+
+    # (B7 v3.23.23) TGL1 — baseline tgl 1 (nilai 100):
+    # t1 0,0% · t2 +50,0% · t3/t4 −25,0% + segmen status.
+    _pl120g = _p120._compute_payload(_st120(growth_basis="tgl1"))
+    check("(v3.23.23) §120-B7: basis TGL1 → (0,0% · +50,0% · "
+          "−25,0% · −25,0%) — baseline |Dev| TANGGAL 1 "
+          "(kolom pertama TAK lagi '' — beda vs kemarin) + status "
+          "'· growth vs tgl 1' + filters membawa key",
+          _growth_vals120(_pl120g)
+          == ["0,0%", "+50,0%", "-25,0%", "-25,0%"]
+          and "growth vs tgl 1" in _pl120g["status"]
+          and _pl120g["filters"].get("growth_basis") == "tgl1",
+          f"vals={_growth_vals120(_pl120g)}")
     _p120.destroy()
     root.update()
 
@@ -26629,7 +26692,10 @@ def main():
           and "RATA-RATA |Dev|" in _gnt120({"growth_basis": "mean"})
           and "MEDIAN |Dev|" in _gnt120({"growth_basis": "median"})
           and "baseline seluruh tanggal" in _gnt120(
-              {"growth_basis": "mean"}))
+              {"growth_basis": "mean"})
+          and "TGL 1 BULAN" in _gnt120({"growth_basis": "tgl1"})
+          and "kolom tgl 1 = 0%" in _gnt120(
+              {"growth_basis": "tgl1"}))
 
     print("\n== 121. (v3.23.22) Export pivot pilihan multi-metrik "
           "(filter_pivot_rows_for_export — kontrak unit) ==")

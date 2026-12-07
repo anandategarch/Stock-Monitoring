@@ -65,6 +65,46 @@ _BULAN_NAME = {
 }
 
 
+def norm_dev_folder(folder) -> str:
+    """v3.23.23 — normalisasi path folder deviasi bulanan (user:
+    "Auto File Deviasi Bulan Lalu cek kenapa tidak bisa"): strip
+    spasi & TANDA KUTIP tepi (config diketik manual / copy-paste) +
+    PEMISAH direktori menggantung ('C:\\...\\' atau trailing '/' /
+    backslash) — tanpa ini os.path.isdir() gagal senyap padahal folder
+    NYATA ada. Idempoten; string kosong/None → ''."""
+    s = str(folder or "").strip()
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
+        s = s[1:-1].strip()
+    while s and s[-1] in ("\\", "/"):
+        s = s[:-1].rstrip()
+    return s
+
+
+def _scan_month_year(base: str):
+    """v3.23.23 — (bulan, tahun) dari TOKEN nama file (toleran):
+    bulan via NAMA bulan lengkap/singkatan (_BULAN_NUM — 'OKTOBER' /
+    'OKT' / 'AGUSTUS' / 'AGT'...), tahun via token 4-DIGIT (1990..2100)
+    PRIORITAS dulu, fallback token 2-digit standalone (bukan bagian
+    4-digit — token dipisah non-alfanumerik) → 2000+t. Ambil bulan
+    nama-PERTAMA + tahun TERAKHIR; tak lengkap → None."""
+    toks = [t for t in _BULAN_SPLIT_RE.split(base.upper()) if t]
+    month = None
+    for tok in toks:
+        if tok in _BULAN_NUM:
+            month = _BULAN_NUM[tok]
+            break
+    if month is None:
+        return None
+    years4 = [int(t) for t in toks
+              if t.isdigit() and len(t) == 4 and 1990 <= int(t) <= 2100]
+    if years4:
+        return (month, years4[-1])
+    years2 = [int(t) for t in toks if t.isdigit() and len(t) == 2]
+    if years2:
+        return (month, 2000 + years2[-1])
+    return None
+
+
 def bulan_mundur_list(period, jumlah) -> list:
     """v3.11.12 — daftar (tahun, bulan) N bulan MUNDUR dari period
     (urut KRONOLOGIS lama→baru; wrap tahun otomatis — Januari mundur
@@ -372,7 +412,10 @@ def auto_bulanan_paths(cfg) -> list:
 
     cfg = (folder, (tahun, bulan), jumlah):
       - folder    : path absolut folder DEVIASI_BULANAN (config key
-                    DeviasiBulananFolder; kartu ⚙️ Config);
+                    DeviasiBulananFolder; kartu ⚙️ Config); v3.23.23 —
+                    dinormalisasi dulu via norm_dev_folder (kutip tepi /
+                    spasi / backslash ekor tak lagi membuat folder
+                    "tidak ada" palsu);
       - (t, b)    : periode data BERJALAN (audit_result['period'] —
                     bulan lalu = b−1, wrap tahun);
       - jumlah    : 1..12 — berapa bulan mundur (user: "aku bisa
@@ -385,9 +428,19 @@ def auto_bulanan_paths(cfg) -> list:
     SEP=21, OKT=22, NOV=23, DES=24. Agustus (12+8=20) kebetulan match
     pattern lama "20." (backward-compat utk file lama). Case-insensitive
     (uppercase), ext .xlsx (prioritas) / .xlsm / .xls / .xlsb. Folder
-    tak ada / cfg invalid / 0 file → [] (degrade jujur)."""
+    tak ada / cfg invalid / 0 file → [] (degrade jujur).
+
+    v3.23.23 — FALLBACK TOLERAN (user: "kenapa tidak bisa dan muncul
+    file tidak ada"): bila nama CANONICAL tak ketemu, folder discan
+    ulang per-TOKEN — bulan via nama lengkap/singkatan (OKT/NOV/DES…)
+    + tahun 4-digit atau 2-digit stand-alone ('26) DI MANA PUN di nama
+    (mis. '22.OKT 2026.xlsx', 'OKTOBER 26.xlsx', 'DEVIASI 23.NOVEMBER
+    2026.xlsx' semua cocok). Prioritas kandidat toleran: canonical
+    prefix 12+m ada (+2) + nama bulan LENGKAP (+2); seri → file
+    pertama urut prioritas-ext. Kandidat canonical TETAP menang mutlak
+    (zero-regression folder yang penamaannya sudah benar)."""
     try:
-        folder = str(cfg[0])
+        folder = norm_dev_folder(str(cfg[0]))
         _period = cfg[1]
         tahun = int(_period[0])
         bulan = int(_period[1])
@@ -412,6 +465,7 @@ def auto_bulanan_paths(cfg) -> list:
          if os.path.splitext(n)[1].lower() in _ext_rank),
         key=lambda n: (_ext_rank[os.path.splitext(n)[1].lower()], n))
     by_base: dict = {}
+    norm_bases: list = []   # v3.23.23 — (base, path) utk fallback toleran
     for nm in names:
         base = os.path.splitext(nm)[0].strip().upper()
         # v3.11.50 — FIX audit #17: normalisasi whitespace internal (collapse
@@ -425,6 +479,18 @@ def auto_bulanan_paths(cfg) -> list:
         # tanpa spasi setelah titik; tapi ada juga "20. AGUSTUS 2026").
         base = re.sub(r"\.\s+", ".", base)
         by_base.setdefault(base, os.path.join(folder, nm))
+        norm_bases.append((base, os.path.join(folder, nm)))
+    # v3.23.23 — index toleran {(m, y): [(score, path), ...]}: score =
+    # prefix canonical 12+m (+2) + nama bulan LENGKAP (+2).
+    tol: dict = {}
+    for base, p in norm_bases:
+        my = _scan_month_year(base)
+        if my is None:
+            continue
+        m, y = my
+        score = (2 if f"{12 + m}." in base else 0) \
+            + (2 if _BULAN_NAME[m] in base else 0)
+        tol.setdefault((m, y), []).append((score, p))
     # v3.11.12 — daftar bulan via helper bersama bulan_mundur_list
     # (dipakai juga status kartu ⚙️ Config — transparansi bulan).
     out = []
@@ -443,4 +509,11 @@ def auto_bulanan_paths(cfg) -> list:
         p = by_base.get(want)
         if p:
             out.append(p)
+            continue
+        # v3.23.23 — fallback toleran: kandidat skor tertinggi; seri →
+        # urutan `names` (ext-priority lalu alfabetis) dipertahankan.
+        cands = tol.get((m, y)) or []
+        if cands:
+            best = max(c[0] for c in cands)
+            out.append(next(c[1] for c in cands if c[0] == best))
     return out   # kronologis lama → baru

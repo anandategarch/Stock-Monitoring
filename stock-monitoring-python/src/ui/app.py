@@ -4457,9 +4457,15 @@ class StockMonitorApp:
         v3.11.30 — TUJUAN KINI APP-LEVEL (tab 📋 Laporan/komparasi
         dihapus): parse di worker → self._lalu_file_df → kolom Dev.
         Bulan Lalu + analisa lalu-kini + popup Nominal aktif (tanpa
-        pindah tab)."""
-        folder = (getattr(self, "dev_bulanan_folder_var", None)
-                  and self.dev_bulanan_folder_var.get().strip()) or ""
+        pindah tab).
+        v3.23.23 — folder DINORMALISASI dulu (kutip/spasi/backslash
+        ekor — user: "Auto File Deviasi Bulan Lalu ... kenapa tidak
+        bisa") + pencarian TOLERAN di deviasi_file.auto_bulanan_paths
+        (bulan singkat / tahun 2-digit)."""
+        from src.business.deviasi_file import norm_dev_folder
+        folder = norm_dev_folder(
+            (getattr(self, "dev_bulanan_folder_var", None)
+             and self.dev_bulanan_folder_var.get()) or "")
         try:
             jumlah = int(self.dev_bulanan_jumlah_var.get())
         except (TypeError, ValueError):
@@ -4499,14 +4505,22 @@ class StockMonitorApp:
         with contextlib.suppress(Exception):
             paths = auto_bulanan_paths(cfg)
         if not paths:
+            # v3.23.23 — diagnostik: nama bulan dicari + fleksibilitas
+            # (pola toleran di deviasi_file — bukan cuma pattern ketat).
+            from src.business.deviasi_file import _BULAN_NAME as _bnm
+            from src.business.deviasi_file import bulan_mundur_list as _bml
+            _y, _m = int(period[0]), int(period[1])
+            _mm = _bml((_y, _m), jumlah)[:2]
+            _ex = " ".join(f"{12 + m}.{_bnm[m]}" for _, m in _mm)
             self._flash_devbulanan_status(
                 # v3.14.1 — FIX L-5: pattern v3.11.52 = prefix 12+bulan
                 # (JAN=13 … AGU=20 … DES=24 — '20.' lama hanya kebetulan
                 # benar utk Agustus; mirror deviasi_file.auto_bulanan_paths
                 # + docstring _dev_bulanan_load_now di atas).
-                "✗ Belum ada file '{12+bulan}.{BULAN} {TAHUN}' cocok di "
-                "folder itu untuk periode data — cek nama file / jumlah "
-                "bulan mundur.")
+                "✗ Belum ada file deviasi bulan lalu cocok di folder itu "
+                f"(dicari mis. {_ex}) — pencarian fleksibel: bulan "
+                "lengkap/singkat + tahun 4/2 digit; cek nama file / "
+                "jumlah bulan mundur.")
             return
         self._load_lalu_paths(paths, note="Manual: ")
         self._flash_devbulanan_status(
@@ -4533,6 +4547,13 @@ class StockMonitorApp:
         except (OSError, json.JSONDecodeError, ValueError):
             return None
         if not isinstance(folder, str) or not folder.strip():
+            return None
+        # v3.23.23 — normalisasi folder config (kutip/spasi/backslash
+        # ekor — mirror _dev_bulanan_load_now; folder NYATA tak lagi
+        # dianggap "tidak ada" gara-gara kosmetik path).
+        from src.business.deviasi_file import norm_dev_folder
+        folder = norm_dev_folder(folder)
+        if not folder:
             return None
         if not os.path.isdir(folder):
             return None
