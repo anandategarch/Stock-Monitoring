@@ -114,7 +114,7 @@ class StockDataFrameModel(QAbstractTableModel):
         set_row_key_column(name)        — kunci baris stabil utk highlight
         set_highlights(cells, bg, fg, bold) — sel (rowkey, kolom) diwarnai
         set_row_colors(fn)              — (fg, bg) per baris dari record
-        set_heat_column(name, fn)       — heatmap per sel (nilai→QColor)
+        set_heat_map(fn)                — heatmap per sel (fn(value, kolom)→bg hex)
         set_header_map(dict)            — alias judul kolom
         set_tooltip_map(dict)           — tooltip header
         set_numeric_columns(set)        — kolom sort numeric (parser ID)

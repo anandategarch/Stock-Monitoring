@@ -79,6 +79,38 @@ from src.business.cek_filter_base import CEK_LABEL_COLORS
 CEK_FILTER_LABELS = tuple(TkDeviasi._CEK_FILTER_LABELS) + (TANPA_CEK,)
 
 
+# v3.23.17 — HEAT MAP KOLOM RANK (user: "buat heat map pada rank di
+# tab deviasi gr dan deviasi pcs"): Rank = peringkat |Deviasi| per grup
+# Nama Barang (1 = terbesar). Rank 1 = merah pekat (red-700), memudar
+# LINEAR ke tanpa-warna pada rank ≥ 12 (interpolasi RGB red-700 →
+# putih; putih murni = None → zebra normal). Nilai '-' (deviasi 0 →
+# tanpa peringkat) TIDAK diwarnai. Teks sel tetap warna default.
+_RANK_HEAT_START = (0xB9, 0x1C, 0x1C)   # red-700 — rank 1
+_RANK_HEAT_SPAN = 11                   # rank 1..12 → t 0..1
+
+
+def _rank_heat_bg(value, col_name: str):
+    """fn(value, colname) → bg hex — heatmap sel kolom Rank (model
+    StockDataFrameModel.set_heat_map; None = sel lain / rank tinggi /
+    nilai tak-numerik)."""
+    if col_name != "Rank":
+        return None
+    try:
+        r = int(float(str(value).strip()))
+    except (TypeError, ValueError):
+        return None
+    if r < 1:
+        return None
+    t = (r - 1) / _RANK_HEAT_SPAN
+    if t >= 1.0:
+        return None
+    r0, g0, b0 = _RANK_HEAT_START
+    return "#{:02x}{:02x}{:02x}".format(
+        round(r0 + (255 - r0) * t),
+        round(g0 + (255 - g0) * t),
+        round(b0 + (255 - b0) * t))
+
+
 def _cek_row_color(cek_raw: str):
     """(fg, bg) baris dari LABEL UTAMA teks CEK mentah — parity tag
     cek_* Tk (fg saja; zebra bg via alternatingRowColors)."""
@@ -771,7 +803,8 @@ class DeviasiViewQt(QWidget):
         self._legend.setText(
             "Tanpa Sistem · Saldo SO rekap ADA (≠0) · saldo 42.17 "
             "TIDAK/NOL  |  ⧩ = filter kolom · dobel-klik baris = detail "
-            "· ✓ = follow up")
+            "· ✓ = follow up · Rank = heat (merah pekat = deviasi "
+            "terbesar per grup barang)")
 
     # ============================================================
     # Lazy refresh (kontrak on_shown/_dirty — pola Waste)
@@ -1055,6 +1088,13 @@ class DeviasiViewQt(QWidget):
         for iid, col in payload.get("com_rendah_cells", []):
             _merge_hl(iid, col, fg="#0f766e", bold=True)
         model.set_highlight_cells(hl_map)
+        # v3.23.17 — HEAT MAP kolom Rank (user: "buat heat map pada
+        # rank") — gradien merah red-700 (rank 1) memudar ke tanpa-
+        # warna (rank ≥ 12); lihat _rank_heat_bg. Urutan bg model:
+        # highlight sel → baris aktif → HEAT → warna baris → zebra
+        # (sel Rank yang ber-highlight/aktif tetap menang — konsisten
+        # kontrak v3.23.10 'ke mana aku melihat menang').
+        model.set_heat_map(_rank_heat_bg)
         # bg/fg per pasangan (dict multi) — model membaca via lookup:
 
         def _row_colors(rec: dict):
