@@ -120,6 +120,31 @@ def icon_header(text: str, icon_name: str = "info", parent=None,
     return row
 
 
+def make_busy_indicator(text: str = "Menghitung…") -> tuple:
+    """v3.23.20 — pasangan indikator lokal compute (progress bar
+    indeterminate + label pekerjaan) — pola v3.23.7 task §5 (pivot/
+    deviasi) kini dipakai SEMUA tab yang compute di worker: jujur
+    indeterminate (persentase tak terdefinisi), non-modal (tab lain
+    tetap bisa dipakai), hilang di SEMUA jalur akhir (sukses/gagal/
+    hasil-basi-dibuang — kontrak tak-ada-spinner-abadi).
+
+    Return (QProgressBar, QLabel) — keduanya SUDAH tersembunyi; view
+    memasangnya ke layout baris tombol lalu memakai pola yang sama
+    dgn pivot/deviasi: ``_busy_on()`` → show + set text,
+    ``_busy_off()`` → hide (dipanggil di setiap jalur akhir worker).
+    """
+    from PySide6.QtWidgets import QProgressBar
+    prog = QProgressBar()
+    prog.setRange(0, 0)
+    prog.setTextVisible(False)
+    prog.setFixedWidth(90)
+    prog.hide()
+    lbl = QLabel(text)
+    lbl.setObjectName("muted")
+    lbl.hide()
+    return prog, lbl
+
+
 class EmptyState(QWidget):
     """State kosong (judul + subjudul + aksi opsional)."""
 

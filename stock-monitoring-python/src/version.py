@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.19"  # v3.23.19 — HIGHLIGHT RESTO KONFIGURABEL: config.json 'RestoHighlight' + kartu ⚙️ Config (pilih resto → sel kolom Resto tab Deviasi GR/PCS bg amber — restore v3.11.40 driven-config; default kosong = polos v3.23.17–18) (lihat CHANGELOG v3.23.19).
+APP_VERSION = "3.23.20"  # v3.23.20 — LOADING SEMUA TAB COMPUTE: rekap selisih IN + nominal + radar + rincian PO + kartu kategori Config kini berindikator lokal "Menghitung…" (pola pivot/deviasi v3.23.7; deep audit — dulu 4 tab worker tanpa feedback) (lihat CHANGELOG v3.23.20).

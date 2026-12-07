@@ -46,6 +46,7 @@ from ..widgets import (
     WLabel,
     icon_header,
     install_iid_tooltip,
+    make_busy_indicator,
     make_column_menu_button,
     open_table_find,
 )
@@ -168,6 +169,12 @@ class AnomaliRadarViewQt(QWidget):
         self._btn_find.clicked.connect(lambda: open_table_find(self._table))
         row.addWidget(self._btn_find)
         row.addWidget(make_column_menu_button(lambda: self._table))
+        # v3.23.20 — indikator lokal saat deteksi anomali berjalan
+        # (deep audit loading SEMUA tab compute — pola v3.23.7 §5).
+        self._prog, self._lbl_busy = make_busy_indicator(
+            "Mendeteksi anomali…")
+        row.addWidget(self._prog)
+        row.addWidget(self._lbl_busy)
         row.addStretch(1)
         cl.addLayout(row)
         self._table = DataTable()
@@ -228,6 +235,20 @@ class AnomaliRadarViewQt(QWidget):
         if self._dirty:
             self._dirty = False
             self._refresh()
+
+    # ------------------------------------------------------------
+    # v3.23.20 — indikator lokal compute (pola v3.23.7 task §5:
+    # pivot/deviasi — sekarang tab Radar Anomali juga).
+    # ------------------------------------------------------------
+    def _busy_on(self) -> None:
+        self._prog.show()
+        self._lbl_busy.show()
+
+    def _busy_off(self) -> None:
+        """Matikan indikator lokal (dipanggil di SEMUA jalur akhir:
+        sukses / gagal / hasil-basi-dibuang) — tak ada spinner abadi."""
+        self._prog.hide()
+        self._lbl_busy.hide()
 
     def load_data(self, data: pd.DataFrame,
                   harga_map: dict | None = None,
@@ -428,6 +449,9 @@ class AnomaliRadarViewQt(QWidget):
             self._pending = True
             return
         self._busy = True
+        # v3.23.20 — indikator lokal ON (hilang di SEMUA jalur akhir:
+        # done normal / done hasil-basi / on_fail).
+        self._busy_on()
         self._gen = getattr(self, "_gen", 0) + 1
         _gen = self._gen
         data, h = self.data, self.tanggal_h
@@ -455,6 +479,7 @@ class AnomaliRadarViewQt(QWidget):
 
         def done(payload):
             self._busy = False
+            self._busy_off()
             # v3.23.5 — hasil basi (data/parameter berganti saat worker
             # berjalan) dibuang + antrean di-flush
             if _gen != getattr(self, "_gen", 0):
@@ -475,6 +500,7 @@ class AnomaliRadarViewQt(QWidget):
 
         def on_fail(msg, _tb):
             self._busy = False
+            self._busy_off()
             self._footer.setText(f"⚠ Gagal menghitung radar: {msg}")
             if self._pending:
                 self._pending = False

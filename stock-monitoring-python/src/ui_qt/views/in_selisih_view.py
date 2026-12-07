@@ -49,6 +49,7 @@ from ..widgets import (
     WLabel,
     icon_header,
     info_box,
+    make_busy_indicator,
     make_column_menu_button,
     warn_box,
 )
@@ -199,6 +200,13 @@ class InSelisihViewQt(QWidget):
                      self._table._auto_columns()))
         row.addWidget(self._btn_cols)
         row.addWidget(self._btn_fit)
+        # v3.23.20 — indikator lokal saat compute selisih berjalan
+        # (user: "rekap selisih IN belum ada loading seperti tab
+        # lainnya"; pola v3.23.7 task §5 pivot/deviasi).
+        self._prog, self._lbl_busy = make_busy_indicator(
+            "Menghitung selisih IN…")
+        row.addWidget(self._prog)
+        row.addWidget(self._lbl_busy)
         self._btn_export = QPushButton("💾 Export Excel")
         self._btn_export.clicked.connect(self._on_export)
         row.addWidget(self._btn_export)
@@ -249,6 +257,20 @@ class InSelisihViewQt(QWidget):
         if self._dirty:
             self._dirty = False
             self._refresh()
+
+    # ------------------------------------------------------------
+    # v3.23.20 — indikator lokal compute (pola v3.23.7 task §5:
+    # pivot/deviasi — sekarang tab Rekap Selisih IN juga).
+    # ------------------------------------------------------------
+    def _busy_on(self) -> None:
+        self._prog.show()
+        self._lbl_busy.show()
+
+    def _busy_off(self) -> None:
+        """Matikan indikator lokal (dipanggil di SEMUA jalur akhir:
+        sukses / gagal / hasil-basi-dibuang) — tak ada spinner abadi."""
+        self._prog.hide()
+        self._lbl_busy.hide()
 
     # ------------------------------------------------------------
     def load_data(self, data: pd.DataFrame,
@@ -501,6 +523,9 @@ class InSelisihViewQt(QWidget):
             self._pending = True
             return
         self._busy = True
+        # v3.23.20 — indikator lokal ON (hilang di SEMUA jalur akhir:
+        # done normal / done hasil-basi / on_fail).
+        self._busy_on()
         self._gen = getattr(self, "_gen", 0) + 1
         gen = self._gen
         t1, t2 = rng
@@ -533,11 +558,13 @@ class InSelisihViewQt(QWidget):
                 # v3.23.5 — AUDIT FIX 2-a#3 (P1): flush antrean pending
                 # (dulu dibuang → render data baru tak pernah jalan).
                 self._busy = False
+                self._busy_off()
                 if self._pending:
                     self._pending = False
                     self._refresh()
                 return
             self._busy = False
+            self._busy_off()
             self._keys = payload.get("keys", {})
             self._render(payload)
             if self._pending:
@@ -548,6 +575,7 @@ class InSelisihViewQt(QWidget):
             # v3.23.5 — AUDIT FIX 2-a#3: antrean request terbaru tetap
             # dijalankan pasca-error worker lama (dulu dibuang).
             self._busy = False
+            self._busy_off()
             _LOG.error("compute selisih gagal: %s", msg, exc_info=True)
             self._footer.setText(f"⚠ Gagal menghitung: {msg}")
             if self._pending:
