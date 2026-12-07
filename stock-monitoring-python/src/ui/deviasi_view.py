@@ -98,7 +98,6 @@ from ..business import shared_state as _shared_state
 # code nya hapus") — konsumen satu-satunya adalah app.py pra-pipeline.
 from ..business.deviasi_engine import (
     _LOG,
-    RESTO_KHUSUS,
     DeviasiEngineMixin,  # v3.23.0 — engine murni (DECOUPLING P1)
     _cek_label_hit,
     _fmt_selisih_gap,
@@ -493,10 +492,9 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
         # (Tk 9), dipasang ulang pasca sort/clone (pola _neg_cells).
         self._com_tinggi_cells: list = []   # [(iid, 'CEK')]
         self._com_rendah_cells: list = []   # [(iid, 'CEK')]
-        # v3.11.40 — RESTO KHUSUS (user): sel Resto resto yg di-map khusus
-        # (MLGPAR/BDGSEK) — tag CELL (Tk 9 — bg amber lembut menang atas
-        # zebra evenrow/oddrow utk sel Resto itu saja).
-        self._resto_khusus_cells: list = []  # [(iid, 'Resto')]
+        # v3.23.17 — RESTO KHUSUS (sel Resto MLGPAR/BDGSEK, v3.11.40)
+        # DIHAPUS (user: "hapus highlight pada resto BDGSEK dan MLGPAR
+        # di tab deviasi gr dan deviasi pcs") — sel Resto polos.
         # v3.9.18 — highlight kolom Deviasi & SO_H. FIX 35-b (audit 34-b
         # RISK-1): WAJIB diinisialisasi di __init__ — _sort_by /
         # _reapply_cell_tags bisa jalan SEBELUM render pertama (clone ⛶ /
@@ -2057,14 +2055,6 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
         tree.tag_configure("com_rendah_cell", foreground="#0f766e")
         tree.tag_configure("cek_com_tinggi", foreground="#be123c")
         tree.tag_configure("cek_com_rendah", foreground="#0f766e")
-        # v3.11.40 — RESTO KHUSUS (user: "kasih warna khusus untuk beberapa
-        # Nama resto yang aku mapping"): sel Resto resto yg di-map khusus
-        # (MLGPAR/BDGSEK — RESTO_KHUSUS) diwarnai bg amber lembut + fg
-        # amber-800 (tag CELL Tk 9 — menang atas zebra evenrow/oddrow utk
-        # sel Resto itu saja; baris lain tak tersentuh). Warna kontras
-        # dgn semua tag cek_* (red/amber/blue/orange/purple/teal/rose).
-        tree.tag_configure("resto_khusus_cell", background="#fef3c7",
-                           foreground="#92400e")
 
 
     def _update_headings(self):
@@ -2396,8 +2386,9 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
         # sort/clone — pola _neg_cells).
         self._com_tinggi_cells = payload.get("com_tinggi_cells", [])
         self._com_rendah_cells = payload.get("com_rendah_cells", [])
-        # v3.11.40 — sel Resto resto khusus (MLGPAR/BDGSEK — user).
-        self._resto_khusus_cells = payload.get("resto_khusus_cells", [])
+        # v3.23.17 — payload key resto_khusus_cells DIHAPUS dari engine
+        # (user: "hapus highlight pada resto BDGSEK dan MLGPAR di tab
+        # deviasi gr dan deviasi pcs") — tak ada lagi sel Resto berwarna.
         # v3.9.18 — highlight kolom Deviasi & SO_H (dipasang ulang juga
         # setelah sort/clone — delete+reinsert me-reset tag cell)
         self._hl_cells = payload.get("hl_cells", [])
@@ -2512,8 +2503,7 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
         # fallback tag baris sudah dibawa items payload render).
         apply_cell_tag(tree, "com_tinggi_cell", self._com_tinggi_cells)
         apply_cell_tag(tree, "com_rendah_cell", self._com_rendah_cells)
-        # v3.11.40 — RESTO KHUSUS (user): warna sel Resto MLGPAR/BDGSEK.
-        apply_cell_tag(tree, "resto_khusus_cell", self._resto_khusus_cells)
+
 
     # =========================================================================
     # ⛶ PERBESAR (fullscreen)

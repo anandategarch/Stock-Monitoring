@@ -1054,8 +1054,6 @@ class DeviasiViewQt(QWidget):
             _merge_hl(iid, col, fg="#be123c", bold=True)
         for iid, col in payload.get("com_rendah_cells", []):
             _merge_hl(iid, col, fg="#0f766e", bold=True)
-        for iid, col in payload.get("resto_khusus_cells", []):
-            _merge_hl(iid, col, bg="#fef3c7")
         model.set_highlight_cells(hl_map)
         # bg/fg per pasangan (dict multi) — model membaca via lookup:
 
