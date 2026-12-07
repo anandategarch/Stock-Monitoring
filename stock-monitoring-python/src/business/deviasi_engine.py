@@ -84,6 +84,18 @@ _cek_label_hit = cek_label_hit
 class DeviasiEngineMixin:
     """Engine deviasi GR/PCS (pivot pasangan · filter · CEK label · analisa · formatting) — ekstraksi verbatim dari DeviasiView Tk; dipakai Tk & Qt."""
 
+    # v3.23.19 — HIGHLIGHT RESTO KONFIGURABEL: set code resto (strip+upper
+    # — match case-insensitive) yang sel kolom Resto tab Deviasi GR/PCS
+    # diberi bg amber (payload 'resto_khusus_cells' → view Qt _merge_hl /
+    # view Tk tag 'resto_khusus_cell'). RESTORE fitur era v3.11.40
+    # (RESTO_KHUSUS hardcode {MLGPAR, BDGSEK} — dibongkar v3.23.17 FIX-1
+    # atas permintaan user) kini DRIVEN-CONFIG: sumber = config.json key
+    # 'RestoHighlight' (dipilih user di tab ⚙️ Config kartu Highlight Resto
+    # → SharedRestoHighlight → engine resto_highlight). Default frozenset() = TANPA
+    # highlight = identik output v3.23.17–18 (payload key [] — kontrak
+    # polos lama; view Qt/Tk .get() default [] aman di kedua UI).
+    resto_highlight: frozenset = frozenset()
+
     COLUMNS = [
         ("✓", 34, "center"),
         ("Resto", 70, "w"),
@@ -2067,6 +2079,15 @@ class DeviasiEngineMixin:
         # v3.11.30 — sel CEK COM Tinggi/Rendah (warna — user).
         com_tinggi_cells = []
         com_rendah_cells = []
+        # v3.23.19 — sel Resto resto TERPILIH-CONFIG (user: "tambahkan
+        # fitur highlight nama resto ... supaya aku bisa pilih resto mana
+        # yang mau aku highlight di kolom nama resto pada tab deviasi gr
+        # dan deviasi pcs") — restore kontrak v3.11.40 kini driven
+        # self.resto_highlight (config.json 'RestoHighlight' via tab ⚙️
+        # Config; default frozenset() → TIDAK ADA sel — identik polos
+        # v3.23.17–18).
+        resto_khusus_cells = []
+        _resto_hl = self.resto_highlight
         store = self.store
         asal = f"DEVIASI {self.satuan_mode}"
         # FIX 6d1-01 — index entri store lama (kunci fp era volatil 'cek'):
@@ -2297,10 +2318,18 @@ class DeviasiEngineMixin:
             # v3.9.61 — tanpa tag band kelompok (sekat warna dihapus —
             # user: "hilangkan warna untuk sekat visual tiap grup nama
             # barang"); tag tersisa hanya pewarnaan afektif (minus/nol/
-            # label CEK). v3.23.17 — RESTO KHUSUS (bg amber sel Resto
-            # MLGPAR/BDGSEK, v3.11.40) DIHAPUS (user: "hapus highlight
-            # pada resto BDGSEK dan MLGPAR di tab deviasi gr dan deviasi
-            # pcs") — sel Resto kini polos seperti resto lain.
+            # label CEK).
+            # v3.23.19 — RESTORE RESTO KHUSUS DRIVEN-CONFIG: sel Resto
+            # resto yang terpilih (self.resto_highlight — strip+upper,
+            # match case-insensitive supaya drift whitespace/case data
+            # tetap tertangkap; kontrak v3.11.40) diwarnai via tag CELL
+            # (Tk 9 — bg amber menang atas zebra utk sel Resto itu
+            # saja; fallback Tk 8: tag baris tak dipakai — penanda via
+            # cell saja, konsisten com_*/hl_* cell). Era v3.23.17 FIX-1
+            # (hapus highlight resto hardcode) ditutup oleh permintaan
+            # user ini: highlight KINI pilihan user per-resto via config.
+            if _resto_hl and resto.strip().upper() in _resto_hl:
+                resto_khusus_cells.append((f"row_{i}", "Resto"))
 
             items.append(("", f"row_{i}", {"values": values,
                                             "tags": tuple(tags)}))
@@ -2372,7 +2401,8 @@ class DeviasiEngineMixin:
                 "neg_cells": neg_cells, "zero_cells": zero_cells,
                 "hl_cells": hl_cells,
                 "com_tinggi_cells": com_tinggi_cells,
-                "com_rendah_cells": com_rendah_cells}
+                "com_rendah_cells": com_rendah_cells,
+                "resto_khusus_cells": resto_khusus_cells}
 
     def _diag_nominal_kosong(self, filtered) -> tuple[int, int, int] | None:
         """v3.9.55 — (n_tanpa_nominal, n_tanpa_harga, n_satuan_tak_konversi)

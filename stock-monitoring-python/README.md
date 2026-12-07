@@ -4,7 +4,7 @@ Aplikasi desktop untuk monitoring stok resto. Porting pipeline Power Query M (1.
 
 > **UI PRODUKSI = PySide6** (sejak v3.22.0): `MULAI.bat` → `pythonw -m src.ui_qt`; build EXE PyInstaller entry Qt. **UI Tkinter lama tetap hidup HANYA sebagai referensi pengujian regresi** (`python -m src.ui`) — bukan jalur produksi.
 >
-> **Versi terkini: v3.23.18** — riwayat lengkap: [CHANGELOG.md](CHANGELOG.md)
+> **Versi terkini: v3.23.19** — riwayat lengkap: [CHANGELOG.md](CHANGELOG.md)
 
 ## Fitur Utama
 
@@ -53,7 +53,7 @@ Aplikasi desktop untuk monitoring stok resto. Porting pipeline Power Query M (1.
 
 | Tab | Isi |
 |---|---|
-| ⚙️ Config | RootPath, Folders, Sheets, KategoriBarang4217, kartu DEV BULANAN, ambang COM, DPI |
+| ⚙️ Config | RootPath, Folders, Sheets, KategoriBarang4217, kartu DEV BULANAN, kartu **HIGHLIGHT RESTO** (pilih resto → sel kolom Resto tab 📦/🧩 bg amber — persist `RestoHighlight` + live-apply tanpa re-run pipeline), ambang COM, DPI |
 | 🚀 Proses | Kontrol pipeline (MULAI/Stop/Refresh Sumber), KPI real-time, log konsol gelap, tombol Export Excel |
 | 🧮 Pivot Table | Matrix per Resto/Tanggal (rentang default 25•–31• bulan lalu s/d 31 berjalan; kategori default "Deviasi") + baris **10.% Growth Deviasi** dari 3.Deviasi per tanggal (mode Tanggal saja) |
 | 📦 Deviasi GR / 🧩 Deviasi PCS | Analisa deviasi per barang×resto — kolom **CEK** (12 label anomali: Turun Drastis dibedakan vs SO Tidak Diinput, Kosong (AKTIF) vs Non Aktif (Masih Stok), Beda Tanggal, Hitung Manual, Hilang dari Pencatatan, Naik Drastis, ACR to BOM, BOM 0, Promix 04, RI Balancing + segmen COM Tinggi/Rendah per satuan, Beda dari Resto Lain, Potensi PO, Peningkatan/Penurunan Qty ±p%), minus merah per-cell (v3.23.18: warna font dekoratif hanya kolom CEK — v3.23.17 — TAPI nilai minus tetap merah di semua kolom), popup detail per tanggal (footer: median d & gap), kolom Nominal (Harga 41.09 × Qty Deviasi), kolom **Dev. Bulan Lalu**, tooltip hover cell CEK |
@@ -190,6 +190,7 @@ File runtime pengguna (`config.json`, `settings.json`, `followup.json`) hidup SA
 | `com_ambang_pct` | Ambang COM Tinggi/Rendah (median ± %) |
 | `saldo_sistem_mode` | Mode saldo sistem (`4217` / `pivot`) |
 | `KategoriManual` | Mapping kategori manual per barang |
+| `RestoHighlight` | Daftar code resto yang sel kolom Resto tab Deviasi GR/PCS di-highlight amber (v3.23.19 — dipilih via kartu Highlight Resto tab ⚙️ Config; `[]` = tanpa highlight) |
 
 `settings.json` (auto-generated saat close app):
 

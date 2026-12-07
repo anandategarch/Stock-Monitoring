@@ -41,5 +41,7 @@
     "10.FOOD [WIP] - COM TIDAK BOLEH"
   ],
   "DpiAware": true,
-  "_comment_9901": "30. 9901 = mutasi barang tanpa nomor penerimaan, dipakai sebagai sumber IN tambahan. Filter: Nomor # Penerimaan Barang = blank, Jenis = Persediaan. Kolom: #Prime.Qty, Nama barang, Nama cabang, Tanggal."
+  "RestoHighlight": [],
+  "_comment_9901": "30. 9901 = mutasi barang tanpa nomor penerimaan, dipakai sebagai sumber IN tambahan. Filter: Nomor # Penerimaan Barang = blank, Jenis = Persediaan. Kolom: #Prime.Qty, Nama barang, Nama cabang, Tanggal.",
+  "_comment_resto": "RestoHighlight = daftar code resto yang sel kolom Resto tab Deviasi GR/PCS di-highlight amber (pilih via kartu Highlight Resto tab Config; [] = tanpa highlight)."
 }

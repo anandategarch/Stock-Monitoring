@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.18"  # v3.23.18 — CEK 'Tanpa Sistem' gap DUA ARAH (saldo sistem ada & kolom H kosong ikut ber-label) + pulihkan MINUS-MERAH tab Deviasi GR/PCS di bawah whitelist warna CEK (v3.23.17 gerbang font ikut mematikan minus-merah) (lihat CHANGELOG v3.23.18).
+APP_VERSION = "3.23.19"  # v3.23.19 — HIGHLIGHT RESTO KONFIGURABEL: config.json 'RestoHighlight' + kartu ⚙️ Config (pilih resto → sel kolom Resto tab Deviasi GR/PCS bg amber — restore v3.11.40 driven-config; default kosong = polos v3.23.17–18) (lihat CHANGELOG v3.23.19).

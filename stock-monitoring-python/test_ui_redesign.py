@@ -26243,6 +26243,190 @@ def main():
     _v118e.destroy()
     root.update()
 
+    # ==================================================================
+    # 119. (v3.23.19) HIGHLIGHT RESTO KONFIGURABEL — config.json key
+    #     'RestoHighlight' (pilih user tab ⚙️ Config) → sel kolom Resto
+    #     tab Deviasi GR/PCS bg amber (payload 'resto_khusus_cells',
+    #     RESTORE fitur v3.11.40 kini driven-config; default kosong =
+    #     identik polos v3.23.17–18).
+    #     (user: "tambahkan fitur highlight nama resto dong. jadi ada
+    #     config di awal supaya aku bisa pilih resto mana yang mau aku
+    #     highlight di kolom nama resto pada tab deviasi gr dan deviasi
+    #     pcs")
+    # ==================================================================
+    print("\n== 119. (v3.23.19) Highlight resto konfigurabel (config "
+          "'RestoHighlight') ==")
+
+    # ---- (A) Config — validasi key 'RestoHighlight' -------------------
+    import json as _json119
+    import tempfile as _tf119
+
+    def _cfg119(extra: dict | None = None) -> object:
+        _d119 = _tf119.mkdtemp(prefix="cfg119_")
+        _p119 = str(_d119) + "/config.json"
+        _base119 = {
+            "RootPath": "C:/X", "Folders": {}, "Sheets": {},
+        }
+        if extra:
+            _base119.update(extra)
+        with open(_p119, "w", encoding="utf-8") as _f119:
+            _json119.dump(_base119, _f119)
+        from src.config import Config as _Cfg119
+        return _Cfg119(_p119)
+
+    check("(v3.23.19) §119-A1: key 'RestoHighlight' HILANG → [] (fitur "
+          "mati sopan — config lama v3.23.18 tetap jalan; pola "
+          "KategoriManual)",
+          getattr(_cfg119(), "RestoHighlight", None) == [],
+          "key hilang harus []")
+    _c119 = _cfg119({"RestoHighlight": ["MLGPAR", "BDGSEK"]})
+    check("(v3.23.19) §119-A2: daftar string utuh terbaca "
+          "(['MLGPAR','BDGSEK'] persis — tidak dinormalisasi di Config, "
+          "normalisasi di SharedRestoHighlight)",
+          _c119.RestoHighlight == ["MLGPAR", "BDGSEK"],
+          f"got {_c119.RestoHighlight!r}")
+    _c119b = _cfg119({"RestoHighlight": "MLGPAR"})
+    check("(v3.23.19) §119-A3: TIPE SALAH (string, bukan list) → [] + "
+          "peringatan (pola KategoriBarang4217 audit 61-a F1 — dulu "
+          "string diiterasi per-karakter)",
+          _c119b.RestoHighlight == [],
+          f"got {_c119b.RestoHighlight!r}")
+
+    # ---- (B) SharedRestoHighlight — normalisasi + pub-sub ------------
+    from src.business.shared_state import SharedRestoHighlight as _SRH119
+    _srh119 = _SRH119([" mlgpar ", "BDGSEK", "", "mlgpar"])
+    check("(v3.23.19) §119-B1: normalisasi strip+upper + dedup + buang "
+          "kosong ([' mlgpar ','BDGSEK','','mlgpar'] → {'MLGPAR','BDGSEK'})",
+          _srh119.value == frozenset({"MLGPAR", "BDGSEK"}),
+          f"got {_srh119.value!r}")
+    _got119: list = []
+    _srh119.subscribe(lambda v: _got119.append(v))
+    check("(v3.23.19) §119-B2: set() nilai SAMA → False + listener TIDAK "
+          "dipanggil (guard anti-loop); set() beda → True + listener "
+          "dipanggil dgn nilai baru; set([]) → True + frozenset()",
+          _srh119.set(["MLGPAR", "BDGSEK"]) is False
+          and not _got119
+          and _srh119.set(["SBYKET"]) is True
+          and _got119 == [frozenset({"SBYKET"})]
+          and _srh119.set([]) is True
+          and _srh119.value == frozenset()
+          and _got119[-1] == frozenset(),
+          f"got value={_srh119.value!r} events={_got119!r}")
+
+    # ---- (C) ENGINE — payload 'resto_khusus_cells' driven-config -----
+    from src.ui.deviasi_view import DeviasiView as _DV119
+
+    def _r119(barang, resto, jenis, t, nilai):
+        return {"Nama Barang": barang, "JENIS": jenis,
+                "NAMA RESTO": resto, "Tanggal": t,
+                "NILAI": float(nilai), "SATUAN": "GR",
+                "AKTIF/NON": "AKTIF", "KATEGORI": "BAHAN",
+                "SOURCE KIRIMAN": "GUDANG"}
+
+    # 4 varian resto: eksak / drift case+whitespace / tak-terpilih /
+    # terpilih — matcher harus case-insensitive + strip (kontrak
+    # RESTO_KHUSUS v3.11.40 utuh).
+    _src119 = []
+    for _b119, _rs119 in (
+            ("AYAM FILET", ["MLGPAR", "Mlgpar ", "SBYKET", "BDGSEK"]),
+            ("GULA PASIR", ["MLGPAR", "Mlgpar ", "SBYKET", "BDGSEK"])):
+        for _r119x in _rs119:
+            for _j119, _v119 in (
+                    ("1.SO", 100.0), ("2.SALDO AKHIR", 95.0),
+                    ("3.DEVIASI", -5.0), ("SALDO AWAL", 90.0),
+                    ("4.IN", 0.0)):
+                for _t119 in (24, 25):
+                    _src119.append(_r119(_b119, _r119x, _j119,
+                                        _t119, _v119))
+
+    # (C1) DEFAULT — tanpa set (frozenset() class-default): payload TANPA
+    # sel → identik polos v3.23.17–18 (kontrak zero-regression).
+    _top119 = tk.Toplevel(root)
+    _top119.geometry("1400x900+5+5")
+    _dv119 = _DV119(_top119, satuan_mode="GR")
+    _dv119.pack(fill="both", expand=True)
+    _dv119.data = pd.DataFrame(_src119)
+    _dv119._show_content()
+    _dv119._refresh(sync=True)
+    for _ in range(80):
+        root.update()
+        if not _dv119._busy and len(_dv119.tree.get_children("")):
+            break
+        time.sleep(0.02)
+    root.update()
+    check("(v3.23.19) §119-C1: DEFAULT (tanpa config) → payload "
+          "'resto_khusus_cells' [] — tabel POLOS (identik perilaku "
+          "v3.23.17–18 pasca-FIX-1; kontrak zero-regression)",
+          _dv119._resto_khusus_cells == []
+          and not _dv119.resto_highlight,
+          f"cells={_dv119._resto_khusus_cells!r}")
+
+    # (C2) SET TERPILIH → sel Resto resto terpilih saja (case+strip
+    # drift tetap tertangkap; resto tak-terpilih polos).
+    _dv119.resto_highlight = frozenset({"MLGPAR", "BDGSEK"})
+    _dv119._refresh(sync=True)
+    for _ in range(80):
+        root.update()
+        if not _dv119._busy and len(_dv119.tree.get_children("")):
+            break
+        time.sleep(0.02)
+    root.update()
+    _cells119 = list(_dv119._resto_khusus_cells)
+    _n_rows119 = len(_dv119.tree.get_children(""))
+    check("(v3.23.19) §119-C2: SET {'MLGPAR','BDGSEK'} → SEMUA baris "
+          "resto terpilih ber-sel ('row_i','Resto') — termasuk drift "
+          "'Mlgpar ' (case-insensitive + strip, kontrak v3.11.40) — "
+          "SBYKET TIDAK ber-sel; jumlah = 3 resto-varian × 2 barang = "
+          "6 sel dari 8 baris tabel",
+          _cells119
+          and all(c[1] == "Resto" for c in _cells119)
+          and len(_cells119) == 6   # 3 resto-varian × 2 barang
+          and _n_rows119 == 8,
+          f"cells={len(_cells119)} rows={_n_rows119}")
+    # (C3) re-set KOSONG → sel hilang kembali (render mengikuti config;
+    # tidak ada sel menggantung basi).
+    _dv119.resto_highlight = frozenset()
+    _dv119._refresh(sync=True)
+    for _ in range(80):
+        root.update()
+        if not _dv119._busy and len(_dv119.tree.get_children("")):
+            break
+        time.sleep(0.02)
+    root.update()
+    check("(v3.23.19) §119-C3: re-set KOSONG → sel hilang kembali "
+          "(render mengikuti config — tidak ada sel basi)",
+          _dv119._resto_khusus_cells == [],
+          f"cells={_dv119._resto_khusus_cells!r}")
+
+    # (C4) SORT/CLONE — tag cell dipasang ULANG pasca sort (pola
+    # _neg_cells; delete+reinsert me-reset tag cell) — set terpilih lagi
+    # + sort kolom Deviasi → sel Resto TETAP ber-warna via mesin
+    # _reapply_cell_tags.
+    _dv119.resto_highlight = frozenset({"MLGPAR"})
+    _dv119._refresh(sync=True)
+    for _ in range(80):
+        root.update()
+        if not _dv119._busy and len(_dv119.tree.get_children("")):
+            break
+        time.sleep(0.02)
+    root.update()
+    _dv119._sort_by("Deviasi", reverse=True,
+                    tree=_dv119.tree)
+    root.update()
+    for _ in range(20):
+        root.update()
+        time.sleep(0.01)
+    check("(v3.23.19) §119-C4: pasca-SORT sel resto terpilih dipasang "
+          "ULANG (mesin _reapply_cell_tags — pola _neg_cells; tag "
+          "'resto_khusus_cell' terdaftar di tree) — set {'MLGPAR'} → "
+          "4 sel (2 varian MLGPAR+'Mlgpar ' × 2 barang)",
+          len(_dv119._resto_khusus_cells) == 4
+          and all(c[1] == "Resto"
+                  for c in _dv119._resto_khusus_cells),
+          f"cells={_dv119._resto_khusus_cells!r}")
+    _dv119.destroy()
+    root.update()
+
     root.destroy()   # v3.11.6 — ditunda dari akhir §89 (§91 butuh GUI)
 
     print()

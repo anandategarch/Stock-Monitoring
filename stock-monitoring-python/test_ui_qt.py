@@ -882,6 +882,88 @@ def main() -> int:
             check("R11: (radar kosong di data mock — skip)", True, "n/a")
 
         # ============================================================
+        # §S HIGHLIGHT RESTO KONFIGURABEL (v3.23.19 — config.json key
+        #    'RestoHighlight' → sel kolom Resto tab 📦/🧩 bg amber)
+        # ============================================================
+        print("\n[§S] Highlight resto konfigurabel (v3.23.19)")
+        # S1: singleton bersama ada di ctx + engine GR/PCS di-seed
+        # dari nilainya (default kosong — mock config tanpa key).
+        srh = getattr(win.ctx, "shared_resto_highlight", None)
+        _pcs_s1 = win._views["dev_pcs"].engine
+        check("S1: ctx.shared_resto_highlight ada + engine GR/PCS "
+              "seed dari nilai singleton (default kosong)",
+              srh is not None
+              and dev_gr.engine.resto_highlight == frozenset()
+              and _pcs_s1.resto_highlight == frozenset(),
+              f"gr={dev_gr.engine.resto_highlight!r} "
+              f"pcs={_pcs_s1.resto_highlight!r}")
+        # S2: set(['MLGPAR']) → listener kedua view men-set engine +
+        # re-render (view di-tampilkan dulu supaya jalur refresh — bukan
+        # cuma mark-dirty — berjalan; mock dataset = resto MLGPAR semua
+        # baris).
+        win._go_tab("dev_gr")
+        spin(100)
+        wait_until(lambda: not dev_gr._busy, timeout=10.0)
+        srh.set(["MLGPAR"])
+        spin(200)
+        ok_engine = wait_until(
+            lambda: dev_gr.engine.resto_highlight
+            == frozenset({"MLGPAR"})
+            and win._views["dev_pcs"].engine.resto_highlight
+            == frozenset({"MLGPAR"}), timeout=10.0)
+        check("S2: set(['MLGPAR']) → engine GR & PCS mengikuti "
+              "(pub-sub singleton live-link)",
+              ok_engine,
+              f"gr={dev_gr.engine.resto_highlight!r}")
+        # S3: re-render terjadi — hl_map model (model._hl) membawa sel
+        # (row_i, 'Resto') bg #fef3c7 utk baris ber-Resto MLGPAR
+        # (semua baris mock ini MLGPAR).
+        wait_until(lambda: not dev_gr._busy, timeout=20.0)
+        spin(400)
+        ok_wait_hl = wait_until(
+            lambda: dev_gr._table.model_().rowCount() > 0, timeout=10.0)
+        df_dev_s = dev_gr._table.model_().dataframe
+        _hl_s = dev_gr._table.model_()._hl
+        n_hl = (sum(1 for (iid, col) in _hl_s if col == "Resto")
+                if _hl_s else 0)
+        check("S3: render payload resto_khusus_cells → hl model sel "
+              "kolom Resto bg #fef3c7 (jumlah sel = jumlah baris "
+              "tabel — semua resto mock MLGPAR)",
+              ok_wait_hl and n_hl == len(df_dev_s)
+              and all(bg == "#fef3c7"
+                      for (iid, col), (bg, fg, b) in _hl_s.items()
+                      if col == "Resto"),
+              f"hl={n_hl} rows={len(df_dev_s)}")
+        # S4: normalisasi + reset kosong → sel hilang kembali.
+        changed_same = srh.set(["mlgpar"])   # sama (upper) → False
+        srh.set([])
+        spin(300)
+        ok_reset = wait_until(
+            lambda: dev_gr.engine.resto_highlight == frozenset(),
+            timeout=10.0)
+        wait_until(lambda: not dev_gr._busy, timeout=20.0)
+        spin(400)
+        _hl_s2 = dev_gr._table.model_()._hl
+        n_hl2 = (sum(1 for (iid, col) in _hl_s2 if col == "Resto")
+                 if _hl_s2 else 0)
+        check("S4: set(['mlgpar']) sama → False (anti-loop) · set([]) "
+              "→ engine kosong + sel Resto hilang dari render",
+              changed_same is False and ok_reset and n_hl2 == 0,
+              f"hl2={n_hl2}")
+        # S5: kartu Config terpasang (line edit + tombol Terapkan +
+        # label aktif) — default muat dari config.json mock.
+        cfg_v = win._views["config"]
+        has_card = all(hasattr(cfg_v, a) for a in
+                       ("_ed_resto_hl", "_lbl_resto_hl"))
+        check("S5: kartu Highlight Resto tab ⚙️ Config terpasang "
+              "(kolom teks + label aktif + tombol Terapkan & Simpan)",
+              has_card
+              and cfg_v._ed_resto_hl.text() == ""
+              and "tanpa highlight" in cfg_v._lbl_resto_hl.text(),
+              f"ed={cfg_v._ed_resto_hl.text()!r} "
+              f"lbl={cfg_v._lbl_resto_hl.text()!r}")
+
+        # ============================================================
         # §M Window dapat ditutup tanpa error
         # ============================================================
         print("\n[§M] Close window")

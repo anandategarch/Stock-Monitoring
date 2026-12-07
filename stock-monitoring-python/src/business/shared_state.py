@@ -463,6 +463,55 @@ class SharedKategori:
                 fn(new_val)
         return True
 
+# v3.23.19 — HIGHLIGHT RESTO KONFIGURABEL (user: "tambahkan fitur
+# highlight nama resto dong. jadi ada config di awal supaya aku bisa
+# pilih resto mana yang mau aku highlight di kolom nama resto pada tab
+# deviasi gr dan deviasi pcs"): set code resto yang sel kolom Resto
+# tab 📦 Deviasi GR / 🧩 Deviasi PCS diberi bg amber — dipilih user di
+# tab ⚙️ Config (config.json key 'RestoHighlight' — list string).
+# RESTORE fitur era v3.11.40 (RESTO_KHUSUS hardcode MLGPAR/BDGSEK —
+# dibongkar v3.23.17 FIX-1 atas permintaan) kini DRIVEN-CONFIG:
+# default kosong = tanpa highlight (identik perilaku polos v3.23.17–18).
+# Pola SharedKategori: set() → SEMUA subscriber (view GR/PCS Qt)
+# mengikuti (engine.resto_highlight + re-render); set() hanya memanggil
+# listener saat nilai BENAR-BENAR berubah. Normalisasi: strip+upper
+# (match case-insensitive — kontrak RESTO_KHUSUS lama supaya drift
+# whitespace/case data tetap tertangkap).
+class SharedRestoHighlight:
+
+    def __init__(self, initial=()):
+        self._vals = frozenset(
+            str(v).strip().upper() for v in (initial or ())
+            if str(v).strip())
+        self._listeners: list[Callable] = []
+
+    @property
+    def value(self) -> frozenset:
+        return self._vals
+
+    def subscribe(self, fn: Callable):
+        self._listeners.append(fn)
+
+    def unsubscribe(self, fn: Callable) -> None:
+        with contextlib.suppress(ValueError):
+            self._listeners.remove(fn)
+
+    def set(self, new_vals) -> bool:
+        """Ubah set resto highlight + panggil SEMUA listener.
+
+        Return True bila berubah. Nilai dinormalisasi strip+upper;
+        elemen kosong dibuang; None/[] → frozenset() (tanpa highlight)."""
+        new = frozenset(
+            str(v).strip().upper() for v in (new_vals or ())
+            if str(v).strip())
+        if new == self._vals:
+            return False
+        self._vals = new
+        for fn in list(self._listeners):
+            with contextlib.suppress(Exception):
+                fn(new)
+        return True
+
 # --- persistensi ambang ACR (settings.json — pola followup.json) ----------
 # v3.9.62 — frozen-aware (app_base_dir): mode PyInstaller → folder .exe.
 _SETTINGS_BASE = _app_base_dir()

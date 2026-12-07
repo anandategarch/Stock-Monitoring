@@ -183,6 +183,22 @@ class Config:
             _km = {}
         self.KategoriManual = _km
 
+        # v3.23.19 — HIGHLIGHT RESTO (tab 📦 Deviasi GR / 🧩 Deviasi PCS,
+        # dipilih via tab ⚙️ Config): 'RestoHighlight' = daftar string code
+        # resto (mis. ["MLGPAR", "BDGSEK"]) yang sel kolom Resto diberi bg
+        # amber. Key hilang / [] → tanpa highlight (perilaku polos
+        # v3.23.17–18 tetap jalan). Tipe salah → peringatan + kosong
+        # (pola KategoriManual/KategoriBarang4217 audit 61-a F1).
+        _resto_hl = data.get("RestoHighlight", [])
+        if not isinstance(_resto_hl, list) or not all(
+                isinstance(x, str) for x in _resto_hl):
+            if _resto_hl:
+                print("[PERINGATAN] config 'RestoHighlight' harus daftar "
+                      "string [\"MLGPAR\", ...] — diabaikan (pilih resto "
+                      "via kartu Highlight Resto tab ⚙️ Config)")
+            _resto_hl = []
+        self.RestoHighlight = _resto_hl
+
         # v3.11.9 — AUTO FILE DEVIASI BULAN LALU (user: "auto ambil file
         # deviasi bulan lalu dari folder C:\\KERJA\\1. RESTO\\99.TOOLS\\
         # DATA BASE DEVIASI\\DEVIASI_BULANAN, format nama file seperti
