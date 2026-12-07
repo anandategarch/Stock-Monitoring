@@ -1,0 +1,99 @@
+{
+  "meta": {
+    "tool": "benchmark_views_qt.py",
+    "ui": "PySide6 (src/ui_qt — UI PRODUKSI v3.22)",
+    "platform": "offscreen",
+    "pyside6": "6.12.1",
+    "python": "3.12.16",
+    "timestamp": "2026-12-07T02:51:06.966342+00:00"
+  },
+  "params": {
+    "target_rows": 900000,
+    "restos": 8,
+    "barang": 403
+  },
+  "measures": {
+    "startup_s": 0.401,
+    "startup_rss_mb": 269.9,
+    "first_render_s": 9.657,
+    "first_render_rows": 3626,
+    "first_compute_s": 6.389,
+    "first_render_only_s": 0.061,
+    "first_render_event_loop_max_gap_s": 0.874,
+    "rerender_cache_s": 1.025,
+    "rerender_compute_s": 0.223,
+    "rerender_render_s": 0.063,
+    "filter_render_s": 1.356,
+    "filter_render_rows": 3626,
+    "filter_compute_s": 0.718,
+    "filter_render_only_s": 0.192,
+    "sort_two_pass_s": 0.47,
+    "scroll_30_steps_s": 1.057,
+    "scroll_max_step_gap_s": 0.057,
+    "pivot_render_s": 1.524,
+    "pivot_rows": 3627,
+    "all_tabs": {
+      "config": {
+        "activate_s": 0.022,
+        "rows": -1,
+        "ready": true
+      },
+      "proses": {
+        "activate_s": 0.42,
+        "rows": -1,
+        "ready": true
+      },
+      "pivot": {
+        "activate_s": 4.254,
+        "rows": 3627,
+        "ready": true
+      },
+      "dev_gr": {
+        "activate_s": 0.55,
+        "rows": 6438,
+        "ready": true
+      },
+      "dev_pcs": {
+        "activate_s": 0.036,
+        "rows": 0,
+        "ready": true
+      },
+      "radar": {
+        "activate_s": 6.442,
+        "rows": 250,
+        "ready": true
+      },
+      "in_selisih": {
+        "activate_s": 0.262,
+        "rows": 0,
+        "ready": true
+      },
+      "nominal": {
+        "activate_s": 6.844,
+        "rows": 3224,
+        "ready": true
+      },
+      "followup": {
+        "activate_s": 0.022,
+        "rows": 0,
+        "ready": true
+      },
+      "rincian": {
+        "activate_s": 0.021,
+        "rows": 0,
+        "ready": true
+      }
+    },
+    "all_tabs_n": 10,
+    "all_tabs_all_ready": true,
+    "peak_rss_mb": 956.0,
+    "final_rss_mb": 731.3,
+    "cleanup_workers_drained": true
+  },
+  "data": {
+    "rows": 899496,
+    "pairs": 3224,
+    "gen_s": 1.575,
+    "mem_mb": 473.1
+  }
+}

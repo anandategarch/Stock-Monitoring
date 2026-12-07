@@ -36,4 +36,18 @@ crash.log
 
 # v3.17.2 — hasil benchmark besar (JSON hasil ulang digenerate lokal;
 # laporan ringkas dibawa via AUDIT_PERFORMANCE_REPORT.md & hasil final terpilih)
-benchmarks/results/
+# v3.23.15 (PR #11 audit) — BUKTI BENCHMARK TER-COMMIT: pasangan before/after
+# di-whitelist masuk repo (user: "simpan hasil before/after dalam JSON yang
+# ikut ter-commit"); file benchmark LAIN (run lokal baru) tetap diabaikan.
+benchmarks/results/*
+!benchmarks/results/benchmark_summary_v32315.json
+!benchmarks/results/engine_bench_before_*.json
+!benchmarks/results/engine_bench_after_*.json
+!benchmarks/results/fingerprint_before.json
+!benchmarks/results/fingerprint_after.json
+!benchmarks/results/pipeline_before-big*.json
+!benchmarks/results/pipeline_after-big*.json
+!benchmarks/results/peak_probe_before_*.json
+!benchmarks/results/peak_probe_after_*.json
+!benchmarks/results/views_qt_before*.json
+!benchmarks/results/views_qt_after*.json

@@ -1,0 +1,32 @@
+{
+  "append1_df": "5c5d9f21c4c3b0d4",
+  "audit_desc": "f0b16affc45ed0f6",
+  "audit_desc_bulan_ini": "096b5e06321a0ddd",
+  "audit_df": "304017b532c2bc7a",
+  "audit_df_bulan_ini": "a66848c6d9479ba3",
+  "audit_kpi": "9bcd192d9279b014",
+  "bk_map": "7a182abb78a91c98",
+  "com_gap_h12": "a8d1f87fb0e0a385",
+  "com_gap_h12_p50": "44c360269084a14f",
+  "com_rendah": "fc371aaf11bb32fa",
+  "com_tinggi": "eb50c009a621258b",
+  "detect_h25": "b0702d3bdbae3647",
+  "detect_h25_pivot": "b0702d3bdbae3647",
+  "detect_h25_ss": "b0702d3bdbae3647",
+  "dup_doc_numbers": "50c9e8d5fc98727b",
+  "harga_map": "e459761c51778dc5",
+  "in_detail_df": "a12ee5c405d89c10",
+  "konversi_map": "7f4f260eb537883a",
+  "pair_frames": "abd1ab32854018e5",
+  "pair_kategori_map": "2ad9870e9e2592a8",
+  "pair_series_maps_h12": "0a71b26b3b91af77",
+  "pair_series_maps_h25": "0a71b26b3b91af77",
+  "pair_series_maps_h31": "0a71b26b3b91af77",
+  "rincian_po_df": "78f8e69decc92963",
+  "rows": {
+    "append1": 29344
+  },
+  "sa_map": "4c791954be3427c8",
+  "saldo_sistem_map": "50c9e8d5fc98727b",
+  "tag": "after"
+}

@@ -27,7 +27,12 @@ wrapper timing di luar):
                            async pertama (UI tak boleh membeku)
   9.  pivot_render       — tab 🧮 Pivot load_data + refresh (freeze
                            pane ganda)
-  10. peak_memory        — psutil RSS sampler 50ms
+  9b. all_10_tabs       — aktivasi EKSKLISIT seluruh 10 tab (urutan
+                           _TABS app) + busy-clear + rows per tab —
+                           perilaku seluruh tab DIUKUR (bukan diklaim)
+  10. peak_memory        — psutil RSS sampler 50ms (SELURUH proses
+                           aplikasi startup→close termasuk tekanan 10
+                           tab — whole-app peak RAM, bukan per-fungsi)
 
 Output JSON: benchmarks/results/views_qt_<tag>_<timestamp>.json
 (psutil = tooling benchmark, BUKAN dependency runtime app).
@@ -331,6 +336,54 @@ def main() -> int:
         rec["pivot_rows"] = pivot._tbl_main.model_().rowCount()
         print(f"pivot render: {rec['pivot_render_s']}s rows="
               f"{rec['pivot_rows']} (ok={ok3})")
+
+        # --------------------------------------------------------------
+        # 9b. ALL 10 TABS — aktivasi per-tab sesuai urutan _TABS
+        #     (setCurrentIndex → tunggu busy-clear → rows model).
+        #     Perilaku seluruh 10 tab diukur eksplisit (bukti tak ada
+        #     tab yang mati/patah pasca-optimasi render/filter §4–§6);
+        #     tekanan ini juga masuk cakupan PeakSampler → peak RSS
+        #     whole-app jujur (seluruh proses aplikasi, startup→close).
+        # --------------------------------------------------------------
+        tab_specs = [  # (key, tabel yang dihitung rows-nya)
+            ("config", ()),
+            ("proses", ()),
+            ("pivot", ("_tbl_main",)),
+            ("dev_gr", ("_table",)),
+            ("dev_pcs", ("_table",)),
+            ("radar", ("_table",)),
+            ("in_selisih", ("_table",)),
+            ("nominal", ("_tbl1", "_tbl2")),
+            ("followup", ("_table",)),
+            ("rincian", ("_table",)),
+        ]
+        tabs_rec: dict = {}
+        for key, tbl_attrs in tab_specs:
+            view = win._views[key]
+            idx = win._tabs.indexOf(view)
+            t0 = time.perf_counter()
+            win._tabs.setCurrentIndex(idx)
+            pump(20)
+            ok_tab, _ = wait_until(
+                lambda v=view: not getattr(v, "_busy", False),
+                timeout=120.0)
+            rows = -1
+            for attr in tbl_attrs:
+                tbl = getattr(view, attr, None)
+                if tbl is None:
+                    continue
+                try:
+                    rows = max(rows, tbl.model_().rowCount())
+                except RuntimeError:
+                    pass   # C++ wrapper sudah di-destroy
+            wall = time.perf_counter() - t0
+            tabs_rec[key] = {"activate_s": round(wall, 3),
+                             "rows": rows, "ready": ok_tab}
+            print(f"tab {key}: {round(wall, 3)}s rows={rows} "
+                  f"ready={ok_tab}")
+        rec["all_tabs"] = tabs_rec
+        rec["all_tabs_n"] = len(tabs_rec)
+        rec["all_tabs_all_ready"] = all(v["ready"] for v in tabs_rec.values())
 
         rec["peak_rss_mb"] = round(samp.peak, 1)
         rec["final_rss_mb"] = round(rss_mb(), 1)
