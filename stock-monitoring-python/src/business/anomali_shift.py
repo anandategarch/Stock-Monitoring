@@ -286,8 +286,6 @@ def _pair_frames(df: pd.DataFrame):
     v_f = nilai[m].to_numpy(dtype="float64")
     v0 = np.where(np.isnan(v_f), 0.0, v_f)     # v = float(v)/0.0 (jalur lama)
     j_arr = jenis[m].to_numpy(dtype=object)
-    kb = kb_s.to_numpy(dtype=object)
-    kr = kr_s.to_numpy(dtype=object)
     sat = sat_s.to_numpy(dtype=object)
     br = barang[m].to_numpy(dtype=object)
     rs = resto[m].to_numpy(dtype=object)

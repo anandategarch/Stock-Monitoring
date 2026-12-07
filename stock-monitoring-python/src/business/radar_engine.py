@@ -17,10 +17,7 @@ import numpy as np
 import pandas as pd
 
 from ..pipeline.helpers import (
-    map_unique,
-    norm_nama_barang_key,
     norm_nama_barang_key_series,
-    norm_nama_resto_key,
     norm_nama_resto_key_series,
 )
 from .followup import row_fingerprint
