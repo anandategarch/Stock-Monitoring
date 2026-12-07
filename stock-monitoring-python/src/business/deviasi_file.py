@@ -86,12 +86,21 @@ def _scan_month_year(base: str):
     'OKT' / 'AGUSTUS' / 'AGT'...), tahun via token 4-DIGIT (1990..2100)
     PRIORITAS dulu, fallback token 2-digit standalone (bukan bagian
     4-digit — token dipisah non-alfanumerik) → 2000+t. Ambil bulan
-    nama-PERTAMA + tahun TERAKHIR; tak lengkap → None."""
+    nama-PERTAMA + tahun TERAKHIR; tak lengkap → None.
+
+    v3.23.24 — AUDIT (deep) FIX: token 2-digit yang muncul DI DEPAN
+    nama bulan DAN bernilai prefix canonical (12+m — JAN=13 …
+    DES=24) dibaca PREFIX BULAN, BUKAN tahun (mis. '24.DESEMBER'
+    tanpa tahun eksplisit dulu dibaca tahun-2024 palsu → hanya cocok
+    target Des-2024 padahal tahun file tak diketahui). Token 2-digit
+    SETELAH nama bulan tetap dibaca tahun ('DESEMBER 24' → 2024)."""
     toks = [t for t in _BULAN_SPLIT_RE.split(base.upper()) if t]
     month = None
-    for tok in toks:
+    month_idx = None
+    for i, tok in enumerate(toks):
         if tok in _BULAN_NUM:
             month = _BULAN_NUM[tok]
+            month_idx = i
             break
     if month is None:
         return None
@@ -99,7 +108,11 @@ def _scan_month_year(base: str):
               if t.isdigit() and len(t) == 4 and 1990 <= int(t) <= 2100]
     if years4:
         return (month, years4[-1])
-    years2 = [int(t) for t in toks if t.isdigit() and len(t) == 2]
+    years2 = [
+        int(t) for i, t in enumerate(toks)
+        if t.isdigit() and len(t) == 2
+        and not (month_idx is not None and i < month_idx
+                 and int(t) == 12 + month)]
     if years2:
         return (month, 2000 + years2[-1])
     return None
@@ -406,39 +419,23 @@ def parse_deviasi_file(path: str) -> dict:
     return {"ok": True, "error": None, "df": out, "meta": meta}
 
 
-def auto_bulanan_paths(cfg) -> list:
-    """v3.11.9 → v3.11.30 — daftar path file deviasi bulan lalu utk N
-    bulan mundur dari periode data (urut KRONOLOGIS lama→baru).
+def resolve_bulanan_paths(cfg) -> list:
+    """v3.23.24 — AUDIT (deep) FIX: resolusi PER-BULAN dari pencarian
+    file deviasi bulan lalu, dipisah jadi helper publik — return
+    [(y, m, path|None)] urut KRONOLOGIS lama→baru (None = bulan itu
+    tak ketemu). Semantik pencarian IDENTIK auto_bulanan_paths
+    (canonical-normalized dulu, lalu fallback toleran — lihat
+    docstring wrapper di bawah); auto_bulanan_paths kini wrapper
+    tipis yang membuang bulan None.
 
-    cfg = (folder, (tahun, bulan), jumlah):
-      - folder    : path absolut folder DEVIASI_BULANAN (config key
-                    DeviasiBulananFolder; kartu ⚙️ Config); v3.23.23 —
-                    dinormalisasi dulu via norm_dev_folder (kutip tepi /
-                    spasi / backslash ekor tak lagi membuat folder
-                    "tidak ada" palsu);
-      - (t, b)    : periode data BERJALAN (audit_result['period'] —
-                    bulan lalu = b−1, wrap tahun);
-      - jumlah    : 1..12 — berapa bulan mundur (user: "aku bisa
-                    setting jumlah file").
+    Dipakai KARTU STATUS 'Auto File Deviasi Bulan Lalu' tab ⚙️ Config
+    Tk — ✓/✗ per bulan kini = APA YANG LOADER SEBENARNYA temukan
+    (dulu cek pattern ketat mentah: ✗ PALSU padahal tombol 📂 Muat
+    Sekarang menemukan file via pencarian toleran — preview kartu
+    kontradiktif dgn loader).
 
-    Nama file = '{12+month}.{BULAN} {TAHUN}' (v3.11.52 — user: "Januari
-    start dengan angka 13. Jadi 13.JANUARI 2026 dan Oktober menjadi
-    22.OKTOBER 2026"). Pattern prefix = 12 + nomor bulan:
-    JAN=13, FEB=14, MAR=15, APR=16, MEI=17, JUN=18, JUL=19, AGU=20,
-    SEP=21, OKT=22, NOV=23, DES=24. Agustus (12+8=20) kebetulan match
-    pattern lama "20." (backward-compat utk file lama). Case-insensitive
-    (uppercase), ext .xlsx (prioritas) / .xlsm / .xls / .xlsb. Folder
-    tak ada / cfg invalid / 0 file → [] (degrade jujur).
-
-    v3.23.23 — FALLBACK TOLERAN (user: "kenapa tidak bisa dan muncul
-    file tidak ada"): bila nama CANONICAL tak ketemu, folder discan
-    ulang per-TOKEN — bulan via nama lengkap/singkatan (OKT/NOV/DES…)
-    + tahun 4-digit atau 2-digit stand-alone ('26) DI MANA PUN di nama
-    (mis. '22.OKT 2026.xlsx', 'OKTOBER 26.xlsx', 'DEVIASI 23.NOVEMBER
-    2026.xlsx' semua cocok). Prioritas kandidat toleran: canonical
-    prefix 12+m ada (+2) + nama bulan LENGKAP (+2); seri → file
-    pertama urut prioritas-ext. Kandidat canonical TETAP menang mutlak
-    (zero-regression folder yang penamaannya sudah benar)."""
+    cfg invalid / folder tak ada / 0 file → [] (degrade jujur —
+    mirror auto_bulanan_paths)."""
     try:
         folder = norm_dev_folder(str(cfg[0]))
         _period = cfg[1]
@@ -493,6 +490,9 @@ def auto_bulanan_paths(cfg) -> list:
         tol.setdefault((m, y), []).append((score, p))
     # v3.11.12 — daftar bulan via helper bersama bulan_mundur_list
     # (dipakai juga status kartu ⚙️ Config — transparansi bulan).
+    # v3.23.24 — AUDIT (deep) FIX: append TUPLE (y, m, path|None) —
+    # bulan tak ketemu tetap hadir dgn None (kartu status Tk butuh
+    # ✓/✗ per bulan); auto_bulanan_paths membuang None.
     out = []
     for y, m in bulan_mundur_list((tahun, bulan), jumlah):
         # v3.11.52 — FIX: pattern prefix = 12 + month (user: "Januari start
@@ -508,12 +508,57 @@ def auto_bulanan_paths(cfg) -> list:
         want = re.sub(r"\.\s+", ".", want)
         p = by_base.get(want)
         if p:
-            out.append(p)
+            out.append((y, m, p))
             continue
         # v3.23.23 — fallback toleran: kandidat skor tertinggi; seri →
         # urutan `names` (ext-priority lalu alfabetis) dipertahankan.
         cands = tol.get((m, y)) or []
         if cands:
             best = max(c[0] for c in cands)
-            out.append(next(c[1] for c in cands if c[0] == best))
-    return out   # kronologis lama → baru
+            out.append((y, m, next(c[1] for c in cands
+                                   if c[0] == best)))
+        else:
+            out.append((y, m, None))
+    return out   # [(y, m, path|None)] kronologis lama → baru
+
+
+def auto_bulanan_paths(cfg) -> list:
+    """v3.11.9 → v3.11.30 — daftar path file deviasi bulan lalu utk N
+    bulan mundur dari periode data (urut KRONOLOGIS lama→baru).
+
+    cfg = (folder, (tahun, bulan), jumlah):
+      - folder    : path absolut folder DEVIASI_BULANAN (config key
+                    DeviasiBulananFolder; kartu ⚙️ Config); v3.23.23 —
+                    dinormalisasi dulu via norm_dev_folder (kutip tepi /
+                    spasi / backslash ekor tak lagi membuat folder
+                    "tidak ada" palsu);
+      - (t, b)    : periode data BERJALAN (audit_result['period'] —
+                    bulan lalu = b−1, wrap tahun);
+      - jumlah    : 1..12 — berapa bulan mundur (user: "aku bisa
+                    setting jumlah file").
+
+    Nama file = '{12+month}.{BULAN} {TAHUN}' (v3.11.52 — user: "Januari
+    start dengan angka 13. Jadi 13.JANUARI 2026 dan Oktober menjadi
+    22.OKTOBER 2026"). Pattern prefix = 12 + nomor bulan:
+    JAN=13, FEB=14, MAR=15, APR=16, MEI=17, JUN=18, JUL=19, AGU=20,
+    SEP=21, OKT=22, NOV=23, DES=24. Agustus (12+8=20) kebetulan match
+    pattern lama "20." (backward-compat utk file lama). Case-insensitive
+    (uppercase), ext .xlsx (prioritas) / .xlsm / .xls / .xlsb. Folder
+    tak ada / cfg invalid / 0 file → [] (degrade jujur).
+
+    v3.23.23 — FALLBACK TOLERAN (user: "kenapa tidak bisa dan muncul
+    file tidak ada"): bila nama CANONICAL tak ketemu, folder discan
+    ulang per-TOKEN — bulan via nama lengkap/singkatan (OKT/NOV/DES…)
+    + tahun 4-digit atau 2-digit stand-alone ('26) DI MANA PUN di nama
+    (mis. '22.OKT 2026.xlsx', 'OKTOBER 26.xlsx', 'DEVIASI 23.NOVEMBER
+    2026.xlsx' semua cocok). Prioritas kandidat toleran: canonical
+    prefix 12+m ada (+2) + nama bulan LENGKAP (+2); seri → file
+    pertama urut prioritas-ext. Kandidat canonical TETAP menang mutlak
+    (zero-regression folder yang penamaannya sudah benar).
+
+    v3.23.24 — AUDIT (deep) FIX: kini WRAPPER TIPIS atas
+    resolve_bulanan_paths ([(y, m, path|None)] per bulan — dipakai
+    kartu status Tk supaya ✓/✗ = resolusi loader sebenarnya); bulan
+    TANPA file di-skip — kontrak list-of-path lama UTUH (seluruh
+    pemanggil Tk/Qt/test tak berubah)."""
+    return [p for (_y, _m, p) in resolve_bulanan_paths(cfg) if p]

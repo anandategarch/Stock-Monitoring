@@ -21932,6 +21932,38 @@ def main():
           "auto_bulanan_paths (dulu isdir() gagal → [])",
           _p94n == ["19.JULI 2026.xlsx", "20.AGUSTUS 2026.xlsx"],
           f"got {_p94n}")
+    # ---- (E7e-f v3.23.24) AUDIT (deep): prefix≠tahun + resolve ------
+    # (E7e) token 2-digit DI DEPAN nama bulan yang == prefix canonical
+    # (12+m) adalah PREFIX, bukan tahun ('24.DESEMBER' dulu dibaca
+    # (12, 2024) palsu — tahun file tak diketahui → None).
+    from src.business.deviasi_file import _scan_month_year as _smy94
+    check("(v3.23.24) §94-E7e _scan_month_year: prefix 2-digit DI "
+          "DEPAN nama bulan (== 12+m) TAK dibaca tahun — '24.DESEMBER' "
+          "→ None (dulu (12, 2024) palsu) · '13.JANUARI' → None · "
+          "token 2-digit SETELAH nama bulan TETAP tahun ('DESEMBER 24' "
+          "→ (12, 2024); '13.JAN 26' → (1, 2026)) · 4-digit tetap "
+          "menang mutlak ('24.DESEMBER 2025' → (12, 2025))",
+          _smy94("24.DESEMBER") is None
+          and _smy94("13.JANUARI") is None
+          and _smy94("DESEMBER 24") == (12, 2024)
+          and _smy94("13.JAN 26") == (1, 2026)
+          and _smy94("24.DESEMBER 2025") == (12, 2025)
+          and _smy94("24.DES 12") == (12, 2012),
+          f"24D={_smy94('24.DESEMBER')!r} DES24={_smy94('DESEMBER 24')!r}")
+    # (E7f) resolve_bulanan_paths: [(y, m, path|None)] per bulan
+    # (kronologis) — bulan tak ketemu HADIR dgn None; wrapper
+    # auto_bulanan_paths membuang None (kontrak lama utuh).
+    from src.business.deviasi_file import resolve_bulanan_paths as _rbp94
+    _res94 = _rbp94((_tmp94e2, (2026, 12), 3))   # Sep ✗ · Okt ✓ · Nov ✓
+    check("(v3.23.24) §94-E7f resolve_bulanan_paths: resolusi "
+          "PER-BULAN [(y, m, path|None)] kronologis — bulan tak "
+          "ketemu HADIR dgn None (Sep-2026 ✗, Okt ✓, Nov ✓ — dipakai "
+          "kartu status Tk supaya ✓/✗ = resolusi loader sebenarnya) · "
+          "auto_bulanan_paths = wrapper tipis (None dibuang → 2 path)",
+          [(y, m, p is not None) for (y, m, p) in _res94]
+          == [(2026, 9, False), (2026, 10, True), (2026, 11, True)]
+          and len(_abp94((_tmp94e2, (2026, 12), 3))) == 2,
+          f"res={[(y, m, bool(p)) for (y, m, p) in _res94]}")
 
     # v3.11.30 — E3..E6 era komparasi (maybe_auto_load_last) DIHAPUS
     # bersama view-nya; padanannya kini app-level: mode 'auto' +
@@ -26676,6 +26708,38 @@ def main():
           and "growth vs tgl 1" in _pl120g["status"]
           and _pl120g["filters"].get("growth_basis") == "tgl1",
           f"vals={_growth_vals120(_pl120g)}")
+
+    # (B8 v3.23.24) AUDIT (deep) FIX — baseline statistik atas matrix
+    # PENUH juga saat rentang mulai TEPAT DI TEPI KIRI data tapi
+    # DIPOTONG KANAN (tgl_end 2 < data akhir 4; dulu fallback
+    # menghitung baseline atas kolom TAMPILAN saja → mean 125 / median
+    # 125 palsu — jaminan 'baseline seluruh tanggal' v3.23.21
+    # dilanggar diam-diam):
+    #   MEAN full 100 → t1 0,0% · t2 +50,0%
+    #   MEDIAN full 87,5 → t1 +14,3% · t2 +71,4%
+    _pl120h = _p120._compute_payload(
+        _st120(growth_basis="mean", tgl_end=2))
+    _pl120i = _p120._compute_payload(
+        _st120(growth_basis="median", tgl_end=2))
+    check("(v3.23.24) §120-B8: AUDIT deep — rentang TEPI KIRI + "
+          "dipotong KANAN (tgl_end=2 < data akhir 4): baseline MEAN = "
+          "SELURUH data 100 (bukan 125 tampil-saja) → (0,0% · +50,0%) "
+          "· MEDIAN = 87,5 → (+14,3% · +71,4%) — baseline stabil tak "
+          "berubah saat rentang dipotong (jaminan catatan v3.23.21 "
+          "kini berlaku utuh)",
+          _growth_vals120(_pl120h) == ["0,0%", "+50,0%"]
+          and _growth_vals120(_pl120i) == ["+14,3%", "+71,4%"],
+          f"mean={_growth_vals120(_pl120h)} "
+          f"med={_growth_vals120(_pl120i)}")
+    # (B8b) REGRESSION — kemarin rentang tepi kiri [1..2]: IDENTIK
+    # jalur lama (Dev(t−1) ADA dalam rentang — matrix penuh tak
+    # dibutuhkan; kondisi guard tetap 'kemarin'-only).
+    _pl120j = _p120._compute_payload(_st120(tgl_end=2))
+    check("(v3.23.24) §120-B8b: REGRESSION kemarin rentang tepi kiri "
+          "[1..2] → ('' · +50,0%) identik jalur lama (guard matrix "
+          "penuh tak menyala utk kemarin — t−1 tersedia dalam rentang)",
+          _growth_vals120(_pl120j) == ["", "+50,0%"],
+          f"vals={_growth_vals120(_pl120j)}")
     _p120.destroy()
     root.update()
 
@@ -26798,6 +26862,96 @@ def main():
           "kosong utk filter apa pun (defensif, tanpa exception)",
           _fpre121(_rows121e, ["1.SO"]) == []
           and _fpre121(_rows121e, None) == _rows121e)
+
+    # ---- (C v3.23.24) AUDIT (deep) FIX — provenance writer -------------
+    # INCLUDE METRIK meta + posisi DINAMIS + note growth hanya bila
+    # baris growth ikut export. Payload minimal (columns/vals 1 kolom).
+    print("\n== 121C. (v3.23.24) Export pivot provenance INCLUDE METRIK "
+          "(writer) ==")
+    from src.business.export_sheets import (
+        _growth_note_text as _gnt121,
+    )
+    from src.business.export_sheets import (
+        write_pivot_display_sheet as _wds121,
+    )
+
+    def _note121(ws):
+        for _rr in range(1, ws.max_row + 1):
+            _v = ws.cell(row=_rr, column=1).value
+            if isinstance(_v, str) and _v.startswith("• = tanggal"):
+                return _v
+        return None
+
+    def _write121(rows, st):
+        _fp = os.path.join(tempfile.mkdtemp(), "p121.xlsx")
+        _pl = {"rows_data": rows, "columns": [1], "filters": st}
+        _n = _wds121(_fp, _pl)
+        from openpyxl import load_workbook as _lw121
+        _wb121 = _lw121(_fp)
+        return _n, _wb121.active
+
+    # (C1) REGRESSION — tanpa export_metrics: layout IDENTIK lama
+    # (meta 4 → TANGGAL A5 · header A7 · freeze B8) + note byte-per-
+    # byte lama (growth note hadir — semua metrik).
+    _n121a, _ws121a = _write121(_rows121, {"mode": "tanggal",
+                                           "tgl_start": 1, "tgl_end": 1})
+    _note121a = _note121(_ws121a)
+    check("(v3.23.24) §121-C1: REGRESSION tanpa pemilihan — layout "
+          "IDENTIK lama (A5=TANGGAL · A7=Row Labels · freeze B8) + "
+          "note lama byte-per-byte (growth + heat hadir) — jalur export "
+          "Tk/tanpa-filter tak tersentuh",
+          _n121a == 7   # 7 baris data anak (3 header tak dihitung)
+          and _ws121a["A5"].value == "TANGGAL"
+          and _ws121a["A7"].value == "Row Labels"
+          and _ws121a.freeze_panes == "B8"
+          and _note121a == (
+              "• = tanggal bulan lalu · nilai dalam kurung = minus "
+              "(font merah) · 0 disembunyikan (font putih) · "
+              + _gnt121({}) +
+              " · heat merah = deviasi naik, hijau = turun"),
+          f"A5={_ws121a['A5'].value!r} freeze={_ws121a.freeze_panes}")
+
+    # (C2) INCLUDE METRIK + posisi dinamis + note growth DILUANG
+    # (growth tak terpilih): A5=INCLUDE METRIK · A6=TANGGAL ·
+    # A8=Row Labels · freeze B9 · note TANPA segmen growth.
+    _rows121f = _fpre121(_rows121, ["1.SO", "3.DEVIASI"])
+    _n121b, _ws121b = _write121(
+        _rows121f, {"mode": "tanggal", "tgl_start": 1, "tgl_end": 1,
+                    "export_metrics": ["1.SO", "3.DEVIASI"]})
+    _note121b = _note121(_ws121b)
+    check("(v3.23.24) §121-C2: INCLUDE METRIK di meta (A5 + B5 "
+          "'1.SO · 3.DEVIASI') + posisi DINAMIS (A6=TANGGAL · "
+          "A8=Row Labels · freeze B9 — bergeser +1) + note TANPA "
+          "segmen growth/heat (baris growth dibuang — file kini "
+          "TERBEDAKAN dari 'barang tanpa data')",
+          _ws121b["A5"].value == "INCLUDE METRIK"
+          and _ws121b["B5"].value == "1.SO · 3.DEVIASI"
+          and _ws121b["A6"].value == "TANGGAL"
+          and _ws121b["A8"].value == "Row Labels"
+          and _ws121b.freeze_panes == "B9"
+          and _note121b == ("• = tanggal bulan lalu · nilai dalam "
+                            "kurung = minus (font merah) · 0 "
+                            "disembunyikan (font putih)")
+          and "Growth" not in (_note121b or ""),
+          f"A5={_ws121b['A5'].value!r} note={_note121b!r}")
+
+    # (C3) growth TERPILIH → note growth HADIR (ikut basis aktif
+    # 'tgl1') + INCLUDE METRIK memuat growth.
+    _rows121g = _fpre121(_rows121, ["1.SO", "10.% Growth Deviasi"])
+    _n121c, _ws121c = _write121(
+        _rows121g, {"mode": "tanggal", "tgl_start": 1, "tgl_end": 1,
+                    "growth_basis": "tgl1",
+                    "export_metrics": ["1.SO", "10.% Growth Deviasi"]})
+    _note121c = _note121(_ws121c)
+    check("(v3.23.24) §121-C3: growth TERPILIH → note growth HADIR "
+          "ikut basis aktif ('vs TGL 1 BULAN') + heat · INCLUDE "
+          "METRIK memuat kedua jenis (sorted '1.SO · 10.% Growth "
+          "Deviasi')",
+          _ws121c["A5"].value == "INCLUDE METRIK"
+          and _ws121c["B5"].value == "1.SO · 10.% Growth Deviasi"
+          and "TGL 1 BULAN" in (_note121c or "")
+          and "heat merah" in (_note121c or ""),
+          f"B5={_ws121c['B5'].value!r} note={_note121c!r}")
 
     root.destroy()   # v3.11.6 — ditunda dari akhir §89 (§91 butuh GUI)
 

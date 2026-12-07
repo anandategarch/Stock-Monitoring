@@ -1132,6 +1132,28 @@ def main() -> int:
               and set(_picked_u3) <= set(_ord_u3),
               f"picked={_picked_u3}")
 
+        # U3b — (v3.23.24 AUDIT deep) picker membaca SNAPSHOT rows yang
+        # DIPASS caller (bukan self._payload live — menutup race modal
+        # dlg.exec vs refresh background): daftar metrik dari rows
+        # arg; batal → None.
+        _cap_u3b: dict = {}
+
+        def _cap_bldr_u3b(ordered):
+            _cap_u3b["ordered"] = list(ordered)
+            return _FakeDlgU(QDialog.DialogCode.Rejected), _lw_u3, _btn_u3
+
+        pv_t._build_export_metrics_dialog = _cap_bldr_u3b
+        _p_u3b = pv_t._pick_export_metrics(_rows_u1)
+        pv_t._build_export_metrics_dialog = _bldr_u3
+        check("U3b: (v3.23.24) _pick_export_metrics(rows) — daftar metrik "
+              "dari SNAPSHOT rows yang dipass (race modal tertutup; "
+              "rows_u1 → 1.SO/3.DEVIASI/9.ACR/METRIK HANTU urut "
+              "canonical) · batal → None",
+              _p_u3b is None
+              and _cap_u3b.get("ordered")
+              == ["1.SO", "3.DEVIASI", "9.ACR", "METRIK HANTU"],
+              f"ordered={_cap_u3b.get('ordered')}")
+
         # U4/U5 — integrasi _on_export: filter di COPY payload (asli
         # tak termutasi) vs batal → payload PENUH (zero-regression).
         import src.business.export_sheets as _es_u
@@ -1145,6 +1167,8 @@ def main() -> int:
             _rec_u["rows"] = list(_payload.get("rows_data") or [])
             _rec_u["n_child"] = sum(1 for _r in _rec_u["rows"]
                                     if not _r[2])
+            # v3.23.24 — provenance: filters payload copy (export_metrics)
+            _rec_u["filters"] = dict(_payload.get("filters") or {})
             return 7
 
         _es_u.write_pivot_display_sheet = _rec_wds_u
@@ -1152,7 +1176,9 @@ def main() -> int:
             lambda *a, **k: ("/tmp/u4_export_pivot.xlsx", ""))
         try:
             # U4 — subset (tanpa 8.BARANG KELUAR & 9.ACR).
-            pv_t._pick_export_metrics = lambda: [
+            # v3.23.24 — picker kini menerima snapshot rows (arg
+            # optional); stub mengikuti signature baru.
+            pv_t._pick_export_metrics = lambda _r=None: [
                 m for m in _ord_u3
                 if m not in ("8.BARANG KELUAR", "9.ACR")]
             _rec_u.clear()
@@ -1185,9 +1211,23 @@ def main() -> int:
                            or []) == _rows_before_u,
                   f"n_rec={len(_rows_rec_u4)} n_before="
                   f"{len(_rows_before_u)} hdr_ok={_hdr_intact_u4}")
+            # U4b — (v3.23.24 AUDIT deep) provenance export: payload copy
+            # filters membawa 'export_metrics' (sorted — dipakai writer
+            # meta INCLUDE METRIK) + state LIVE tak tersentuh.
+            _f_u4 = _rec_u.get("filters") or {}
+            check("U4b: (v3.23.24) provenance export — payload copy "
+                  "filters membawa 'export_metrics' (sorted pilihan) + "
+                  "filters payload ASLI (live) TANPA key (state tak "
+                  "termutasi)",
+                  _f_u4.get("export_metrics") == sorted(
+                      m for m in _ord_u3
+                      if m not in ("8.BARANG KELUAR", "9.ACR"))
+                  and "export_metrics" not in (
+                      (pv_t._payload or {}).get("filters") or {}),
+                  f"inc={_f_u4.get('export_metrics')!r}")
             # U5 — REGRESSION batal (None) → export payload PENUH
             # (semua metrik — identik perilaku v3.23.21).
-            pv_t._pick_export_metrics = lambda: None
+            pv_t._pick_export_metrics = lambda _r=None: None
             _rec_u.clear()
             pv_t._on_export()
             _ok_u5 = wait_until(lambda: "rows" in _rec_u, timeout=10.0)
