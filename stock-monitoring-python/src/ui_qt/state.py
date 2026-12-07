@@ -40,6 +40,7 @@ from src.business.shared_state import (
     SharedKategori,
     SharedManualAmbang,
     SharedPivotCache,
+    SharedRestoHighlight,
     SharedSaldoSistemMode,
     SharedTanggalH,
     load_acr_threshold,  # noqa: F401 — re-export utk view
@@ -129,6 +130,12 @@ class AppContext(QObject):
         self.shared_cek_ringkas = SharedCekRingkas(load_cek_ringkas())
         self.shared_kategori = SharedKategori()
         self.shared_pivot_cache = SharedPivotCache()
+        # v3.23.19 — highlight resto konfigurabel (config.json key
+        # 'RestoHighlight' — dipilih user di tab ⚙️ Config kartu Highlight
+        # Resto): set awal dari config; None (config invalid) → kosong.
+        self.shared_resto_highlight = SharedRestoHighlight(
+            getattr(config, "RestoHighlight", ()) if config is not None
+            else ())
         for name, singleton in (
                 ("tanggal_h", self.shared_h),
                 ("acr", self.shared_acr),
@@ -137,7 +144,8 @@ class AppContext(QObject):
                 ("drastis", self.shared_drastis),
                 ("manual", self.shared_manual),
                 ("cek_ringkas", self.shared_cek_ringkas),
-                ("kategori", self.shared_kategori)):
+                ("kategori", self.shared_kategori),
+                ("resto_highlight", self.shared_resto_highlight)):
             singleton.subscribe(
                 self._make_bridge(name))
 

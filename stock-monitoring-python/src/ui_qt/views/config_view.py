@@ -23,12 +23,16 @@ import json
 import logging
 
 import pandas as pd
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
+    QDialogButtonBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -172,7 +176,7 @@ class ConfigViewQt(QWidget):
         l1.addLayout(row)
         root_v.addWidget(c1)
 
-        # --- Dev Bulanan -------------------------------------------
+        # --- Auto File Dev Bulanan -------------------------------------------
         c2 = Card()
         l2 = c2._lay
         l2.addWidget(icon_header(
@@ -194,6 +198,14 @@ class ConfigViewQt(QWidget):
         self._lbl_dev.setObjectName("hint")
         l2.addWidget(self._lbl_dev)
         root_v.addWidget(c2)
+
+        # --- Highlight Resto (v3.23.19) -------------------------------
+        # user: "tambahkan fitur highlight nama resto dong. jadi ada
+        # config di awal supaya aku bisa pilih resto mana yang mau aku
+        # highlight di kolom nama resto pada tab deviasi gr dan deviasi
+        # pcs" — pilihan resto → sel kolom Resto tab 📦/🧩 bg amber
+        # (resto_khusus_cells engine), persist config.json 'RestoHighlight'.
+        root_v.addWidget(self._build_resto_highlight_card())
 
         # --- Identifikasi Kategori Manual (v3.22.1 — parity Tk) ----
         root_v.addWidget(self._build_kategori_card(), 1)
@@ -714,6 +726,157 @@ class ConfigViewQt(QWidget):
         return []
 
     # ------------------------------------------------------------
+    # Highlight Resto (v3.23.19) — pilihan resto per-highlight kolom
+    # Resto tab 📦 Deviasi GR / 🧩 Deviasi PCS (persist config.json
+    # key 'RestoHighlight'; live-apply via SharedRestoHighlight).
+    # ------------------------------------------------------------
+    def _build_resto_highlight_card(self) -> QWidget:
+        c = Card()
+        lay = c._lay
+        lay.addWidget(icon_header(
+            "Highlight Resto — tab 📦 Deviasi GR / 🧩 Deviasi PCS",
+            "target",
+            tooltip="Resto yang dipilih diberi warna amber pada kolom "
+                    "Resto tab Deviasi GR & PCS"))
+        desc = QLabel(
+            "Resto yang dipilih diberi warna amber pada kolom Resto tab "
+            "Deviasi GR & Deviasi PCS (mis. untuk menandai resto yang "
+            "sedang dipantau). Ketik code resto dipisah koma, atau pilih "
+            "dari data pipeline. Diterapkan LANGSUNG (live) ke tabel — "
+            "tersimpan di config.json key 'RestoHighlight'.")
+        desc.setObjectName("hint")
+        desc.setWordWrap(True)
+        lay.addWidget(desc)
+        row = QHBoxLayout()
+        self._ed_resto_hl = QLineEdit()
+        self._ed_resto_hl.setPlaceholderText(
+            "mis. MLGPAR, BDGSEK — dipisah koma")
+        row.addWidget(self._ed_resto_hl, 1)
+        b_pick = QPushButton("✓ Pilih dari Data…")
+        b_pick.setToolTip(
+            "Centang resto dari data pipeline aktif (NAMA RESTO) — "
+            "tersedia setelah pipeline dijalankan; resto lain bisa "
+            "diketik manual")
+        b_pick.clicked.connect(self._pick_resto_highlight)
+        row.addWidget(b_pick)
+        b_apply = QPushButton("💾 Terapkan & Simpan")
+        b_apply.setObjectName("accent")
+        b_apply.setToolTip(
+            "Simpan ke config.json ('RestoHighlight') + terapkan LANGSUNG "
+            "ke tabel Deviasi GR/PCS (tanpa re-run pipeline)")
+        b_apply.clicked.connect(self._apply_resto_highlight)
+        row.addWidget(b_apply)
+        lay.addLayout(row)
+        self._lbl_resto_hl = QLabel("Aktif: — (tanpa highlight)")
+        self._lbl_resto_hl.setObjectName("hint")
+        self._lbl_resto_hl.setWordWrap(True)
+        lay.addWidget(self._lbl_resto_hl)
+        return c
+
+    def _resto_hl_values(self) -> list[str]:
+        """Parse kolom teks → list code resto (dedup case-insensitive,
+        urutan pertama-tampil dipertahankan; pemisah koma/semicolon)."""
+        out: list[str] = []
+        seen: set[str] = set()
+        for raw in self._ed_resto_hl.text().replace(";", ",").split(","):
+            v = raw.strip()
+            if v and v.upper() not in seen:
+                seen.add(v.upper())
+                out.append(v)
+        return out
+
+    def _pick_resto_highlight(self) -> None:
+        """Dialog centang resto dari data pipeline (NAMA RESTO unik)."""
+        vals: list[str] = []
+        df = getattr(self.ctx, "append1_df", None)
+        if df is not None and "NAMA RESTO" in getattr(df, "columns", []):
+            vals = sorted({str(x) for x in df["NAMA RESTO"].dropna()
+                           if str(x).strip()})
+        cur_upper = {v.strip().upper()
+                      for v in self._ed_resto_hl.text().split(",") if v.strip()}
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Pilih Resto untuk Highlight")
+        dlg.resize(360, 480)
+        lay = QVBoxLayout(dlg)
+        intro = QLabel(
+            "Centang resto yang mau di-highlight di kolom Resto tab "
+            "Deviasi GR / Deviasi PCS:")
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+        if vals:
+            lw = QListWidget()
+            for v in vals:
+                it = QListWidgetItem(v)
+                it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                it.setCheckState(Qt.CheckState.Checked
+                                 if v.strip().upper() in cur_upper
+                                 else Qt.CheckState.Unchecked)
+                lw.addItem(it)
+            lay.addWidget(lw, 1)
+        else:
+            empty = QLabel(
+                "Belum ada data pipeline — jalankan 🚀 Proses dulu untuk "
+                "daftar resto, atau ketik code resto manual di kolom "
+                "teks lalu Terapkan.")
+            empty.setObjectName("hint")
+            empty.setWordWrap(True)
+            lay.addWidget(empty)
+            lay.addStretch(1)
+        ed_extra = QLineEdit()
+        ed_extra.setPlaceholderText(
+            "Tambah code resto lain (dipisah koma)…")
+        lay.addWidget(ed_extra)
+        btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                                | QDialogButtonBox.StandardButton.Cancel)
+        btns.accepted.connect(dlg.accept)
+        btns.rejected.connect(dlg.reject)
+        lay.addWidget(btns)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        picked: list[str] = []
+        if vals:
+            for i in range(lw.count()):
+                if lw.item(i).checkState() == Qt.CheckState.Checked:
+                    picked.append(lw.item(i).text())
+        for raw in ed_extra.text().replace(";", ",").split(","):
+            v = raw.strip()
+            if v and v not in picked:
+                picked.append(v)
+        self._ed_resto_hl.setText(", ".join(picked))
+
+    def _apply_resto_highlight(self) -> None:
+        """Simpan 'RestoHighlight' ke config.json + live-apply ke
+        tabel Deviasi GR/PCS (SharedRestoHighlight → engine → re-render)."""
+        vals = self._resto_hl_values()
+        try:
+            with open(config_path(), encoding="utf-8") as f:
+                cfg = json.load(f)
+            cfg["RestoHighlight"] = vals
+            tmp = config_path().with_suffix(".json.tmp")
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(cfg, f, ensure_ascii=False, indent=2)
+            tmp.replace(config_path())
+        except Exception as e:
+            warn_box(self, "Highlight Resto",
+                     f"Gagal menyimpan config.json: {e}")
+            return
+        changed = self.ctx.shared_resto_highlight.set(vals)
+        self._refresh_resto_hl_label()
+        self.ctx.log(
+            f"[HIGHLIGHT RESTO] {len(vals)} resto tersimpan & "
+            + ("diterapkan" if changed else "sama seperti sebelumnya")
+            + (f": {', '.join(vals)}" if vals else " (tanpa highlight)"))
+        self.ctx.set_status(
+            f"✓ Highlight resto: {len(vals)} resto diterapkan ke tab "
+            "Deviasi GR/PCS", "done")
+
+    def _refresh_resto_hl_label(self) -> None:
+        vals = sorted(self.ctx.shared_resto_highlight.value)
+        self._lbl_resto_hl.setText(
+            f"Aktif: {len(vals)} resto · {', '.join(vals)}"
+            if vals else "Aktif: — (tanpa highlight)")
+
+    # ------------------------------------------------------------
     # Lokasi Data (RootPath) + Reload
     # ------------------------------------------------------------
     def _load_current(self) -> None:
@@ -726,6 +889,19 @@ class ConfigViewQt(QWidget):
             self._ed_dev.setText(str(cfg.get("DeviasiBulananFolder", "")))
             self._spin_n.setValue(
                 int(cfg.get("DeviasiBulananJumlah", 1) or 1))
+            # v3.23.19 — kartu Highlight Resto: isi kolom teks dari
+            # config.json 'RestoHighlight' + LIVE-APPLY ke singleton
+            # (parity instant-apply KategoriManual): user yang mengedit
+            # config.json manual lalu menekan ↻ Reload Config mendapat
+            # highlight baru LANGSUNG di tab Deviasi GR/PCS — tanpa
+            # re-run pipeline. Key salah-tipe → diabaikan (validasi di
+            # src/config.py; tampilkan apa adanya bila string-list).
+            _resto_hl = cfg.get("RestoHighlight", [])
+            if isinstance(_resto_hl, list):
+                self._ed_resto_hl.setText(", ".join(
+                    str(x) for x in _resto_hl if isinstance(x, str)))
+                self.ctx.shared_resto_highlight.set(_resto_hl)
+            self._refresh_resto_hl_label()
             rows = []
             # v3.23.11 — AUDIT UI (P4): nilai JSON panah terpotong 200
             # char dgn TANPA cara melihat nilai penuh (audit visual:

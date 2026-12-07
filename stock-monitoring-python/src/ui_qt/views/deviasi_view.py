@@ -169,6 +169,10 @@ class DeviasiEngine:
     def __init__(self, satuan_mode: str, store) -> None:
         self.satuan_mode = satuan_mode
         self.store = store
+        # v3.23.19 — highlight resto konfigurabel (kontrak mixin
+        # DeviasiEngineMixin.resto_highlight — default kosong = polos
+        # v3.23.17–18); view men-set dari SharedRestoHighlight/config.
+        self.resto_highlight: frozenset = frozenset()
         # Atribut yang dibaca method compute (parity __init__ Tk):
         self.data: pd.DataFrame | None = None
         self.in_detail: pd.DataFrame | None = None
@@ -586,6 +590,12 @@ class DeviasiViewQt(QWidget):
         self._shared_cek = ctx.shared_cek_ringkas
         self._shared_kategori = ctx.shared_kategori
         self._shared_cache = ctx.shared_pivot_cache
+        # v3.23.19 — highlight resto konfigurabel (config.json
+        # 'RestoHighlight' — dipilih user tab ⚙️ Config): singleton bersama
+        # GR/PCS — perubahan (Terapkan di Config) → engine.resto_highlight
+        # + re-render kedua tab (engine dibuat di atas → aman di-set).
+        self._shared_resto_hl = ctx.shared_resto_highlight
+        self.engine.resto_highlight = self._shared_resto_hl.value
         self.engine.tanggal_h = self._shared_h.h
         self.engine.acr_threshold = self._shared_acr.pct
         self.engine.com_ambang = self._shared_com.pct
@@ -602,7 +612,9 @@ class DeviasiViewQt(QWidget):
                 (self._shared_drastis, self._on_shared_drastis_changed),
                 (self._shared_manual, self._on_shared_manual_changed),
                 (self._shared_cek, self._on_shared_cek_mode_changed),
-                (self._shared_kategori, self._on_shared_kategori_changed)):
+                (self._shared_kategori, self._on_shared_kategori_changed),
+                (self._shared_resto_hl,
+                 self._on_shared_resto_hl_changed)):
             singleton.subscribe(cb)
 
         self._build_ui()
@@ -1112,6 +1124,12 @@ class DeviasiViewQt(QWidget):
             _merge_hl(iid, col, fg="#be123c", bold=True)
         for iid, col in payload.get("com_rendah_cells", []):
             _merge_hl(iid, col, fg="#0f766e", bold=True)
+        # v3.23.19 — RESTORE highlight resto terpilih-config (payload
+        # resto_khusus_cells — bg amber #fef3c7 kontrak v3.11.40) di
+        # kolom Resto; default set kosong → list [] → TIDAK ADA sel
+        # (identik polos v3.23.17–18).
+        for iid, col in payload.get("resto_khusus_cells", []):
+            _merge_hl(iid, col, bg="#fef3c7")
         model.set_highlight_cells(hl_map)
         # v3.23.17 — HEAT MAP kolom Rank (user: "buat heat map pada
         # rank") — gradien merah red-700 (rank 1) memudar ke tanpa-
@@ -1609,6 +1627,17 @@ class DeviasiViewQt(QWidget):
         if self._shared_cache is not None:
             self._shared_cache.clear()
         self.engine._cached_pivot = None
+        self._mark_dirty_or_refresh()
+
+    def _on_shared_resto_hl_changed(self, _new) -> None:
+        """v3.23.19 — set highlight resto berubah (kartu Highlight Resto
+        tab ⚙️ Config / ↻ Reload Config live-apply) → engine + re-render.
+
+        Highlight = lapisan RENDER payload (resto_khusus_cells — tidak
+        menyentuh pivot/logika baris): pivot cache TETAP VALID
+        (tak perlu _invalidate_and_refresh — hanya _prepare_rows yang
+        menagih self.resto_highlight); re-render langsung cukup."""
+        self.engine.resto_highlight = self._shared_resto_hl.value
         self._mark_dirty_or_refresh()
 
     # Spin handlers (push ke shared + persist — parity Tk)
