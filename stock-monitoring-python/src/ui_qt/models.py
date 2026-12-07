@@ -763,8 +763,24 @@ class StockDataFrameModel(QAbstractTableModel):
             # whitelist aktif & kolom di luar set → teks default,
             # TANPA menyingkirkan pewarnaan BackgroundRole/heat/bold
             # (hanya ForegroundRole yang digerbangi).
+            # v3.23.18 — PECULIKAN minus-merah di whitelist (user: "di
+            # tab deviasi gr dan deviasi pcs kok nilai minus tidak
+            # berwarna merah?"): v3.23.17 gerbang ini ikut mematikan
+            # minus-merah kolom Deviasi/Nominal — warna SEMANTIK angka
+            # negatif (sinyal data, bukan dekorasi) kini TETAP diteruskan
+            # di kolom non-CEK: nilai numerik < 0 ATAU string display
+            # minus-kurung/minus-depan → NEG_FG. Warna dekoratif lain
+            # (zero-abu/warna-label-baris/COM) TETAP digerbangi whitelist
+            # — minus-merah universal v3.23.16 hidup di SEMUA tabel
+            # termasuk deviasi GR/PCS.
             if (self._font_color_cols is not None
                     and col_name not in self._font_color_cols):
+                if isinstance(value, (int, float, np.integer,
+                                      np.floating)) \
+                        and not isinstance(value, bool) and value < 0:
+                    return _qcolor(NEG_FG)
+                if _is_neg_display(value):
+                    return _qcolor(NEG_FG)
                 return None
             if hl is not None and hl[1]:
                 return _qcolor(hl[1])
