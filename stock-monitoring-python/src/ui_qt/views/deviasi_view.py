@@ -392,7 +392,7 @@ def show_deviasi_popup_qt(parent, data: pd.DataFrame, nama_barang: str,
 class CekFilterMenu(QWidget):
 
     def __init__(self, on_change: Callable[[set[str] | None], None],
-                 parent=None) -> None:
+                 parent=None, labels: list[str] | None = None) -> None:
         super().__init__(parent, Qt.WindowType.Popup)
         self._on_change = on_change
         self.setWindowTitle("Filter CEK")
@@ -404,7 +404,14 @@ class CekFilterMenu(QWidget):
         lay.addWidget(lbl)
         self._list = QListWidget()
         self._list.setMaximumHeight(360)
-        for lab in CEK_FILTER_LABELS:
+        # v3.23.17 — daftar label DINAMIS dari data (user: "jika misal
+        # filter pada kolom CEK 'Tanpa Sistem' aku klik tidak ada muncul
+        # data maka filter 'Tanpa Sistem' tidak perlu ditampilkan. ini
+        # juga berlaku global") — dulu STATIS CEK_FILTER_LABELS (21
+        # label + tanpa CEK): label tanpa baris tetap ditawarkan → klik
+        # = tabel kosong. labels=None → statis lama (kompatibilitas).
+        for lab in (labels if labels is not None
+                    else CEK_FILTER_LABELS):
             it = QListWidgetItem(lab)
             it.setFlags(Qt.ItemFlag.ItemIsEnabled
                         | Qt.ItemFlag.ItemIsUserCheckable)
@@ -448,18 +455,35 @@ class CekFilterMenu(QWidget):
 
 
 class CekFilterButton(QPushButton):
-    """Tombol 'CEK ▾' + popup multi-pilih."""
+    """Tombol 'CEK ▾' + popup multi-pilih.
 
-    def __init__(self, on_change, parent=None) -> None:
+    v3.23.17 — labels_provider () -> list[str] | None: daftar label
+    ditawarkan dari DATA aktif (label yang TIDAK ada barisnya
+    disembunyikan — user: "jika misal filter pada kolom CEK 'Tanpa
+    Sistem' aku klik tidak ada muncul data maka filter 'Tanpa Sistem'
+    tidak perlu ditampilkan"); None/tanpa provider = daftar statis
+    lama."""
+
+    def __init__(self, on_change, parent=None,
+                 labels_provider: Callable[[], list[str] | None] | None
+                 = None) -> None:
         super().__init__("CEK ▾", parent)
         self.setToolTip("Filter baris ber-label CEK (multi-pilih, "
-                        "match SALAH SATU segmen)")
+                        "match SALAH SATU segmen — hanya label yang "
+                        "ada di data)")
         self._on_change = on_change
+        self._labels_provider = labels_provider
         self._sel: set[str] | None = None
         self.clicked.connect(self._open)
 
     def _open(self) -> None:
-        menu = CekFilterMenu(self._commit, self)
+        try:
+            labels = (self._labels_provider()
+                      if self._labels_provider is not None else None)
+        except Exception:
+            labels = None
+        menu = CekFilterMenu(self._commit, self,
+                             labels=labels)
         # pra-centang seleksi aktif
         if self._sel:
             for i in range(menu._list.count()):
@@ -640,7 +664,8 @@ class DeviasiViewQt(QWidget):
         self._cb_aktif.addItems(["Semua", "AKTIF", "NON AKTIF", "(Kosong)"])
         self._cb_aktif.currentIndexChanged.connect(self._on_aktif)
         grid.addWidget(self._cb_aktif)
-        self._cek_btn = CekFilterButton(self._on_cek_filter)
+        self._cek_btn = CekFilterButton(
+            self._on_cek_filter, labels_provider=self._cek_filter_labels)
         grid.addWidget(self._cek_btn)
         grid.addSpacing(10)
 
@@ -1434,6 +1459,37 @@ class DeviasiViewQt(QWidget):
         txt = self._cb_aktif.currentText()
         self._aktif_sel = None if txt == "Semua" else txt
         self._refresh()
+
+    def _cek_filter_labels(self) -> list[str]:
+        """v3.23.17 — daftar label CEK ▾ dari DATA (user: "pada semua tab
+        filter ... jika misal filter pada kolom CEK 'Tanpa Sistem' aku
+        klik tidak ada muncul data maka filter 'Tanpa Sistem' tidak
+        perlu ditampilkan. ini juga berlaku global"):
+
+        Label utama (__cek_label model) yang ADA di tabel saat ini
+        (urut kanonik CEK_FILTER_LABELS) + label TERPILIH aktif (0
+        baris tetap tampil supaya bisa di-uncheck — parity perilaku
+        funnel '(n=0)'). Funnel ⧩ tiap kolom SEMUA tab sudah data-
+        driven (provider _hf_values / df model) — CEK ▾ ini pelengkap
+        terakhir yang masih statis. Kosong bila belum render."""
+        model = self._table.model_()
+        df = model.dataframe
+        if df is None or df.empty or "__cek_label" not in df.columns:
+            return []
+        try:
+            vals = [str(v) for v in df["__cek_label"].tolist()]
+        except Exception:
+            return []
+        present = {v for v in vals if v}
+        sel = set(self._cek_btn._sel) if self._cek_btn._sel else set()
+        out = [lab for lab in CEK_FILTER_LABELS
+               if lab in present or lab in sel]
+        # baris tanpa label utama → entry '(tanpa CEK)' hanya bila ADA
+        # barisnya (atau sedang dipilih — parity funnel '(kosong)')
+        blank = sum(1 for v in vals if not v)
+        if blank or TANPA_CEK in sel:
+            out.append(TANPA_CEK)
+        return out
 
     def _on_cek_filter(self, sel) -> None:
         self._cek_sel = sel

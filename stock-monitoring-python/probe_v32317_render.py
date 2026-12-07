@@ -267,6 +267,26 @@ def main() -> int:
     _W.ask_yes_no = _orig_ask
     _DV.ask_yes_no = _orig_ask
 
+    # --- (6) CEK ▾ dinamis dari data (FIX-7) --------------------------
+    labs = dev._cek_filter_labels()
+    present = set()
+    model_df = model.dataframe
+    if "__cek_label" in model_df.columns:
+        present = {str(v) for v in model_df["__cek_label"].tolist()
+                    if str(v)}
+    check("K1: CEK ▾ menawarkan hanya label yang ADA di data",
+          all(l in present or l == "(tanpa CEK)" for l in labs)
+          and len(labs) <= len(present) + 1,
+          f"labels={labs} present={present}")
+    # label TIDAK ADA di data tak ditawarkan (mis. 'Tanpa Sistem');
+    # '(tanpa CEK)' SAH bila ada baris tanpa label
+    check("K2: label tanpa baris (mis. 'Tanpa Sistem') disembunyikan",
+          all(l in present or l == "(tanpa CEK)" for l in labs),
+          f"labels={labs}")
+    # statis lama menawarkan 21 label — dinamis jauh lebih ringkas
+    check("K3: daftar dinamis ⊂ statis (bukan daftar penuh 22)",
+          len(labs) < 22, f"n={len(labs)}")
+
     # --- bersihkan ---------------------------------------------------
     store.rows.clear()
     try:
