@@ -41,6 +41,7 @@ from ..widgets import (
     EmptyState,
     FlowLayout,
     icon_header,
+    make_busy_indicator,
     make_column_menu_button,
 )
 
@@ -111,6 +112,12 @@ class RincianPoViewQt(QWidget):
         self._btn_fit.clicked.connect(self._auto_fit)
         row.addWidget(self._btn_fit)
         row.addWidget(make_column_menu_button(lambda: self._table))
+        # v3.23.20 — indikator lokal saat compute rincian PO berjalan
+        # (deep audit loading SEMUA tab compute — pola v3.23.7 §5).
+        self._prog, self._lbl_busy = make_busy_indicator(
+            "Menghitung rincian PO…")
+        row.addWidget(self._prog)
+        row.addWidget(self._lbl_busy)
         cl.addLayout(row)
         self._table = DataTable()
         # sort dimatikan — sorting flat memecah hierarki parent/anak
@@ -146,6 +153,20 @@ class RincianPoViewQt(QWidget):
         if self._dirty:
             self._dirty = False
             self._refresh()
+
+    # ------------------------------------------------------------
+    # v3.23.20 — indikator lokal compute (pola v3.23.7 task §5:
+    # pivot/deviasi — sekarang tab Rincian PO juga).
+    # ------------------------------------------------------------
+    def _busy_on(self) -> None:
+        self._prog.show()
+        self._lbl_busy.show()
+
+    def _busy_off(self) -> None:
+        """Matikan indikator lokal (dipanggil di SEMUA jalur akhir:
+        sukses / gagal / hasil-basi-dibuang) — tak ada spinner abadi."""
+        self._prog.hide()
+        self._lbl_busy.hide()
 
     def load_data(self, data: pd.DataFrame) -> None:
         self.engine.data = data
@@ -267,6 +288,9 @@ class RincianPoViewQt(QWidget):
             self._pending = True      # antre — worker tunggal (debounce)
             return
         self._busy = True
+        # v3.23.20 — indikator lokal ON (hilang di SEMUA jalur akhir:
+        # done normal / done hasil-basi / on_fail).
+        self._busy_on()
         self._gen = getattr(self, "_gen", 0) + 1
         gen = self._gen
         st = {
@@ -281,6 +305,7 @@ class RincianPoViewQt(QWidget):
 
         def done(payload):
             self._busy = False
+            self._busy_off()
             if gen != getattr(self, "_gen", 0):
                 # superseded — buang hasil basi + flush antrean
                 if self._pending:
@@ -294,6 +319,7 @@ class RincianPoViewQt(QWidget):
 
         def on_fail(msg, _tb):
             self._busy = False
+            self._busy_off()
             _LOG.error("compute rincian PO gagal: %s", msg,
                        exc_info=True)
             self._footer.setText(f"⚠ Gagal menghitung: {msg}")

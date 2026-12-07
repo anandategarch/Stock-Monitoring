@@ -499,6 +499,51 @@ def main() -> int:
               "hilang saat selesai", mid_p and not p._prog.isVisible(),
               f"mid={mid_p}")
 
+        # v3.23.20 — indikator lokal SEMUA tab compute lainnya (user:
+        # "rekap selisih IN belum ada loading seperti tab lainnya. dan
+        # deep audit juga tab mana yang belum ada loading"): rekap
+        # selisih IN · nominal deviasi · radar anomali · rincian PO —
+        # pola cek sama dgn L3/L4 (tampil saat compute, hilang saat
+        # selesai; guard mid=(not busy) utk worker sangat cepat).
+        for _tab_key, _lbl_mid in (
+                ("in_selisih", "rekap selisih IN"),
+                ("nominal", "nominal deviasi"),
+                ("radar", "radar anomali"),
+                ("rincian", "rincian PO")):
+            win._go_tab(_tab_key)
+            _v = win._views[_tab_key]
+            wait_until(app, lambda v=_v: not v._busy, timeout=20.0)
+            _v._refresh()
+            spin(app, 30)
+            _mid = (not _v._busy) or (_v._prog.isVisible()
+                                      and _v._lbl_busy.isVisible())
+            wait_until(app, lambda v=_v: not v._busy, timeout=20.0)
+            check(f"L5-{_tab_key}: indikator lokal {_lbl_mid} — tampil "
+                  "saat compute, hilang saat selesai (deep audit v3.23.20 "
+                  "— dulu tab ini tanpa feedback)",
+                  _mid and not _v._prog.isVisible()
+                  and not _v._lbl_busy.isVisible(),
+                  f"mid={_mid} end_prog={_v._prog.isVisible()}")
+
+        # L6 — helper make_busy_indicator: kontrak pasangan widget
+        # (indeterminate range 0,0 + text tersembunyi default + label
+        # muted) — dipakai 5 view (in_selisih/nominal/radar/rincian/
+        # config kategori).
+        from src.ui_qt.widgets import make_busy_indicator as _mbi
+        _pr, _lb = _mbi("Uji…")
+        check("L6: make_busy_indicator kontrak — indeterminate "
+              "(range 0,0) + textVisible False + fixedWidth 90 + "
+              "tersembunyi default (prog & label) + label 'muted'",
+              (not _pr.isVisible() and not _lb.isVisible()
+               and _pr.minimum() == 0 and _pr.maximum() == 0
+               and not _pr.isTextVisible()
+               and _pr.maximumWidth() == 90
+               and _lb.objectName() == "muted"),
+              f"prog_vis={_pr.isVisible()} lbl_vis={_lb.isVisible()} "
+              f"range={_pr.minimum()},{_pr.maximum()}")
+        _pr.deleteLater()
+        _lb.deleteLater()
+
         # FunctionWorker.progress (injeksi reporter otomatis)
         from src.ui_qt.workers import FunctionWorker
         got: list[str] = []

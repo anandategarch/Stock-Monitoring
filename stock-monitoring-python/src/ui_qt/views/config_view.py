@@ -52,6 +52,7 @@ from ..widgets import (
     icon_header,
     info_box,
     install_iid_tooltip,
+    make_busy_indicator,
     warn_box,
 )
 from ..workers import FunctionWorker, parse_deviasi_file_job
@@ -271,6 +272,13 @@ class ConfigViewQt(QWidget):
                            "kategori 42.17 ke default (Whitelist 42.17)")
         b_clear.clicked.connect(self._kategori_search_clear)
         srow.addWidget(b_clear)
+        # v3.23.20 — indikator lokal saat refresh daftar kategori
+        # berjalan (deep audit loading SEMUA compute worker — profil
+        # 120k: rows_4217 ≈ 745ms di background; pola v3.23.7 §5).
+        self._kat_prog, self._kat_lbl_busy = make_busy_indicator(
+            "Memuat daftar kategori…")
+        srow.addWidget(self._kat_prog)
+        srow.addWidget(self._kat_lbl_busy)
         left.addLayout(srow)
         self._kat_tbl = DataTable()
         self._kat_tbl.setEditTriggers(
@@ -330,6 +338,18 @@ class ConfigViewQt(QWidget):
     # ------------------------------------------------------------
     # Data / rows
     # ------------------------------------------------------------
+    # v3.23.20 — indikator lokal worker rows_4217 (pola v3.23.7 §5).
+    def _kat_busy_on(self) -> None:
+        self._kat_prog.show()
+        self._kat_lbl_busy.show()
+
+    def _kat_busy_off(self) -> None:
+        """Matikan indikator lokal (dipanggil di SEMUA jalur akhir
+        gen-matching: sukses / gagal) — tak ada spinner abadi; jalur
+        hasil-basi TIDAK menyentuh (worker baru pemilik indikator)."""
+        self._kat_prog.hide()
+        self._kat_lbl_busy.hide()
+
     def _kategori_has_data(self) -> bool:
         df = self.ctx.kategori_4217_df
         return (df is not None and not getattr(df, "empty", True)
@@ -363,6 +383,9 @@ class ConfigViewQt(QWidget):
             rekap_barangs = self.ctx.rekap_barangs
             self._kat_gen = getattr(self, "_kat_gen", 0) + 1
             gen = self._kat_gen
+            # v3.23.20 — indikator lokal ON (hilang di SEMUA jalur
+            # akhir: done normal / done hasil-basi / on_fail).
+            self._kat_busy_on()
 
             def work():
                 manual = _katman.manual_map(cfg_path)
@@ -374,6 +397,10 @@ class ConfigViewQt(QWidget):
 
             def done(res: dict):
                 if gen != getattr(self, "_kat_gen", 0):
+                    # v3.23.20 — hasil basi: indikator TIDAK disentuh
+                    # (worker BARU yang memilikinya — done/on_fail-nya
+                    # yang mematikan; menutup di sini mematikan spinner
+                    # worker yang masih berjalan).
                     return   # refresh lebih baru menang — buang hasil basi
                 try:
                     rows = res["rows"]
@@ -419,10 +446,12 @@ class ConfigViewQt(QWidget):
                     _LOG.exception("refresh kategori manual card gagal")
                     self._kat_status.setText(
                         "⚠ Gagal menyegarkan daftar kategori (lihat log).")
+                self._kat_busy_off()
 
             def on_fail(msg: str, _tb: str) -> None:
                 if gen != getattr(self, "_kat_gen", 0):
                     return
+                self._kat_busy_off()
                 _LOG.error("rows_4217 worker gagal: %s", msg)
                 self._kat_status.setText(
                     "⚠ Gagal menyegarkan daftar kategori (lihat log).")
