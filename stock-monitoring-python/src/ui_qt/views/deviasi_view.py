@@ -63,7 +63,6 @@ from ..widgets import (
     EmptyState,
     FlowLayout,
     WLabel,
-    ask_yes_no,
     icon_header,
     open_table_find,
 )
@@ -1693,33 +1692,13 @@ class DeviasiViewQt(QWidget):
                 store.toggle(fp, snap)
             return
         else:
-            # Parity _on_tree_click Tk: uncheck menyapu SEMUA entri
-            # ber-identitas sama (stabil + lama + pasangan) SETELAH
-            # konfirmasi.
-            keys = eng._followup_keys_for(fp, snap)
-            if keys:
-                n_ent = len(keys)
-                resto = str(snap.get("resto", "") or "")
-                barang = str(snap.get("barang", "") or "")
-                extra = (f"\n({n_ent} entri lama pasangan ini ikut "
-                         "terhapus)" if n_ent > 1 else "")
-                ok = ask_yes_no(
-                    self, "Keluarkan dari daftar Follow Up?",
-                    "Keluarkan baris ini dari daftar ☑ Follow Up?\n\n"
-                    f"Resto : {resto}\n"
-                    f"Barang : {barang}{extra}\n\n"
-                    "Klik Tidak bila centang ini lepas tanpa sengaja — "
-                    "baris tetap dipantau.\n"
-                    "Daftar yang terhapus masih bisa dipulihkan lewat "
-                    "📥 Impor Excel di tab ☑ Follow Up (bila ada file "
-                    "export).")
-                if not ok:
-                    model.set_check_state(row, True)
-                    return
-                for k in keys:
-                    store.toggle(k, snap)
-            else:
-                store.toggle(fp, snap)
+            # v3.23.23 — user: "Centang follow up masih memunculkan pop
+            # up itu. Harusnya untuk hapus follow up" — popup konfirmasi
+            # uncek (v3.12.3) DIHAPUS: lepas ✓ LANGSUNG mengeluarkan
+            # (pulihan tetap tersedia via 📥 Impor Excel; sapuan kunci
+            # pair v3.12.3 tetap utuh).
+            for k in (eng._followup_keys_for(fp, snap) or [fp]):
+                store.toggle(k, snap)
 
     def _on_followup_changed(self) -> None:
         """Sinkronisasi ✓ lintas tab TANPA re-render penuh (parity

@@ -565,18 +565,19 @@ def main() -> int:
             lambda: fu_view._table.model_().rowCount() > 0, timeout=10.0)
         check("F3: tab ☑ Follow Up merender entri baru",
               ok_fu, f"rows={fu_view._table.model_().rowCount()}")
-        # uncek — konfirmasi dipatch (ask_yes_no → True)
-        _ASK_ANSWER["yes"] = True
+        # uncek — v3.23.23: popup konfirmasi DIHAPUS (user: "Harusnya
+        # untuk hapus follow up") → LANGSUNG keluar tanpa dialog.
+        _n_dlg_f5 = len(_DIALOG_CALLS)
         model.setData(model.index(row0, col_check),
                       _QtF.CheckState.Unchecked,
                       _QtF.ItemDataRole.CheckStateRole)
         spin(100)
-        check("F4: uncek (konfirmasi Ya) → entri KELUAR store",
+        check("F4: uncek LANGSUNG (tanpa popup) → entri KELUAR store",
               len(store) == n0, f"store={len(store)}")
-        check("F5: konfirmasi uncek benar-benar DITANYAKAN",
-              any(c[0] == "ask_yes_no" and "Follow Up" in str(c[1])
-                  for c in _DIALOG_CALLS),
-              f"calls={len(_DIALOG_CALLS)}")
+        check("F5: uncek TIDAK memanggil dialog apa pun (popup v3.12.3 "
+              "dihapus — trip-wire calls)",
+              len(_DIALOG_CALLS) == _n_dlg_f5,
+              f"delta={len(_DIALOG_CALLS) - _n_dlg_f5}")
 
         # ============================================================
         # §G Popup dapat dibuka
@@ -970,14 +971,16 @@ def main() -> int:
         # ============================================================
         print("\n[§T] Growth basis pivot (v3.23.21)")
         pv_t = win._views["pivot"]
-        check("T1: combo GROWTH pivot ada — 3 opsi kanonik, default "
-              "'kemarin' (perilaku v3.17.1 utuh saat tanpa ubah)",
+        check("T1: combo GROWTH pivot ada — 4 opsi kanonik (v3.23.23 "
+              "+ 'tgl1'), DEFAULT 'tgl1' (user: 'hitun dari tgl 1'; "
+              "kemarin tetap opsi index 0)",
               hasattr(pv_t, "_cb_growth") and hasattr(pv_t, "_lbl_growth")
-              and pv_t._cb_growth.count() == 3
+              and pv_t._cb_growth.count() == 4
               and pv_t._cb_growth.itemData(0) == "kemarin"
-              and pv_t._cb_growth.itemData(1) == "mean"
-              and pv_t._cb_growth.itemData(2) == "median"
-              and pv_t._cb_growth.currentData() == "kemarin",
+              and pv_t._cb_growth.itemData(1) == "tgl1"
+              and pv_t._cb_growth.itemData(2) == "mean"
+              and pv_t._cb_growth.itemData(3) == "median"
+              and pv_t._cb_growth.currentData() == "tgl1",
               f"n={pv_t._cb_growth.count() if hasattr(pv_t, '_cb_growth') else None}")
         # T2 — mode tanggal + combo mean → payload filters membawa key +
         # baris 10.% Growth Deviasi ada; mode kembali resto → combo hidden.
@@ -988,7 +991,7 @@ def main() -> int:
         wait_until(lambda: not pv_t._busy, timeout=20.0)
         _vis_tanggal = pv_t._cb_growth.isVisibleTo(pv_t)
         pv_t._cb_growth.blockSignals(True)
-        pv_t._cb_growth.setCurrentIndex(1)    # 'mean'
+        pv_t._cb_growth.setCurrentIndex(2)    # 'mean' (v3.23.23: tgl1=1)
         pv_t._cb_growth.blockSignals(False)
         pv_t._refresh()
         wait_until(lambda: not pv_t._busy and pv_t._payload is not None,
@@ -1031,10 +1034,11 @@ def main() -> int:
         pv_t._reset()
         wait_until(lambda: not pv_t._busy, timeout=20.0)
         _fp4 = (pv_t._payload or {}).get("filters") or {}
-        check("T4: ✕ Reset Filter → basis growth kembali 'kemarin' "
-              "(payload default) + rentang tanggal kembalikan −25..31",
-              pv_t._cb_growth.currentData() == "kemarin"
-              and _fp4.get("growth_basis") == "kemarin"
+        check("T4: ✕ Reset Filter → basis growth kembali default "
+              "v3.23.23 'tgl1' (payload default baru; kemarin via "
+              "combo) + rentang tanggal kembalikan −25..31",
+              pv_t._cb_growth.currentData() == "tgl1"
+              and _fp4.get("growth_basis") == "tgl1"
               and int(_fp4.get("tgl_start", 0)) == -25
               and int(_fp4.get("tgl_end", 0)) == 31,
               f"combo={pv_t._cb_growth.currentData()} "

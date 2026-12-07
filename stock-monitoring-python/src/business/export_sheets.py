@@ -592,8 +592,14 @@ def _growth_note_text(st: dict) -> str:
     pembanding aktif (``st['growth_basis']`` — snapshot filter payload):
     'kemarin' (default/key-hilang) = teks lama IDENTIK byte-per-byte
     (zero-regression jalur/export Tk lama), 'mean'/'median' = teks
-    pembanding statistik |Dev|. Dipakai write_pivot_display_sheet."""
+    pembanding statistik |Dev|, 'tgl1' (v3.23.23) = pembanding tanggal
+    1 bulan. Dipakai write_pivot_display_sheet."""
     _gb = str(st.get("growth_basis") or "kemarin")
+    if _gb == "tgl1":
+        return ("10.% Growth Deviasi = ±x,x% vs TGL 1 BULAN "
+                "(|Dev(t)|−|Dev(tgl 1)|)÷|Dev(tgl 1)| · tanda + = "
+                "deviasi membesar sejak awal bulan · kolom tgl 1 = "
+                "0%")
     if _gb == "mean":
         return ("10.% Growth Deviasi = ±x,x% vs RATA-RATA |Dev| "
                 "(|Dev(t)|−MEAN|Dev|)÷MEAN|Dev| · baseline seluruh "

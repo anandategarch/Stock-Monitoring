@@ -1018,9 +1018,16 @@ class ConfigViewQt(QWidget):
         (folder, (tahun, bulan), jumlah) — dulu dict → KeyError: 0 →
         tombol 'Muat Sekarang' SELALU gagal. Periode dari data pipeline
         (audit_result['period']) fallback bulan kalender sekarang
-        (parity app Tk)."""
+        (parity app Tk).
+        v3.23.23 — user: "Auto File Deviasi Bulan Lalu cek kenapa tidak
+        bisa dan muncul file tidak ada": folder DINORMALISASI (kutip/
+        spasi/backslash ekor) + pencarian TOLERAN (bulan singkat + tahun
+        2-digit) di deviasi_file.auto_bulanan_paths; pesan kosong kini
+        MENYEBUT nama yang dicari + isi folder (diagnostik jelas)."""
         import os
-        folder = self._ed_dev.text().strip()
+
+        from src.business.deviasi_file import norm_dev_folder
+        folder = norm_dev_folder(self._ed_dev.text())
         if not folder:
             warn_box(self, "Dev Bulanan", "Isi folder deviasi bulanan "
                      "dulu (atau simpan config).")
@@ -1031,7 +1038,9 @@ class ConfigViewQt(QWidget):
             return
         if not os.path.isdir(folder):
             warn_box(self, "Dev Bulanan",
-                     f"Folder belum ada di komputer ini:\n{folder}")
+                     f"Folder belum ada di komputer ini:\n{folder}\n\n"
+                     "Cek path (tanda kutip / spasi / huruf) lalu simpan "
+                     "config.")
             return
         _adf = self.ctx.append1_df
         if _adf is None or getattr(_adf, "empty", True):
@@ -1044,7 +1053,7 @@ class ConfigViewQt(QWidget):
             import datetime as _dt
             _now = _dt.datetime.now()
             period = (_now.year, _now.month)
-        from src.business.deviasi_file import auto_bulanan_paths
+        from src.business.deviasi_file import auto_bulanan_paths, bulan_mundur_list
         try:
             cfg = (folder, (int(period[0]), int(period[1])), jumlah)
             paths = auto_bulanan_paths(cfg)
@@ -1052,8 +1061,32 @@ class ConfigViewQt(QWidget):
             warn_box(self, "Dev Bulanan", f"Gagal menentukan file: {e}")
             return
         if not paths:
-            warn_box(self, "Dev Bulanan",
-                     "Tidak ada file deviasi ditemukan di folder itu.")
+            # v3.23.23 — diagnostik jelas: nama bulan yang dicari + isi
+            # folder sebenarnya (user tahu KENAPA kosong — bukan sekadar
+            # "tidak ada file").
+            from src.business.deviasi_file import _BULAN_NAME as _BN
+            _months = bulan_mundur_list(
+                (int(period[0]), int(period[1])), jumlah)
+            _exp = " · ".join(
+                f"{12 + m}.{_BN[m]} {y}" for y, m in _months[:3])
+            try:
+                _have = sorted(
+                    n for n in os.listdir(folder)
+                    if os.path.splitext(n)[1].lower()
+                    in (".xlsx", ".xlsm", ".xls", ".xlsb"))[:8]
+            except OSError:
+                _have = []
+            warn_box(
+                self, "Dev Bulanan",
+                "Tidak ada file deviasi ditemukan di folder itu.\n\n"
+                f"Folder: {folder}\n"
+                f"Bulan yang dicari: {_exp}"
+                + (" …" if len(_months) > 3 else "") + "\n"
+                "Pencarian fleksibel: bulan lengkap/singkat (OKTOBER/OKT) "
+                "+ tahun 4/2 digit di mana pun di nama file.\n\n"
+                f"File Excel di folder ({len(_have)}):\n"
+                + ("\n".join(_have) if _have
+                   else "— tidak ada file Excel di folder —"))
             return
         frames_expected = len(paths)   # v3.23.5 — status jujur done()
         # v3.23.7 — task §5: cegah worker GANDA (klik 'Muat Sekarang'

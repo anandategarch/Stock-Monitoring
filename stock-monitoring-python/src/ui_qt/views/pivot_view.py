@@ -171,26 +171,33 @@ class PivotViewQt(QWidget):
         # sekarang bisa gak dibandingkan dengan rata rata atau median
         # absolute dari data deviasi nya? supaya aku bisa tau growth
         # harian nya punya trend naik atau turun"): vs Hari Kemarin
-        # (default = rumus lama) / vs Rata-rata |Dev| / vs Median |Dev|
-        # — hanya relevan mode Tanggal (baris growth hanya ada di sana;
-        # disembunyikan di mode Resto — pola filter RESTO).
+        # / vs Rata-rata |Dev| / vs Median |Dev|
+        # v3.23.23 — + "vs Tgl 1" (user: "grwot deviasi hitun dari tgl
+        # 1") & jadi DEFAULT UI: tiap tanggal dibandingkan |Dev| tgl 1
+        # bulannya (kolom pertama = 0,0% — tak lagi kosong).
         self._lbl_growth = QLabel("GROWTH")
         row.addWidget(self._lbl_growth)
         self._cb_growth = QComboBox()
         self._cb_growth.addItem("vs Hari Kemarin", "kemarin")
+        self._cb_growth.addItem("vs Tgl 1 (Bulan)", "tgl1")
         self._cb_growth.addItem("vs Rata-rata |Dev|", "mean")
         self._cb_growth.addItem("vs Median |Dev|", "median")
+        # v3.23.23 — default combo = 'tgl1' (permintaan user); index 1.
+        self._cb_growth.setCurrentIndex(1)
         self._cb_growth.setToolTip(
             "Pembanding baris 10.% Growth Deviasi (mode Tanggal):\n"
             "• vs Hari Kemarin — rumus lama: (|Dev(t)|−|Dev(t−1)|) ÷ "
             "|Dev(t−1)|\n"
+            "• vs Tgl 1 (Bulan) — (|Dev(t)|−|Dev(tgl 1)|) ÷ "
+            "|Dev(tgl 1)|; tanda + = deviasi MEMBESAR sejak awal "
+            "bulan (kolom tgl 1 = 0%)\n"
             "• vs Rata-rata |Dev| — (|Dev(t)|−MEAN|Dev|) ÷ MEAN|Dev|; "
             "tanda + = hari itu di atas tipikal → rentang positif "
             "berurutan = trend naik\n"
             "• vs Median |Dev| — sama dgn pembanding MEDIAN (tahan "
             "outlier)\n"
-            "Baseline dihitung dari |Dev| seluruh tanggal data (kolom "
-            "pertama tetap terhitung).")
+            "Baseline tgl 1 / mean / median dihitung dari matrix penuh "
+            "(kolom pertama tetap terhitung).")
         self._cb_growth.currentIndexChanged.connect(self._refresh)
         row.addWidget(self._cb_growth)
         row.addWidget(QLabel("TANGGAL"))
@@ -218,8 +225,8 @@ class PivotViewQt(QWidget):
         self._legend = QLabel(
             "• = tanggal bulan lalu (input rentang: −25…−31) · "
             "dobel-klik baris = detail source data · GROWTH: pembanding "
-            "baris 10.% Growth Deviasi — hari kemarin (default) / "
-            "rata-rata |Dev| / median |Dev| (baseline seluruh tanggal)")
+            "baris 10.% Growth Deviasi — tgl 1 (default) / hari kemarin / "
+            "rata-rata |Dev| / median |Dev|")
         self._legend.setObjectName("hint")
         fl.addWidget(self._legend)
         root.addWidget(fc)
@@ -450,10 +457,11 @@ class PivotViewQt(QWidget):
         self._ed_from.setText("-25")
         self._ed_to.setText("31")
         self._chk_empty.setChecked(True)
-        # v3.23.21 — basis growth kembali ke default 'kemarin' (tanpa
-        # memicu refresh ganda — _refresh() di bawah yang berjalan).
+        # v3.23.21 — basis growth kembali ke default (tanpa memicu
+        # refresh ganda — _refresh() di bawah yang berjalan);
+        # v3.23.23 — default combo kini 'tgl1' (index 1 — user).
         self._cb_growth.blockSignals(True)
-        self._cb_growth.setCurrentIndex(0)
+        self._cb_growth.setCurrentIndex(1)
         self._cb_growth.blockSignals(False)
         self._populate_filters()
         self._refresh()
@@ -500,8 +508,9 @@ class PivotViewQt(QWidget):
             "tgl_end": t2,
             "hide_empty": self._chk_empty.isChecked(),
             "name_selected": None,
-            # v3.23.21 — basis pembanding growth (default 'kemarin' =
-            # rumus lama; combo GROWTH mode Tanggal).
+            # v3.23.21 — basis pembanding growth (combo GROWTH mode
+            # Tanggal; v3.23.23 — default combo 'tgl1', default engine
+            # key-absen tetap 'kemarin' — jalur Tk lama tak tersentuh).
             "growth_basis": (self._cb_growth.currentData()
                              or "kemarin"),
         }

@@ -284,16 +284,10 @@ class FollowUpViewQt(QWidget):
             else:
                 store.toggle(fp, snap)
             return
-        ok = ask_yes_no(
-            self, "Keluarkan dari daftar Follow Up?",
-            "Keluarkan baris ini dari daftar ☑ Follow Up?\n\n"
-            f"Resto : {snap.get('resto', '')}\n"
-            f"Barang : {snap.get('barang', '')}\n\n"
-            "Daftar yang terhapus masih bisa dipulihkan lewat "
-            "📥 Impor Excel (bila ada file export).")
-        if not ok:
-            model.set_check_state(row, True)
-            return
+        # v3.23.23 — user: "Centang follow up masih memunculkan pop up
+        # itu. Harusnya untuk hapus follow up" — popup konfirmasi uncek
+        # DIHAPUS: lepas ✓ LANGSUNG mengeluarkan dari daftar (pulihan
+        # tetap via 📥 Impor Excel).
         store.toggle(fp, snap)
 
     def _on_double(self, rec: dict) -> None:

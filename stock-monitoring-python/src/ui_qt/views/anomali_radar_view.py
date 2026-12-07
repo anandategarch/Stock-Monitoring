@@ -658,29 +658,15 @@ class AnomaliRadarViewQt(QWidget):
             else:
                 store.toggle(fp, snap)
             return
-        from ..widgets import ask_yes_no as _ask
-        fu = self._fu
-        keys = []
+        # v3.23.23 — user: "Centang follow up masih memunculkan pop up
+        # itu. Harusnya untuk hapus follow up" — popup konfirmasi uncek
+        # DIHAPUS: lepas ✓ LANGSUNG mengeluarkan (sapuan kunci pair tetap).
         try:
-            keys = fu._followup_keys_for(fp, snap)
+            keys = self._fu._followup_keys_for(fp, snap)
         except Exception:
             keys = []
-        n_ent = len(keys)
-        extra = (f"\n({n_ent} entri lama pasangan ini ikut terhapus)"
-                 if n_ent > 1 else "")
-        if not _ask(self, "Keluarkan dari daftar Follow Up?",
-                    "Keluarkan baris ini dari daftar ☑ Follow Up?\n\n"
-                    f"Resto : {snap.get('resto', '')}\n"
-                    f"Barang : {snap.get('barang', '')}{extra}\n\n"
-                    "Klik Tidak bila centang ini lepas tanpa sengaja — "
-                    "baris tetap dipantau."):
-            model.set_check_state(row, True)
-            return
-        if keys:
-            for k in keys:
-                store.toggle(k, snap)
-        else:
-            store.toggle(fp, snap)
+        for k in (keys or [fp]):
+            store.toggle(k, snap)
 
     def _on_followup_changed(self) -> None:
         # ✓ lintas-tab: cukup re-apply filter (nilai ☑ dibaca store saat

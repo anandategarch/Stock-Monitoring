@@ -84,7 +84,6 @@ from pathlib import (
     Path,
 )
 from tkinter import messagebox, ttk
-from typing import ClassVar
 
 import pandas as pd
 
@@ -303,16 +302,12 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
     # merah/nol abu/label CEK) + highlight kolom Deviasi/SO_H. Konstanta
     # GRP_TAG_COLORS/_GRP_TAGS dan mesin _reapply_group_merge dihapus.
 
-    # v3.12.3 — KONFIRMASI UNCHECK ✓ (user: "ada keterangan di tab deviasi
-    # pcs dan deviasi gr kalau row ini sudah masuk follow up gak? buat aja
-    # kecentang ya di tab deviais pcs dan gr nya dan ada konfirmasi misal
-    # aku uncek jaga jaga misal gak sengaja pencet uncek"): klik sel ✓ pada
-    # baris yang SUDAH terpantau meminta konfirmasi dulu (askyesno — pola
-    # _on_clear followup_view) supaya uncek tak sengaja tidak serta-merta
-    # menghapus entri dari followup.json. Mencentang (☐→☑) TIDAK
-    # dikonfirmasi. Matikan lewat instance attr (test/programmatic):
-    # ``view.confirm_unfollow = False``.
-    confirm_unfollow: ClassVar[bool] = True
+    # v3.23.23 — KONFIRMASI UNCEK DIHAPUS (user: "Centang follow up
+    # masih memunculkan pop up itu. Harusnya untuk hapus follow up"):
+    # klik sel ✓ baris terpantau kini LANGSUNG mengeluarkan entri
+    # (popup askyesno v3.12.3 dibuang; pulihan tetap via 📥 Impor
+    # Excel; ClassVar confirm_unfollow v3.12.3 dibongkar bersama
+    # _confirm_unfollow — tak ada pemanggil tersisa).
 
     # v3.11.27 — MERGE-VERTIKAL DIBUBARKAN TOTAL (user: "ternyata jadi
     # jelek ketika merger vertical, sekarang gak perlu merger vertical
@@ -1048,10 +1043,11 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
             # ikon-only tanpa affordance — dikecualikan dari filter ⧩)
             # kini dijelaskan di legenda: mencentang = masuk/keluarkan
             # daftar pantauan (persist followup.json, tab ☑ Follow Up).
-            # v3.12.3 — ☑ juga utk entri IMPOR (pasangan-sama) + uncek
-            # dikonfirmasi (jaga-jaga klik tak sengaja — user).
+            # v3.12.3 — ☑ juga utk entri IMPOR (pasangan-sama); v3.23.23 —
+            # uncek LANGSUNG mengeluarkan (popup konfirmasi dihapus).
             ("✓ = tambah/keluarkan daftar pantauan (tab Follow Up; "
-             "☑ = baris/pasangan sudah masuk daftar — uncek ada konfirmasi)",
+             "☑ = baris/pasangan sudah masuk daftar — uncek LANGSUNG "
+             "mengeluarkan)",
              "#475569"),
         ])
         legend.pack(fill="x", padx=12, pady=(6, 0))
@@ -1426,35 +1422,6 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
 
 
 
-    def _confirm_unfollow(self, snap: dict, n_ent: int) -> bool:
-        """v3.12.3 — konfirmasi sebelum MENGELUARKAN baris dari daftar
-        ☑ Follow Up via uncek ✓ di tab Deviasi GR/PCS (user: "ada
-        konfirmasi misal aku uncek jaga jaga misal gak sengaja pencet
-        uncek"). Return True = lanjut hapus; False = batal (baris tetap
-        terpantau). Opt-out programmatic: ``view.confirm_unfollow =
-        False`` (default aktif — ClassVar)."""
-        if not self.confirm_unfollow:
-            return True
-        resto = str(snap.get("resto", "") or "")
-        barang = str(snap.get("barang", "") or "")
-        extra = (f"\n({n_ent} entri lama pasangan ini ikut terhapus)"
-                 if n_ent > 1 else "")
-        try:
-            return messagebox.askyesno(
-                "Keluarkan dari daftar Follow Up?",
-                "Keluarkan baris ini dari daftar ☑ Follow Up?\n\n"
-                f"Resto : {resto}\n"
-                f"Barang : {barang}{extra}\n\n"
-                "Klik Tidak bila centang ini lepas tanpa sengaja — "
-                "baris tetap dipantau.\n"
-                "Daftar yang terhapus masih bisa dipulihkan lewat "
-                "📥 Impor Excel di tab ☑ Follow Up (bila ada file "
-                "export).",
-                parent=self.winfo_toplevel())
-        except tk.TclError:
-            # view/toplevel mati di tengah dialog — jangan blok hapus
-            return True
-
     def _on_tree_click(self, event):
         tree = event.widget
         # v3.9.33 — AUDIT FIX (48-d HIGH / P0): clone ⛶ generasi lama
@@ -1487,19 +1454,11 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
         # ambang ACR / file lalu berikutnya).
         # v3.12.3 — snap ikut diberikan: entri PASANGAN-sama (IMPOR /
         # nilai-tergeser — sumber ☑ yang fp-nya tak cocok) ikut tersapu
-        # saat uncheck; dan uncek DIKONFIRMASI dulu (jaga-jaga klik tak
-        # sengaja — user).
+        # saat uncheck.
+        # v3.23.23 — KONFIRMASI UNCEK DIHAPUS (user: "Harusnya untuk hapus
+        # follow up") — uncek LANGSUNG mengeluarkan tanpa popup.
         keys = self._followup_keys_for(fp, snap)
         if keys:
-            if not self._confirm_unfollow(snap, len(keys)):
-                # batal — sel TETAP ☑, tak ada mutasi store
-                try:
-                    self.status_var.set(
-                        "Batal — baris tetap di daftar ☑ Follow Up "
-                        f"(total {len(self.store)} baris)")
-                except tk.TclError:
-                    pass
-                return
             for k in keys:
                 self.store.toggle(k, snap)
             checked_now = bool(self._followup_keys_for(fp, snap))

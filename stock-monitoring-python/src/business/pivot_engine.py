@@ -39,7 +39,16 @@ GROWTH_HEAT_EDGES = (5.0, 25.0, 100.0)
 # dan rentang ber-tanda-positif berurutan = trend naik; negatif
 # berurutan = trend turun. Validasi: nilai tak dikenal → 'kemarin'
 # (state Tk lama tanpa key aman).
-GROWTH_BASIS_CHOICES = ("kemarin", "mean", "median")
+# v3.23.23 — 'tgl1' = pembanding |Dev| TANGGAL 1 BULAN KOLOM (user:
+# "grwot deviasi hitun dari tgl 1") — tiap tanggal dibandingkan ke
+# |Dev| tgl 1 bulannya sendiri: tanda + = deviasi membesar SEJAK AWAL
+# BULAN (bukan cuma vs hari sebelumnya); blok bulan-lalu (tanggal
+# negatif) memakai tanggal TERAWAL blok itu (≈ tgl 1 bulan lalu dalam
+# data); tanggal 1 tak ada → tanggal terawal bulan itu; tgl 1 itu
+# sendiri → 0,0% (kolom pertama TAK lagi kosong). Default UI Qt =
+# tgl1; default engine (key absen/invalid) TETAP 'kemarin' (zero-
+# regression jalur Tk lama & snapshot tanpa key).
+GROWTH_BASIS_CHOICES = ("kemarin", "tgl1", "mean", "median")
 
 
 class PivotEngineMixin:
@@ -531,9 +540,11 @@ class PivotEngineMixin:
         # v3.23.21 — transparansi basis growth di status (user tahu
         # pembanding aktif baris 10.% Growth Deviasi; default kemarin
         # TIDAK menambah segmen — string status lama identik).
+        # v3.23.23 — 'tgl1' → segmen "growth vs tgl 1".
         if mode == "tanggal" and _gbasis != "kemarin":
-            status += (" · growth vs rata-rata |Dev|" if _gbasis == "mean"
-                       else " · growth vs median |Dev|")
+            status += (" · growth vs tgl 1" if _gbasis == "tgl1" else
+                       (" · growth vs rata-rata |Dev|" if _gbasis == "mean"
+                        else " · growth vs median |Dev|"))
         return {"columns": columns, "col_kind": mode, "items": tree_items,
                 "kpi": kpi, "status": status, "filtered_rows": len(df),
                 "red_cells": red_cells, "rows_data": rows_data,
@@ -767,13 +778,24 @@ class PivotEngineMixin:
 
             (|Dev(t)| − baseline) ÷ baseline × 100
 
-        baseline = MEAN(|Dev|) (basis 'mean') atau MEDIAN(|Dev|) (basis
-        'median') atas SELURUH tanggal list `tanggals` — pembacaan Dev
-        dari pivot display-semantics (sel tanpa baris 3.DEVIASI ≡ 0 —
-        persis yang TAMPIL di baris 3.DEVIASI matrix; mirror _v()
-        _compute_growth). Tanda positif = hari itu DI ATAS tipikal
-        (deviasi membesar); rentang positif berurutan = trend naik,
-        negatif berurutan = trend turun.
+        basis 'mean'/'median': baseline = MEAN/MEDIAN(|Dev|) atas
+        SELURUH tanggal list `tanggals` — pembacaan Dev dari pivot
+        display-semantics (sel tanpa baris 3.DEVIASI ≡ 0 — persis yang
+        TAMPIL di baris 3.DEVIASI matrix; mirror _v() _compute_growth).
+        Tanda positif = hari itu DI ATAS tipikal (deviasi membesar);
+        rentang positif berurutan = trend naik, negatif berurutan =
+        trend turun.
+
+        basis 'tgl1' (v3.23.23 — user: "grwot deviasi hitun dari tgl
+        1"): baseline PER KOLOM = |Dev| TANGGAL 1 bulan kolom itu —
+        growth mengukur perubahan DEVIASI SEJAK AWAL BULAN. Blok bulan
+        lalu (tanggal negatif = hari N bulan lalu, kronologi naik dgn
+        N — _chrono (0,−iv)): -1 = tgl 1 bulan lalu; bila hanya blok
+        ekor (mis. -25..-31 = hari 25•..31•) → baseline = tanggal
+        TERAWAL blok itu (= nilai negatif TERBESAR, paling dekat nol).
+        Tanggal 1 tak ada di bulan berjalan (data mulai > 1) → tanggal
+        terawal bulan berjalan. Tanggal 1 SENDIRI → 0,0% (kolom
+        pertama TAK lagi kosong — beda vs 'kemarin').
 
         Perbedaan vs 'kemarin': kolom PERTAMA tetap terhitung (baseline
         tak butuh t−1). Pembagi 0 (semua |Dev| = 0): |Dev(t)| = 0 → 0.0;
@@ -799,6 +821,41 @@ class PivotEngineMixin:
                 return float(x)
             except (TypeError, ValueError):
                 return None
+
+        # ---- basis 'tgl1': baseline per bulan = |Dev(tgl 1 bulan itu) --
+        if basis == "tgl1":
+            def _num(t):
+                try:
+                    return int(t)
+                except (TypeError, ValueError):
+                    return 0   # kolom non-numerik → blok bulan berjalan
+
+            pos = [t for t in tanggals if _num(t) > 0]
+            neg = [t for t in tanggals if _num(t) < 0]
+            base_pos = min(pos, key=_num) if pos else None   # tgl 1 (atau
+            # tanggal terawal bulan berjalan bila 1 tak ada di data)
+            # Tanggal negatif = HARI N bulan lalu (kronologi naik dgn N —
+            # _chrono (0,-iv)): -1 = tgl 1 bulan lalu; terawal TERSEDIA =
+            # nilai negatif TERBESAR (paling dekat nol — mis. -25 bila
+            # data hanya blok 25•..31• bulan lalu). min() numerik justru
+            # -31 = hari TERAKHIR bulan lalu — salah arah.
+            base_neg = max(neg, key=_num) if neg else None
+            out = {}
+            for t in tanggals:
+                base_key = (base_neg if _num(t) < 0 else base_pos) \
+                    if (base_neg is not None or base_pos is not None) \
+                    else None
+                cur = _v(t)
+                base = _v(base_key) if base_key is not None else None
+                if cur is None or base is None:
+                    out[t] = float("nan")
+                elif abs(base) == 0.0:
+                    # mirror konvensi pembagi-0: 0-0 → 0.0; ≠0 → NaN.
+                    out[t] = 0.0 if abs(cur) == 0.0 else float("nan")
+                else:
+                    out[t] = (abs(cur) - abs(base)) \
+                        / abs(base) * 100.0
+            return pd.Series(out, index=tanggals)
 
         vals = [_v(t) for t in tanggals]
         abs_vals = [abs(v) for v in vals if v is not None]
