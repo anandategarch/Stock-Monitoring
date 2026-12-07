@@ -114,7 +114,7 @@ class StockDataFrameModel(QAbstractTableModel):
         set_row_key_column(name)        — kunci baris stabil utk highlight
         set_highlights(cells, bg, fg, bold) — sel (rowkey, kolom) diwarnai
         set_row_colors(fn)              — (fg, bg) per baris dari record
-        set_heat_column(name, fn)       — heatmap per sel (nilai→QColor)
+        set_heat_map(fn)                — heatmap per sel (fn(value, kolom)→bg hex)
         set_header_map(dict)            — alias judul kolom
         set_tooltip_map(dict)           — tooltip header
         set_numeric_columns(set)        — kolom sort numeric (parser ID)
@@ -143,6 +143,13 @@ class StockDataFrameModel(QAbstractTableModel):
         self._row_colors_fn: Callable[[dict], tuple[Any, Any]] | None = None
         # Heatmap: fn(value, colname) → bg hex
         self._heat_fn: Callable[[Any, str], Any] | None = None
+        # v3.23.17 — WHITELIST kolom ber-WARNA FONT (user: "jangan
+        # terlalu banyak warna font kecuali untuk kolom cek"): None =
+        # semua kolom boleh berwarna font (perilaku lama — tabel lain
+        # tak tersentuh); set kolom → ForegroundRole HANYA utk kolom
+        # itu (tab deviasi GR/PCS memasok {"CEK"} — minus-merah/zero-abu/
+        # warna-label-baris kini HANYA hidup di sel CEK).
+        self._font_color_cols: frozenset[str] | None = None
 
         self._header_map: dict[str, str] = {}
         # v3.23.10 — baris AKTIF (klik/kursor): seluruh baris diberi
@@ -325,6 +332,16 @@ class StockDataFrameModel(QAbstractTableModel):
     def set_heat_map(self, fn: Callable[[Any, str], Any] | None) -> None:
         """fn(value, colname) → bg hex — heatmap per sel."""
         self._heat_fn = fn
+
+    def set_font_color_columns(self, cols: Iterable[str] | None) -> None:
+        """v3.23.17 — whitelist kolom yang boleh ber-warna FONT
+        (ForegroundRole). None = tanpa batasan (perilaku lama semua
+        tabel); iterable kolom (mis. {"CEK"}) → kolom DI LUAR set
+        menampilkan teks default — minus-merah/zero-abu/warna-label
+        dimatikan utk kolom itu. FontRole (bold) & BackgroundRole tak
+        tersentuh — ini murni penyucian WARNA FONT per kolom."""
+        self._font_color_cols = (
+            frozenset(cols) if cols is not None else None)
 
     def set_header_map(self, mapping: dict[str, str] | None) -> None:
         self._header_map = dict(mapping or {})
@@ -741,6 +758,14 @@ class StockDataFrameModel(QAbstractTableModel):
                     if self.group_index(row) % 2 else QColor("#ffffff")
             return None
         if role == Qt.ItemDataRole.ForegroundRole:
+            # v3.23.17 — penyucian WARNA FONT per kolom (user: "jangan
+            # terlalu banyak warna font kecuali untuk kolom cek"):
+            # whitelist aktif & kolom di luar set → teks default,
+            # TANPA menyingkirkan pewarnaan BackgroundRole/heat/bold
+            # (hanya ForegroundRole yang digerbangi).
+            if (self._font_color_cols is not None
+                    and col_name not in self._font_color_cols):
+                return None
             if hl is not None and hl[1]:
                 return _qcolor(hl[1])
             rc = self._row_colors_cached(row)

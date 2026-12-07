@@ -12,7 +12,6 @@ from src.business.doc_codes import (
     _doc_month,
     _doc_period,
     _ri_balancing,
-    _ri_period_months,
     _shift_period,
     duplicated_doc_numbers,
     ri_balancing_docs,

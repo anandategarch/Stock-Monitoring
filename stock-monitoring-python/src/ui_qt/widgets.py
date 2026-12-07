@@ -13,12 +13,11 @@ Inti:
 - ``FilterHeader(QHeaderView)`` + ``_HeaderFilterMenu`` — filter nilai
   per kolom (parity ⧩ popup Tk: daftar nilai + jumlah, cari, pilih
   semua/hanya ini; multi-pilih match-exact nilai TERFORMAT).
-- ``Card``, ``KpiCard``, ``WLabel``, ``icon_header``, ``StatusChip``,
-  ``EmptyState``, ``busy_feedback``.
+- ``Card``, ``KpiCard``, ``WLabel``, ``icon_header``,
+  ``EmptyState``.
 """
 from __future__ import annotations
 
-import contextlib
 import math
 import re
 import time
@@ -121,22 +120,6 @@ def icon_header(text: str, icon_name: str = "info", parent=None,
     return row
 
 
-class StatusChip(QFrame):
-    """Chip kecil berwarna (fg/bg inline QSS)."""
-
-    def __init__(self, text: str, fg: str, bg: str, parent=None) -> None:
-        super().__init__(parent)
-        self.setFixedHeight(22)
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(10, 0, 10, 0)
-        lbl = QLabel(text)
-        lbl.setStyleSheet(
-            f"color: {fg}; background: transparent; font-weight: 600;")
-        lay.addWidget(lbl)
-        self.setStyleSheet(
-            f"background: {bg}; border-radius: 11px; border: none;")
-
-
 class EmptyState(QWidget):
     """State kosong (judul + subjudul + aksi opsional)."""
 
@@ -179,22 +162,12 @@ class EmptyState(QWidget):
         lay.addStretch(1)
 
 
-@contextlib.contextmanager
-def busy_feedback(status_cb: Callable[[str, str], None] | None = None,
-                  label: str = "Memproses"):
-    """Kursor sibuk + status selama kerja sinkron berat (pola Waste)."""
-    t0 = time.perf_counter()
-    QGuiApplication.setOverrideCursor(Qt.CursorShape.BusyCursor)
-    if status_cb:
-        status_cb(f"⏳ {label} …", "running")
-    try:
-        QApplication.processEvents()
-        yield
-    finally:
-        QGuiApplication.restoreOverrideCursor()
-        if status_cb:
-            status_cb(f"✓ {label} ({(time.perf_counter() - t0) * 1000:.0f} ms)",
-                      "done")
+# v3.23.17 — DEAD CODE DIHAPUS (user: "pastikan dead code terhapus
+# juga") — StatusChip (chip fg/bg, 0 pemanggil) + busy_feedback
+# (contextmanager kursor-sibuk, 0 pemanggil; jalur beban sinkron kini
+# pakai _busy_on/_busy_off lokal view + indikator indeterminate proses
+# v3.23.6). Hanya definisi + sebutan docstring modul — tak pernah
+# diimpor/dipanggil di seluruh repo (bukti grep ekakta).
 
 
 # ============================================================
@@ -1145,6 +1118,10 @@ class DataTable(QTableView):
         self._fit_ts = 0.0
         self._press_check = False
         self._press_check_row = -1
+        # v3.23.17 — GERBANG ANTI-DOBEL toggle ✓: (row, waktu) toggle
+        # ✓ terakhir — klik kedua pada sel ✓ BARIS SAMA dalam interval
+        # dobel-klik Qt diabaikan (lihat _toggle_check_cell).
+        self._last_check_toggle: tuple[int, float] | None = None
         # v3.23.9 — himpunan auto-hidden terakhir (utk sinyal perubahan
         # auto_hide_changed — indikator footer view).
         self._last_auto_hidden: frozenset[str] = frozenset()
@@ -1479,12 +1456,43 @@ class DataTable(QTableView):
             idx = self.indexAt(event.position().toPoint())
             if idx.isValid() and idx.row() == self._press_check_row \
                     and self._model._is_check_cell(idx.column()):
-                cur = idx.data(Qt.ItemDataRole.CheckStateRole)
-                new = (Qt.CheckState.Unchecked
-                       if cur == Qt.CheckState.Checked
-                       else Qt.CheckState.Checked)
-                self._model.setData(idx, new, Qt.ItemDataRole.CheckStateRole)
+                self._toggle_check_cell(idx)
         self._press_check = False
+
+    def _toggle_check_cell(self, idx) -> None:
+        """v3.23.17 — toggle ✓ SATU sel (dipakai mouseRelease; jalur
+        langsung utk test) + GERBANG ANTI-DOBEL.
+
+        AKAR BUG (user: "sepertinya ada bug ketika aku klik follow up
+        pada tab deviasi gr dan deviasi pcs ... ketika klik muncul pop
+        up yang mana itu harusnya pop up konfirmasi sepertinya
+        ketrigger"): dobel-klik di area sel ✓ = DUA toggle beruntun —
+        klik-1 menambahkan baris ke daftar ☑ (silent, by design),
+        klik-2 LANGSUNG melepasnya → dialog konfirmasi "Keluarkan dari
+        daftar Follow Up?" meledak tepat setelah user BARU menambah
+        (atau saat user men-dobel-klik dengan refleks membuka detail).
+        Konfirmasi unfollow (kontrak v3.12.3) hanya utk UNCEK disengaja
+        — klik tunggal.
+
+        Gerbang: klik ✓ kedua pada BARIS SAMA dalam interval
+        doubleClickInterval() Qt diabaikan (no-op). Klik ✓ baris lain
+        / klik tunggal lambat / keyboard (setData langsung) tak
+        tersentuh. Parity Tk: handler _on_tree_click hanya Button-1
+        (dobel-klik Tk = 2× Button-1 — kelas bug sama; Tk = UI
+        regresi legacy, jalur produksi Qt yang diperbaiki)."""
+        now = time.monotonic()
+        prev = self._last_check_toggle
+        if (prev is not None and prev[0] == idx.row()
+                and (now - prev[1]) * 1000.0
+                < QApplication.doubleClickInterval()
+                and self._model._is_check_cell(idx.column())):
+            return
+        cur = idx.data(Qt.ItemDataRole.CheckStateRole)
+        new = (Qt.CheckState.Unchecked
+               if cur == Qt.CheckState.Checked
+               else Qt.CheckState.Checked)
+        self._model.setData(idx, new, Qt.ItemDataRole.CheckStateRole)
+        self._last_check_toggle = (idx.row(), now)
 
     # ------------------------------------------------------------
     # Seleksi & salin (v3.23.6 — seleksi SEL ala Excel, parity Tk v3.9.35)

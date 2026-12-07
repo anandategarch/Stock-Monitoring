@@ -40,28 +40,13 @@ import pandas as pd
 # permukaan audit; _concat_valid_values append1 ikut dihapus).
 # =============================================================================
 
-def text_between_delimiters(s, open_delim: str = "(", close_delim: str = ")") -> str | None:
-    """Mirror M: Text.BetweenDelimiters(text, openDelim, closeDelim). Single value."""
-    if s is None or (isinstance(s, float) and np.isnan(s)):
-        return None
-    s = str(s)
-    start = s.find(open_delim)
-    if start < 0:
-        return None
-    start += len(open_delim)
-    end = s.find(close_delim, start)
-    if end < 0:
-        return None
-    return s[start:end]
-
-
-# === VECTORIZED VERSIONS (for pandas Series — 10-50x faster than .apply) ===
-
-
 def vec_text_between_delimiters(series: pd.Series, open_delim: str = "(", close_delim: str = ")") -> pd.Series:
     """Vectorized Text.BetweenDelimiters untuk pandas Series.
     Uses regex: extract text between first open_delim and next close_delim.
     """
+    # (v3.23.17 — versi SKALAR text_between_delimiters DIHAPUS: dead
+    # code, 0 call-site — pola v3.16.0 text_before/after_delimiter;
+    # hanya varian vec_ dipakai fn_3224/fn_4205/fn_4217/fn_4215.)
     # Escape regex special chars in delimiters
     open_esc = re.escape(open_delim)
     close_esc = re.escape(close_delim)

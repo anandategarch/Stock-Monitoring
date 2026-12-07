@@ -46,38 +46,18 @@ from .queries import (
     query_out,
 )
 
-
-def _value_to_text(val) -> str:
-    """Mirror M: Text.From(_) — convert value to text.
-    FIX BUG-21: float 0.0 → "0" (bukan "0.0") agar filter != "0" bekerja.
-    Untuk datetime: format "DD/MM/YYYY HH:MM:SS".
-    """
-    if val is None:
-        return None
-    # Check for pandas/numpy NaN
-    try:
-        if pd.isna(val):
-            return None
-    except (TypeError, ValueError):
-        pass
-    # datetime → "DD/MM/YYYY HH:MM:SS"
-    if isinstance(val, pd.Timestamp):
-        return val.strftime("%d/%m/%Y %H:%M:%S")
-    if hasattr(val, "strftime"):  # datetime object
-        return val.strftime("%d/%m/%Y %H:%M:%S")
-    # FIX: float yang whole number → format sebagai integer (mirror M Text.From)
-    # M: Text.From(0.0) = "0", Text.From(1.0) = "1"
-    if isinstance(val, (int, np.integer)):
-        return str(val)
-    if isinstance(val, (float, np.floating)):
-        if val == int(val):
-            return str(int(val))
-        return str(val)
-    return str(val).strip()
+# v3.23.17 — DEAD CODE DIHAPUS (user: "pastikan dead code terhapus
+# juga"): fungsi skalar ``_value_to_text`` (0 call-site — jalur seri
+# ``_value_to_text_series`` yang dipakai append1.py:628; semua
+# pemanggilan per-baris era pra-vektorisasi sudah bermigrasi).
+# Semantiknya TETAP terdokumentasi di docstring seri + FIXED oleh
+# test_calc_audit §G (overflow/None/whole-float).
 
 
 def _value_to_text_series(series: pd.Series) -> pd.Series:
-    """Vectorized version of _value_to_text untuk pandas Series.
+    """Vectorized Text.From(_) untuk pandas Series (semantik mirror M:
+    float whole → "0"/"1" bukan "0.0"; datetime → "DD/MM/YYYY HH:MM:SS";
+    NaN → None — FIX BUG-21 dipertahankan).
     OPTIMIZED: dtype-specific fast paths, no .apply().
     """
     # Fast path: datetime dtype

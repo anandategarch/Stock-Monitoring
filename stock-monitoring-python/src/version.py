@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.16"  # v3.23.16 — MINUS MERAH UNIVERSAL semua tabel (string terformat "(1.234,5)"/"-1.234" kini merah) + AKAR "tidak ngelink": ketik KOLOM H di Pra-Pipeline live-link ke Deviasi GR/PCS + ↻ Reload Config live-apply KategoriManual manual + sinkron 2 arah penuh pra-pipeline (lihat CHANGELOG v3.23.16).
+APP_VERSION = "3.23.17"  # v3.23.17 — HEAT MAP RANK + warna font khusus kolom CEK + hapus highlight resto BDGSEK/MLGPAR + akar dobel-klik ✓ follow-up + PULIHKAN ↻ Refresh File Sumber per-file Qt (akar 'refresh tidak terjadi apa apa') + aturan RI Balancing = PO bukan bulan ini/lalu + CEK ▾ dinamis dari data + dead code sweep (lihat CHANGELOG v3.23.17).

@@ -6728,16 +6728,19 @@ def main():
     root.update()
 
     # =====================================================================
-    # §34 v3.9.24 — RI BALANCING PERIODE BISNIS 26→25 (klarifikasi user)
+    # §34 v3.23.17 — RI BALANCING BULAN PROSES/BULAN LALU (klarifikasi
+    # user: "kondisinya harusnya jika Nomor PO PO.2026.11.26783 pada
+    # angka 11 itu bukan bulan ini atau bulan lalu. Misal aku proses
+    # bulan ini dan nomor POnya PO.2026.12.02043 dan bulan lalu
+    # PO.2026.11.27838, yang memenuhi RI balancing adalah nomor PO
+    # PO.2026.09.27838") — menggantikan aturan periode bisnis 26→25
+    # v3.9.24 (_ri_period_months dead code dihapus).
     # =====================================================================
-    print("== 34. v3.9.24 — RI Balancing periode bisnis 26→25 ==")
+    print("== 34. v3.23.17 — RI Balancing bulan proses/bulan lalu ==")
 
     # --- (a) unit: _ri_balancing tanggal-aware (doc_codes) --------------
     from src.ui.doc_codes import (
         _day_of as _day34,
-    )
-    from src.ui.doc_codes import (
-        _ri_period_months as _rpm34,
     )
     from src.ui.doc_codes import (
         _shift_period as _shp34,
@@ -6748,48 +6751,56 @@ def main():
     from src.ui.in_selisih_view import _ri_balancing as _rib34
     from src.ui.in_selisih_view import _ri_balancing_by_date as _rbd34d
 
-    check("(v3.9.24) Contoh user PERSIS: RI.2026.10.10354 transaksi "
-          "tgl 1 Okt (periode 26 Sep–25 Okt) + PO.2026.08.00571 (Agu "
-          "∉ {Sep, Okt}) → 'RI Balancing'",
+    check("(v3.23.17) Contoh user PERSIS: proses Desember (RI.2026.12 "
+          "bertgl positif) — PO.2026.12 (bulan ini) & PO.2026.11 "
+          "(bulan lalu) → ''; PO.2026.09 → 'RI Balancing'",
+          _rib34("RI.2026.12.1", "PO.2026.12.02043", 5) == "" and
+          _rib34("RI.2026.12.1", "PO.2026.11.27838", 5) == "" and
+          _rib34("RI.2026.12.1", "PO.2026.09.27838", 5) ==
+          "RI Balancing")
+    check("(v3.23.17) AKAR KELUHAN: RI.2026.12 bertgl 26-31 + "
+          "PO.2026.11.26783 (bulan lalu) → '' — dulu aturan 26→25 "
+          "salah-flag (periode {Des, Jan}); PO.2026.09 tetap flag",
+          _rib34("RI.2026.12.1", "PO.2026.11.26783", 28) == "" and
+          _rib34("RI.2026.12.1", "PO.2026.09.1", 28) == "RI Balancing")
+    check("(v3.23.17) Dokumen bulan-lalu (Tanggal NEGATIF): bulan "
+          "proses = bulan RI + 1 — RI.2026.11 di proses Des → "
+          "PO.2026.11/PO.2026.12 '' · PO.2026.10 flag",
+          _rib34("RI.2026.11.1", "PO.2026.11.2", -15) == "" and
+          _rib34("RI.2026.11.1", "PO.2026.12.2", -15) == "" and
+          _rib34("RI.2026.11.1", "PO.2026.10.2", -15) ==
+          "RI Balancing")
+    check("(v3.23.17) Kasus lama v3.9.24 tetap benar: RI 1 Okt + "
+          "PO Sep/Okt → '' (bulan & sebulan sebelum); PO Agu → flag",
+          _rib34("RI.2026.10.10354", "PO.2026.09.00571", 1) == "" and
+          _rib34("RI.2026.10.10354", "PO.2026.10.00571", 1) == "" and
           _rib34("RI.2026.10.10354", "PO.2026.08.00571", 1) ==
           "RI Balancing")
-    check("(v3.9.24) INTI PERBAIKAN: RI 1 Okt + PO September → '' "
-          "(satu periode dgn RI — v3.9.19-23 salah-flag); + PO Oktober "
-          "→ ''",
-          _rib34("RI.2026.10.10354", "PO.2026.09.00571", 1) == "" and
-          _rib34("RI.2026.10.10354", "PO.2026.10.00571", 1) == "")
-    check("(v3.9.24) Batas 25/26: RI Sep tgl 26 satu periode dgn Okt "
-          "(26 Sep–25 Okt) → PO Okt ''; RI Sep tgl 25 = periode 26 "
-          "Agu–25 Sep → PO Okt di luar → flag",
-          _rib34("RI.2026.09.5", "PO.2026.10.1", 26) == "" and
-          _rib34("RI.2026.09.5", "PO.2026.08.1", 26) == "RI Balancing" and
-          _rib34("RI.2026.09.5", "PO.2026.10.1", 25) == "RI Balancing" and
-          _rib34("RI.2026.09.5", "PO.2026.08.1", 25) == "")
-    check("(v3.9.24) Tanggal bulan-lalu NEGATIF dibaca absolut: -26 = "
-          "tgl 26 (RI Sep -26 + PO Okt '')",
-          _rib34("RI.2026.09.5", "PO.2026.10.1", -26) == "" and
-          _rib34("RI.2026.09.5", "PO.2026.10.1", -25) == "RI Balancing")
-    check("(v3.9.24) Wrap tahun DesJan: RI 28 Des (periode 26 Des–25 "
-          "Jan) + PO Jan-thn-depan '' — sekalian bulan 1-2 digit",
-          _rib34("RI.2026.12.1", "PO.2027.1.1", 28) == "" and
-          _rib34("RI.2027.1.1", "PO.2026.12.1", 10) == "" and
-          _rib34("RI.2027.01.15", "PO.2026.11.30", 10) == "RI Balancing")
-    check("(v3.9.24) Fallback TANPA tanggal valid → aturan lama "
-          "bulan≠bulan (tahun-aware): 2-arg / None / NaN / 0 / 32 / 'x'",
+    check("(v3.23.17) Fallback TANPA tanggal valid (2-arg/None/NaN/0/"
+          "32/'x'): bulan proses = bulan RI-nya — PO Sep (sebulan "
+          "sebelum RI Okt) → '' (dulu v3.9.24 konservatif flag)",
           _rib34("RI.2026.10.1", "PO.2026.08.1") == "RI Balancing" and
-          _rib34("RI.2026.10.1", "PO.2026.09.1") == "RI Balancing" and
+          _rib34("RI.2026.10.1", "PO.2026.09.1") == "" and
           _rib34("RI.2026.10.1", "PO.2026.10.1") == "" and
-          _rib34("RI.2026.10.1", "PO.2026.08.1", None) ==
-          "RI Balancing" and
+          _rib34("RI.2026.10.1", "PO.2026.09.1", None) == "" and
           _rib34("RI.2026.10.1", "PO.2026.08.1", float("nan")) ==
           "RI Balancing" and
-          _rib34("RI.2026.10.1", "PO.2026.09.1", 0) == "RI Balancing" and
-          _rib34("RI.2026.10.1", "PO.2026.09.1", 32) == "RI Balancing" and
-          _rib34("RI.2026.10.1", "PO.2026.09.1", "x") == "RI Balancing")
-    check("(v3.9.24) _ri_period_months / _shift_period / _day_of "
-          "(unit — batas 25/26, wrap DesJan, hari absolut 1..31)",
-          _rpm34((2026, 10), 1) == {(2026, 9), (2026, 10)} and
-          _rpm34((2026, 9), 26) == {(2026, 9), (2026, 10)} and
+          _rib34("RI.2026.10.1", "PO.2026.09.1", 0) == "" and
+          _rib34("RI.2026.10.1", "PO.2026.08.1", 32) ==
+          "RI Balancing" and
+          _rib34("RI.2026.10.1", "PO.2026.09.1", "x") == "")
+    check("(v3.23.17) Lintas tahun + bulan 1-2 digit numerik: "
+          "RI.2027.8.2 vs PO.2026.8.1 → flag (tahun-aware); "
+          "8 == 08 → ''",
+          _rib34("RI.2027.8.2", "PO.2026.8.1", 10) == "RI Balancing" and
+          _rib34("RI.2026.8.10354", "PO.2026.08.00571", 10) == "")
+    check("(v3.23.17) dokumen PI/SJ bukan RI → ''; pola tak-cocok/"
+          "bulan invalid → ''",
+          _rib34("PI.2026.10.1", "PO.2026.08.1", 5) == "" and
+          _rib34("RI.2026.13.1", "PO.2026.08.1", 5) == "" and
+          _rib34("RI.2026.10.1", None, 5) == "")
+    check("(v3.23.17) _shift_period / _day_of (unit — wrap DesJan, "
+          "hari absolut 1..31)",
           _shp34(2026, 12, 1) == (2027, 1) and
           _shp34(2027, 1, -1) == (2026, 12) and
           _day34(20.0) == 20 and _day34("24") == 24 and
@@ -6821,27 +6832,28 @@ def main():
          "SOURCE IN": "32.24 (Bulan Lalu)", "JENIS": "IN"},
     ])
     _rbd34res = _rbd34(_det34)
-    check("(v3.9.24) ri_balancing_docs TANGGAL-AWARE: hanya AGUPO "
-          "(RI 1 Okt + PO Agu, contoh user) & LALUJUL (RI -28 + PO Jul) "
-          "terdeteksi; SEPPO (PO Sep — satu periode) & LALUOK (RI 26 Sep "
-          "+ PO Okt — satu periode) TIDAK",
+    check("(v3.23.17) ri_balancing_docs TANGGAL-AWARE: hanya AGUPO "
+          "(RI 1 Okt + PO Agu — 2 bulan sebelum bulan proses Okt) & "
+          "LALUJUL (RI Sep -28 di proses Okt + PO Jul) terdeteksi; "
+          "SEPPO (PO Sep — bulan lalu) & LALUOK (PO Okt — bulan "
+          "proses) TIDAK",
           set(_rbd34res.keys()) ==
           {("AGUPO", "TGRGEL"), ("LALUJUL", "TGRGEL")} and
           _rbd34res[("AGUPO", "TGRGEL")] == ["RI.2026.10.10354"],
           f"got {dict(_rbd34res)}")
     _rbd34noTgl = _rbd34(_det34.drop(columns=["Tanggal"]))
-    check("(v3.9.24) Defensif: frame TANPA kolom Tanggal → fallback "
-          "aturan lama bulan≠bulan (SEPPO ikut terflag — tanggal tak "
-          "terverifikasi dianggap mencurigakan)",
-          ("SEPPO", "TGRGEL") in _rbd34noTgl and
+    check("(v3.23.17) Defensif: frame TANPA kolom Tanggal → fallback "
+          "bulan proses = bulan RI (PO Sep utk RI Okt = bulan lalu → "
+          "SEPPO TIDAK terflag; dulu v3.9.24 konservatif flag)",
+          ("SEPPO", "TGRGEL") not in _rbd34noTgl and
           ("AGUPO", "TGRGEL") in _rbd34noTgl and
           ("LALUOK", "TGRGEL") in _rbd34noTgl and
           ("LALUJUL", "TGRGEL") in _rbd34noTgl,
           f"got {dict(_rbd34noTgl)}")
     _rbdd34 = _rbd34d(_det34)
-    check("(v3.9.24) _ri_balancing_by_date (catatan B1): SEPPO & "
-          "LALUOK tanpa entri (PO satu periode); AGUPO menempel tgl 1 "
-          "+ periode PO; LALUJUL menempel tgl -28",
+    check("(v3.23.17) _ri_balancing_by_date (catatan B1): SEPPO & "
+          "LALUOK tanpa entri (PO bulan proses/lalu); AGUPO menempel "
+          "tgl 1 + periode PO; LALUJUL menempel tgl -28",
           ("SEPPO", "TGRGEL") not in _rbdd34 and
           ("LALUOK", "TGRGEL") not in _rbdd34 and
           _rbdd34.get(("AGUPO", "TGRGEL"), {}).get(1) ==

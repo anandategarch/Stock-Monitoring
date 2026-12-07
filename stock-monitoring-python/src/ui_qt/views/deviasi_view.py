@@ -79,6 +79,37 @@ from src.business.cek_filter_base import CEK_LABEL_COLORS
 CEK_FILTER_LABELS = tuple(TkDeviasi._CEK_FILTER_LABELS) + (TANPA_CEK,)
 
 
+# v3.23.17 — HEAT MAP KOLOM RANK (user: "buat heat map pada rank di
+# tab deviasi gr dan deviasi pcs"): Rank = peringkat |Deviasi| per grup
+# Nama Barang (1 = terbesar). Rank 1 = merah pekat (red-700), memudar
+# LINEAR ke tanpa-warna pada rank ≥ 12 (interpolasi RGB red-700 →
+# putih; putih murni = None → zebra normal). Nilai '-' (deviasi 0 →
+# tanpa peringkat) TIDAK diwarnai. Teks sel tetap warna default.
+_RANK_HEAT_START = (0xB9, 0x1C, 0x1C)   # red-700 — rank 1
+_RANK_HEAT_SPAN = 11                   # rank 1..12 → t 0..1
+
+
+def _rank_heat_bg(value, col_name: str):
+    """fn(value, colname) → bg hex — heatmap sel kolom Rank (model
+    StockDataFrameModel.set_heat_map; None = sel lain / rank tinggi /
+    nilai tak-numerik)."""
+    if col_name != "Rank":
+        return None
+    try:
+        r = int(float(str(value).strip()))
+    except (TypeError, ValueError):
+        return None
+    if r < 1:
+        return None
+    t = (r - 1) / _RANK_HEAT_SPAN
+    if t >= 1.0:
+        return None
+    r0, g0, b0 = _RANK_HEAT_START
+    return f"#{round(r0 + (255 - r0) * t):02x}" \
+           f"{round(g0 + (255 - g0) * t):02x}" \
+           f"{round(b0 + (255 - b0) * t):02x}"
+
+
 def _cek_row_color(cek_raw: str):
     """(fg, bg) baris dari LABEL UTAMA teks CEK mentah — parity tag
     cek_* Tk (fg saja; zebra bg via alternatingRowColors)."""
@@ -360,7 +391,7 @@ def show_deviasi_popup_qt(parent, data: pd.DataFrame, nama_barang: str,
 class CekFilterMenu(QWidget):
 
     def __init__(self, on_change: Callable[[set[str] | None], None],
-                 parent=None) -> None:
+                 parent=None, labels: list[str] | None = None) -> None:
         super().__init__(parent, Qt.WindowType.Popup)
         self._on_change = on_change
         self.setWindowTitle("Filter CEK")
@@ -372,7 +403,14 @@ class CekFilterMenu(QWidget):
         lay.addWidget(lbl)
         self._list = QListWidget()
         self._list.setMaximumHeight(360)
-        for lab in CEK_FILTER_LABELS:
+        # v3.23.17 — daftar label DINAMIS dari data (user: "jika misal
+        # filter pada kolom CEK 'Tanpa Sistem' aku klik tidak ada muncul
+        # data maka filter 'Tanpa Sistem' tidak perlu ditampilkan. ini
+        # juga berlaku global") — dulu STATIS CEK_FILTER_LABELS (21
+        # label + tanpa CEK): label tanpa baris tetap ditawarkan → klik
+        # = tabel kosong. labels=None → statis lama (kompatibilitas).
+        for lab in (labels if labels is not None
+                    else CEK_FILTER_LABELS):
             it = QListWidgetItem(lab)
             it.setFlags(Qt.ItemFlag.ItemIsEnabled
                         | Qt.ItemFlag.ItemIsUserCheckable)
@@ -416,18 +454,35 @@ class CekFilterMenu(QWidget):
 
 
 class CekFilterButton(QPushButton):
-    """Tombol 'CEK ▾' + popup multi-pilih."""
+    """Tombol 'CEK ▾' + popup multi-pilih.
 
-    def __init__(self, on_change, parent=None) -> None:
+    v3.23.17 — labels_provider () -> list[str] | None: daftar label
+    ditawarkan dari DATA aktif (label yang TIDAK ada barisnya
+    disembunyikan — user: "jika misal filter pada kolom CEK 'Tanpa
+    Sistem' aku klik tidak ada muncul data maka filter 'Tanpa Sistem'
+    tidak perlu ditampilkan"); None/tanpa provider = daftar statis
+    lama."""
+
+    def __init__(self, on_change, parent=None,
+                 labels_provider: Callable[[], list[str] | None] | None
+                 = None) -> None:
         super().__init__("CEK ▾", parent)
         self.setToolTip("Filter baris ber-label CEK (multi-pilih, "
-                        "match SALAH SATU segmen)")
+                        "match SALAH SATU segmen — hanya label yang "
+                        "ada di data)")
         self._on_change = on_change
+        self._labels_provider = labels_provider
         self._sel: set[str] | None = None
         self.clicked.connect(self._open)
 
     def _open(self) -> None:
-        menu = CekFilterMenu(self._commit, self)
+        try:
+            labels = (self._labels_provider()
+                      if self._labels_provider is not None else None)
+        except Exception:
+            labels = None
+        menu = CekFilterMenu(self._commit, self,
+                             labels=labels)
         # pra-centang seleksi aktif
         if self._sel:
             for i in range(menu._list.count()):
@@ -608,7 +663,8 @@ class DeviasiViewQt(QWidget):
         self._cb_aktif.addItems(["Semua", "AKTIF", "NON AKTIF", "(Kosong)"])
         self._cb_aktif.currentIndexChanged.connect(self._on_aktif)
         grid.addWidget(self._cb_aktif)
-        self._cek_btn = CekFilterButton(self._on_cek_filter)
+        self._cek_btn = CekFilterButton(
+            self._on_cek_filter, labels_provider=self._cek_filter_labels)
         grid.addWidget(self._cek_btn)
         grid.addSpacing(10)
 
@@ -771,7 +827,8 @@ class DeviasiViewQt(QWidget):
         self._legend.setText(
             "Tanpa Sistem · Saldo SO rekap ADA (≠0) · saldo 42.17 "
             "TIDAK/NOL  |  ⧩ = filter kolom · dobel-klik baris = detail "
-            "· ✓ = follow up")
+            "· ✓ = follow up · Rank = heat (merah pekat = deviasi "
+            "terbesar per grup barang)")
 
     # ============================================================
     # Lazy refresh (kontrak on_shown/_dirty — pola Waste)
@@ -1054,9 +1111,23 @@ class DeviasiViewQt(QWidget):
             _merge_hl(iid, col, fg="#be123c", bold=True)
         for iid, col in payload.get("com_rendah_cells", []):
             _merge_hl(iid, col, fg="#0f766e", bold=True)
-        for iid, col in payload.get("resto_khusus_cells", []):
-            _merge_hl(iid, col, bg="#fef3c7")
         model.set_highlight_cells(hl_map)
+        # v3.23.17 — HEAT MAP kolom Rank (user: "buat heat map pada
+        # rank") — gradien merah red-700 (rank 1) memudar ke tanpa-
+        # warna (rank ≥ 12); lihat _rank_heat_bg. Urutan bg model:
+        # highlight sel → baris aktif → HEAT → warna baris → zebra
+        # (sel Rank yang ber-highlight/aktif tetap menang — konsisten
+        # kontrak v3.23.10 'ke mana aku melihat menang').
+        model.set_heat_map(_rank_heat_bg)
+        # v3.23.17 — WARNA FONT KHUSUS KOLOM CEK (user: "bisa gak pada
+        # tab deviasi gr dan deviasi pcs jangan terlalu banyak warna font
+        # kecuali untuk kolom cek"): whitelist ForegroundRole = {"CEK"}
+        # — sel di luar CEK menampilkan teks default (minus-merah/
+        # zero-abu/warna-label-baris dimatikan di kolom lain; v3.23.16
+        # minus-merah universal tetap hidup di tabel TAB LAIN). Kolom CEK
+        # tetap berwarna: com tinggi/rendah (bold + fg) & warna label
+        # utama. Latar (highlight amber/zebra/heat Rank) TIDAK tersentuh.
+        model.set_font_color_columns(("CEK",))
         # bg/fg per pasangan (dict multi) — model membaca via lookup:
 
         def _row_colors(rec: dict):
@@ -1387,6 +1458,37 @@ class DeviasiViewQt(QWidget):
         txt = self._cb_aktif.currentText()
         self._aktif_sel = None if txt == "Semua" else txt
         self._refresh()
+
+    def _cek_filter_labels(self) -> list[str]:
+        """v3.23.17 — daftar label CEK ▾ dari DATA (user: "pada semua tab
+        filter ... jika misal filter pada kolom CEK 'Tanpa Sistem' aku
+        klik tidak ada muncul data maka filter 'Tanpa Sistem' tidak
+        perlu ditampilkan. ini juga berlaku global"):
+
+        Label utama (__cek_label model) yang ADA di tabel saat ini
+        (urut kanonik CEK_FILTER_LABELS) + label TERPILIH aktif (0
+        baris tetap tampil supaya bisa di-uncheck — parity perilaku
+        funnel '(n=0)'). Funnel ⧩ tiap kolom SEMUA tab sudah data-
+        driven (provider _hf_values / df model) — CEK ▾ ini pelengkap
+        terakhir yang masih statis. Kosong bila belum render."""
+        model = self._table.model_()
+        df = model.dataframe
+        if df is None or df.empty or "__cek_label" not in df.columns:
+            return []
+        try:
+            vals = [str(v) for v in df["__cek_label"].tolist()]
+        except Exception:
+            return []
+        present = {v for v in vals if v}
+        sel = set(self._cek_btn._sel) if self._cek_btn._sel else set()
+        out = [lab for lab in CEK_FILTER_LABELS
+               if lab in present or lab in sel]
+        # baris tanpa label utama → entry '(tanpa CEK)' hanya bila ADA
+        # barisnya (atau sedang dipilih — parity funnel '(kosong)')
+        blank = sum(1 for v in vals if not v)
+        if blank or TANPA_CEK in sel:
+            out.append(TANPA_CEK)
+        return out
 
     def _on_cek_filter(self, sel) -> None:
         self._cek_sel = sel

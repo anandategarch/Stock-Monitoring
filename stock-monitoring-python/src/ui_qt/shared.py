@@ -23,8 +23,10 @@ def app_base_dir() -> Path:
     return _app_base_dir()
 
 
-def settings_path() -> Path:
-    return app_base_dir() / "settings.json"
+# v3.23.17 — DEAD CODE DIHAPUS (user: "pastikan dead code terhapus
+# juga"): settings_path() (0 pemanggil — settings.json ditangani
+# src.business.shared_state era Tk; config_path() di bawah tetap
+# dipakai luas oleh view/state).
 
 
 def config_path() -> Path:

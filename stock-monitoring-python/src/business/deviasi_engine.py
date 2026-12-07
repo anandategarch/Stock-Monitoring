@@ -57,14 +57,6 @@ _LOG = logging.getLogger("stock_monitoring.deviasi")
 # (dulu import re + re.match inline per panggilan _col_display_name).
 _COL_H_RE = re.compile(r"^(.*)_H([+-]\d+)?$")
 
-# v3.11.40 — RESTO KHUSUS (user: "ada fitur kasih warna khusus untuk
-# beberapa Nama resto yang aku mapping ... Saat ini hanya MLGPAR dan
-# BDGSEK"): set resto code yang di tandai khusus di kolom Resto tab
-# Deviasi GR/PCS. Frozenset — mudah diperluas (tambah code resto lain).
-# Match case-insensitive + strip (lihat _prepare_rows) supaya drift
-# whitespace/case data tetap tertangkap.
-RESTO_KHUSUS = frozenset({"MLGPAR", "BDGSEK"})
-
 def _fmt_selisih_gap(v: float) -> str:
     """v3.11.7 — format selisih di atas median utk segmen "COM Tinggi":
     bertanda, ribuan '.', desimal ',' (gaya format analisa lalu→kini —
@@ -806,15 +798,15 @@ class DeviasiEngineMixin:
 
         # v3.9.23 (poin 6) — CEK "RI Balancing" KOLOM UTAMA: pasangan
         # (barang, resto) yang punya ≥1 dokumen IN ber-PERIODE Nomor PO
-        # DI LUAR periode bisnis RI-nya (v3.9.24 klarifikasi user: satu
-        # periode = tgl 26 bulan lalu s/d 25 bulan RI — RI 1 Okt ↔ PO
-        # Sep TETAP satu periode [tak di-flag]; PO Agu di luar periode
-        # → balancing) dgn TANGGAL DOKUMEN ≤ H (scope analisa — dokumen
+        # BUKAN {bulan proses, bulan lalu} (v3.23.17 klarifikasi user:
+        # proses Desember → PO.2026.12/PO.2026.11 NORMAL, PO.2026.09
+        # balancing; dulu aturan periode bisnis 26→25 v3.9.24 — RI
+        # bertgl 26-31 menyeret bulan +1 → PO bulan lalu salah-flag)
+        # dgn TANGGAL DOKUMEN ≤ H (scope analisa — dokumen
         # tercatat setelah H belum termasuk; tanggal bulan-lalu negatif
         # tetap masuk, kronologis sebelum tanggal 1). Logika periode =
         # _ri_balancing (doc_codes — sama dgn popup Rincian IN & Catatan
-        # Audit, tanggal-aware batas 25/26 + wrap tahun, hanya dokumen
-        # berprefiks "RI.").
+        # Audit, hanya dokumen berprefiks "RI.").
         # Cache per (identitas in_detail, h) — scan O(n) regex hanya saat
         # data/H berubah, bukan tiap refresh.
         _rib = self._ri_bal_cache
@@ -2043,8 +2035,6 @@ class DeviasiEngineMixin:
         # v3.11.30 — sel CEK COM Tinggi/Rendah (warna — user).
         com_tinggi_cells = []
         com_rendah_cells = []
-        # v3.11.40 — sel Resto resto khusus (MLGPAR/BDGSEK — user).
-        resto_khusus_cells = []
         store = self.store
         asal = f"DEVIASI {self.satuan_mode}"
         # FIX 6d1-01 — index entri store lama (kunci fp era volatil 'cek'):
@@ -2275,15 +2265,10 @@ class DeviasiEngineMixin:
             # v3.9.61 — tanpa tag band kelompok (sekat warna dihapus —
             # user: "hilangkan warna untuk sekat visual tiap grup nama
             # barang"); tag tersisa hanya pewarnaan afektif (minus/nol/
-            # label CEK).
-            # v3.11.40 — RESTO KHUSUS (user): sel Resto resto yg di-map
-            # khusus (MLGPAR/BDGSEK) diwarnai via tag CELL (Tk 9 — bg
-            # amber menang atas zebra utk sel Resto itu saja). Match
-            # case-insensitive + strip (drift whitespace/case data tetap
-            # tertangkap). Fallback Tk 8: tag baris tak dipakai (penanda
-            # via cell saja — konsisten dgn com_*/hl_* cell).
-            if resto.strip().upper() in RESTO_KHUSUS:
-                resto_khusus_cells.append((f"row_{i}", "Resto"))
+            # label CEK). v3.23.17 — RESTO KHUSUS (bg amber sel Resto
+            # MLGPAR/BDGSEK, v3.11.40) DIHAPUS (user: "hapus highlight
+            # pada resto BDGSEK dan MLGPAR di tab deviasi gr dan deviasi
+            # pcs") — sel Resto kini polos seperti resto lain.
 
             items.append(("", f"row_{i}", {"values": values,
                                             "tags": tuple(tags)}))
@@ -2355,8 +2340,7 @@ class DeviasiEngineMixin:
                 "neg_cells": neg_cells, "zero_cells": zero_cells,
                 "hl_cells": hl_cells,
                 "com_tinggi_cells": com_tinggi_cells,
-                "com_rendah_cells": com_rendah_cells,
-                "resto_khusus_cells": resto_khusus_cells}
+                "com_rendah_cells": com_rendah_cells}
 
     def _diag_nominal_kosong(self, filtered) -> tuple[int, int, int] | None:
         """v3.9.55 — (n_tanpa_nominal, n_tanpa_harga, n_satuan_tak_konversi)
