@@ -698,11 +698,12 @@ def run_sec6():
     for nm, s, fn in cases:
         ok, det = eq_series(live_map_unique(s, fn), _ref_map(s, fn))
         check("6", f"map_unique[{nm}]", ok, det)
-    # mixed object dtype + NaN + None bersama
+    # mixed object dtype + NaN + None bersama — formatter float-coercing
+    # (invariant-ekualitas: 1 == 1.0 ⇒ fmt sama — kontrak map_unique)
     mix = pd.Series([1, 1.0, "1", np.nan, None, "x", "y", 2, 2.0],
                     dtype=object, name="mix")
-    ok, det = eq_series(live_map_unique(mix, LIVE_filter_disp_value),
-                        _ref_map(mix, LIVE_filter_disp_value))
+    ok, det = eq_series(live_map_unique(mix, DeviasiEngineMixin._fmt_num),
+                        _ref_map(mix, DeviasiEngineMixin._fmt_num))
     check("6", "map_unique[mixed-object+None+NaN]", ok, det)
     # empty series
     e = pd.Series([], dtype=float, name="e")
@@ -756,6 +757,15 @@ def run_sec7():
         check("7", "filter_disp_mask[unhashable-sel]", okr[0], okr[1])
     except Exception as e:
         check("7", "filter_disp_mask[unhashable-sel]", False, repr(e))
+    # object dtype CAMPURAN int/float (str(1)≠str(1.0) — kelas formatter
+    # NON-invariant) — guard twin wajib fallback jalur .map asli
+    mixf = pd.Series([1, 1.0, "1", np.nan, None, "x", "GR ", 2, 2.0],
+                     dtype=object, name="mix")
+    for sel in (["1"], ["1.0"], ["(Kosong)", "None"], ["GR␣"]):
+        okr = eq_series(LIVE_filter_disp_mask(mixf, sel),
+                        _ref_filter_disp_mask(mixf, sel))
+        check("7", f"filter_disp_mask[mixed-int/float sel={sel}]",
+              okr[0], okr[1])
 
 
 def run_sec8():

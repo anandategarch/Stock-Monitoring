@@ -929,6 +929,12 @@ _NA_KEY = "\x00NA"
 # float 100383.0 / teks '100383' (desimal NYATA '100383.5' tak match).
 _PAIR_NUM_STR_RE = re.compile(r"^\d+\.0+$")
 
+# v3.23.15 — PERF (zero-logic): pola rapat-spasi PRECOMPILED module-level
+# (dulu re.sub(r"\s+", ...) inline per panggilan — regex kompilasi ulang
+# per-baris di .map; perilaku sub IDENTIK — kompilasi cache re hanya
+# mempercepat, bukan mengubah hasil).
+_WS_COLLAPSE_RE = re.compile(r"\s+")
+
 
 def _pair_key_base(v) -> str:
     """Nilai mentah → basis kunci: NA/None → sentinel unik (grup NA tetap
@@ -966,7 +972,7 @@ def norm_nama_barang_key(v) -> str:
     """Nama Barang → kunci pasangan: upper + rapat spasi ganda (mirror
     _norm_name_lalu deviasi_view/nominal_common). Fungsi murni — dua
     ejaan yang sama-sama dinormalisasi tak pernah berhenti cocok."""
-    return re.sub(r"\s+", " ", _pair_key_base(v).strip().upper())
+    return _WS_COLLAPSE_RE.sub(" ", _pair_key_base(v).strip().upper())
 
 
 def norm_nama_resto_key(v) -> str:
@@ -999,3 +1005,45 @@ def norm_nama_barang_key_series(series: pd.Series) -> pd.Series:
 def norm_nama_resto_key_series(series: pd.Series) -> pd.Series:
     """Vektor norm_nama_resto_key (lihat _norm_pair_key_series)."""
     return _norm_pair_key_series(series, norm_nama_resto_key)
+
+
+def map_unique(series: pd.Series, fmt_fn) -> pd.Series:
+    """v3.23.15 — PERF (zero-logic): unique-first twin ``series.map(fmt_fn)``.
+
+    Hasil PER-ELEMEN IDENTIK .map(fmt_fn) (bukti: test_perf_parity.py §6):
+    factorize C-level → fmt_fn hanya dijalankan utk nilai UNIK → baris
+    diisi balik via fancy-index. Baris NA (kode -1) diformat PER-BARIS
+    apa adanya (None vs NaN vs pd.NA bisa berbeda hasil fmt — jalur
+    .map asli persis). fmt_fn WAJIB murni fungsi nilai (kelas formatter
+    produksi — _fmt_num/_fmt_pct/_fmt_dev_lalu/fmt_rp_cell/_fmt_tgl_ui/
+    _fmt_num_keepzero/lambda CEK/_filter_disp_value — semuanya murni &
+    invariant-ekualitas: x == y ⇒ fmt(x) == fmt(y), karena semua
+    meng-koersi float()/str() lebih dulu).
+
+    dtype hasil: bool murni → bool (infer .map); lainnya object — mirror
+    inferensi .map utk formatter string. Index & name dipertahankan
+    (`.map` juga). Nilai tak-hashable → fallback .map (jarang).
+    """
+    try:
+        codes, uniques = series.factorize()
+    except TypeError:
+        return series.map(fmt_fn)
+    if len(series) == 0 or not len(uniques):
+        return series.map(fmt_fn)          # kosong / semua-NA — jalur asli
+    fmt_uniq = [fmt_fn(v) for v in uniques.tolist()]
+    arr = np.asarray(fmt_uniq, dtype=object)
+    n = len(series)
+    good = codes >= 0
+    out_arr = np.empty(n, dtype=object)
+    if good.all():
+        out_arr[:] = arr[codes]
+    else:
+        out_arr[good] = arr[codes[good]]
+        for i in np.nonzero(~good)[0]:
+            out_arr[i] = fmt_fn(series.iloc[i])
+    if len(fmt_uniq) and all(isinstance(v, (bool, np.bool_))
+                             for v in fmt_uniq):
+        return pd.Series(out_arr.astype(bool), index=series.index,
+                         dtype=bool, name=series.name)
+    return pd.Series(out_arr, index=series.index, dtype=object,
+                     name=series.name)

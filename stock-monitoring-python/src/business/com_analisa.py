@@ -256,21 +256,38 @@ def com_gap_map(data: pd.DataFrame, h, min_pct: float = 0.0) -> dict:
 
     out: dict = {}
     days = [int(c) for c in com_c.columns]
+    # v3.23.15 — PERF (zero-logic): vektor `valid` (dulu loop Python
+    # per-hari per-pasangan — numpy bit-exact: t>1 ⇒ so[t] & so[t-1]
+    # dgn posisi t-1 via tabel pos; t=1 ⇒ so[1] & (SA|SO-penutupan) —
+    # kondisi & urutan evaluasi identik jalur lama; fallback loop asli
+    # bila tanggal adversarial sangat besar (>100_000 — memori guard).
+    day_arr = np.asarray(days, dtype="int64")
+    use_vec = len(day_arr) > 0 and int(day_arr.max()) <= 100_000
+    if use_vec:
+        pos = np.full(int(day_arr.max()) + 2, -1, dtype="int64")
+        pos[day_arr] = np.arange(len(day_arr), dtype="int64")
+        prev_idx = pos[day_arr - 1]
+        has_prev = prev_idx >= 0
+        prev_safe = np.where(has_prev, prev_idx, 0)
+        is1 = day_arr == 1
     for pair in com.index:
         row_com = com_c.loc[pair].to_numpy(dtype="float64")
         row_acr = acr_c.loc[pair].to_numpy(dtype="float64")
         row_so = so_p.loc[pair].to_numpy(dtype=bool)
-        # d(t) valid: SO tercatat di t & t−1 (t≥2); t=1: SO(1) & (SA ada
-        # atau SO penutupan bulan lalu ada).
-        valid = np.zeros(len(days), dtype=bool)
-        for j, t in enumerate(days):
-            if t == 1:
-                ok_prev = bool(sa1.loc[pair]) or bool(neg_has_so.loc[pair])
-                valid[j] = row_so[j] and ok_prev
-            else:
-                valid[j] = (row_so[j]
-                            and (t - 1) in days
-                            and row_so[days.index(t - 1)])
+        if use_vec:
+            ok_prev = bool(sa1.loc[pair]) or bool(neg_has_so.loc[pair])
+            non1_valid = row_so & row_so[prev_safe] & has_prev
+            valid = np.where(is1, row_so & ok_prev, non1_valid)
+        else:
+            valid = np.zeros(len(days), dtype=bool)
+            for j, t in enumerate(days):
+                if t == 1:
+                    ok_prev = bool(sa1.loc[pair]) or bool(neg_has_so.loc[pair])
+                    valid[j] = row_so[j] and ok_prev
+                else:
+                    valid[j] = (row_so[j]
+                                and (t - 1) in days
+                                and row_so[days.index(t - 1)])
         if not valid.any():
             continue
         d_all = row_com - row_acr
