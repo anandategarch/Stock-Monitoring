@@ -25959,6 +25959,15 @@ def main():
     # fixture: peta 42.17 memuat RMAP (saldo 0 — keep_zero), RMAPZ
     # (saldo 0), RMAP5 (saldo 5.000); RSO0P punya saldo t=1 40
     # (fallback running-stock > 0), lainnya fallback 0. H=25.
+    # v3.23.18 — arah (a) PEMBAGU (user: "analisa kolom cek yaitu tanpa
+    # sistem kok gak ada ya? itu kondisi di mana saldo sistem ada saldo
+    # nya dan saldo kolom H tidak ada atau sebaliknya?"): fixture baru —
+    # RMAS5 (di-peta 5.000 & SO terekam 0 di H — "saldo sistem ada,
+    # kolom H tidak ada"), RMAS5NR (di-peta 5.000 & baris 1.SO TIDAK
+    # direkam di H — SO 23 aja sbg jangkar scope resto), RMAS5X (di-peta
+    # 5.000 & SO minus -25 — kolom H ADA saldo nyata), RFBNR (TAK di-peta,
+    # fallback 40 via saldo t=1, TANPA baris 1.SO di H — batas v3.20.1
+    # fallback dgn varian tanpa-rekam).
     _rows117 = lambda b, r, t, j, v: {
         "Nama Barang": b, "NAMA RESTO": r, "Tanggal": t, "JENIS": j,
         "NILAI": float(v), "SATUAN": "GR", "SOURCE KIRIMAN": "Eksternal"}
@@ -25973,12 +25982,26 @@ def main():
         # (kedua kosong) + di-peta saldo > 0 (sistem melacak stok).
         _rows117("GELAS", "RMAPZ", 25, "1.SO", 0.0),
         _rows117("GELAS", "RMAP5", 25, "1.SO", 30.0),
+        # v3.23.18 — arah (a): sistem ADA saldo (peta 5.000), kolom H
+        # TIDAK ADA saldo. RMAS5 = SO terekam 0; RMAS5NR = baris 1.SO
+        # di H TIDAK direkam (SO t23 aja — jangkar scope resto rekap);
+        # RMAS5X = SO minus (-25 — saldo NYATA) → TIDAK arah (a);
+        # RFBNR = TAK di-peta + fallback 40 + tanpa baris 1.SO di H
+        # (baris 1.SO t23 aja) → TETAP tanpa label (fallback v3.20.1).
+        _rows117("GELAS", "RMAS5", 25, "1.SO", 0.0),
+        _rows117("GELAS", "RMAS5NR", 23, "1.SO", 40.0),
+        _rows117("GELAS", "RMAS5X", 25, "1.SO", -25.0),
+        _rows117("GELAS", "RFBNR", 23, "1.SO", 10.0),
+        _rows117("GELAS", "RFBNR", 1, "2.SALDO AKHIR", 40.0),
     ])
     from src.ui.deviasi_view import DeviasiView as _DV117
     _v117 = _DV117(root, satuan_mode="GR")
     _v117.saldo_sistem_map = {("GELAS", "RMAP"): 0.0,
                               ("GELAS", "RMAPZ"): 0.0,
-                              ("GELAS", "RMAP5"): 5000.0}
+                              ("GELAS", "RMAP5"): 5000.0,
+                              ("GELAS", "RMAS5"): 5000.0,
+                              ("GELAS", "RMAS5NR"): 5000.0,
+                              ("GELAS", "RMAS5X"): 5000.0}
     _res117 = _v117._compute_pivot(_df117, h=25)
     _cek117 = {str(_rw117["Resto"]): str(_rw117["CEK"])
                for _, _rw117 in _res117.iterrows()}
@@ -26019,6 +26042,33 @@ def main():
           "data sistem — deviasi terverifikasi basis 42.17)",
           "Tanpa Sistem" not in _cek117.get("RMAP5", "Tanpa Sistem"),
           f"RMAP5={_cek117.get('RMAP5')!r}")
+    check("(v3.23.18) §117-A9: ARAH (a) — di-peta saldo 5.000 & SO "
+          "rekap terekam 0 di H ('saldo sistem ada saldo nya, saldo "
+          "kolom H tidak ada') → KINI ber-label 'Tanpa Sistem' sbg "
+          "label utama (gap SIMETRIS v3.23.18 — dulu lenyap senyap: "
+          "CEK ▾ dinamis v3.23.17 menyembunyikan opsi krn 0 baris, "
+          "keluhan user 'tanpa sistem kok gak ada ya?')",
+          _cek117.get("RMAS5", "").startswith("Tanpa Sistem"),
+          f"RMAS5={_cek117.get('RMAS5')!r}")
+    check("(v3.23.18) §117-A10: ARAH (a) varian TANPA baris 1.SO di H "
+          "— di-peta 5.000 & SO hanya terekam di H-2 (23) → ber-label "
+          "'Tanpa Sistem' (kolom H kosong '-' — tak peduli baris 1.SO "
+          "tak direkam vs terekam 0: keduanya tampil kosong di kolom "
+          "SO H)",
+          _cek117.get("RMAS5NR", "").startswith("Tanpa Sistem"),
+          f"RMAS5NR={_cek117.get('RMAS5NR')!r}")
+    check("(v3.23.18) §117-A11: di-peta 5.000 & SO rekap MINUS -25 "
+          "(saldo NYATA tercatat — kolom H ADA saldonya, bukan gap) → "
+          "TANPA label 'Tanpa Sistem'",
+          "Tanpa Sistem" not in _cek117.get("RMAS5X", "Tanpa Sistem"),
+          f"RMAS5X={_cek117.get('RMAS5X')!r}")
+    check("(v3.23.18) §117-A12: BATAS fallback v3.20.1 utuh pada varian "
+          "tanpa-rekam — TAK di-peta & fallback running-stock 40 (saldo "
+          "t=1) & TANPA baris 1.SO di H → TETAP TANPA label ('sistem' "
+          "nyata = peta 42.17; fallback bukan bukti sistem melacak — "
+          "arah (a) menuntut _ss_mask)",
+          "Tanpa Sistem" not in _cek117.get("RFBNR", "Tanpa Sistem"),
+          f"RFBNR={_cek117.get('RFBNR')!r}")
     _v117.saldo_sistem_mode = "pivot"
     _res117p = _v117._compute_pivot(_df117, h=25)
     check("(v3.20.1) §117-A6: mode 'pivot' → kondisi MATI (tanpa override "
