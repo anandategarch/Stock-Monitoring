@@ -321,8 +321,21 @@ class PivotEngineMixin:
                 _ck = _chrono(_v)
                 if _cmin is None or _ck < _cmin:
                     _cmin = _ck
-            if _cmin is not None \
-                    and _chrono(st["tgl_start"]) > _cmin:
+            # v3.23.24 — AUDIT (deep) FIX: basis statistik (mean/
+            # median/tgl1) membangun matrix PENUH juga saat rentang
+            # mulai TEPAT DI TEPI KIRI data — dulu fallback menghitung
+            # baseline |Dev| atas kolom TAMPILAN saja, sehingga rentang
+            # yang dipotong kanan (tgl_end < data terakhir) mengubah
+            # baseline mean/median diam-diam, melanggar jaminan
+            # "baseline seluruh tanggal" (v3.23.21 + note export
+            # 'baseline seluruh tanggal'). 'tgl1' sendiri tak peka
+            # pemotongan kanan (baseline = tanggal TERAWAL) tapi ikut
+            # jalur sama supaya konsisten. 'kemarin': perilaku lama
+            # utuh (matrix penuh hanya bila tgl_start > data terawal —
+            # tepi kiri tak punya t−1, fallback identik).
+            if _cmin is not None and (
+                    _chrono(st["tgl_start"]) > _cmin
+                    or _gbasis != "kemarin"):
                 try:
                     # v3.11.59 — FIX (audit 3-a): TANPA fill_value — NaN
                     # = sel tanpa baris asli (presence utk _compute_com;

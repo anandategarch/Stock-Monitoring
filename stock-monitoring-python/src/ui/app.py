@@ -4299,11 +4299,20 @@ class StockMonitorApp:
         dari timestamp dokumen IN terbaru; fallback bulan komputer
         bila belum ada run), lalu mundur N bulan → file target
         '{12+month}.{BULAN} {TAHUN}' + tanda ✓/✗ keberadaan di folder.
-        v3.11.53 — mode auto dihapus, status selalu "manual"."""
+        v3.11.53 — mode auto dihapus, status selalu "manual".
+
+        v3.23.24 — AUDIT (deep) FIX: ✓/✗ per bulan kini = resolusi
+        LOADER sebenarnya (resolve_bulanan_paths: canonical-normalized
+        + TOLERAN) + folder DINORMALISASI norm_dev_folder — dulu cek
+        pattern ketat mentah atas folder mentah → kartu bisa ✗ PALSU
+        ("belum ada di komputer ini" / nama ✗) padahal tombol 📂 Muat
+        Sekarang MENEMUKAN file (kontradiksi preview vs loader)."""
         if getattr(self, "dev_bulanan_status_var", None) is None:
             return
-        folder = (getattr(self, "dev_bulanan_folder_var", None)
-                  and self.dev_bulanan_folder_var.get().strip()) or ""
+        from src.business.deviasi_file import norm_dev_folder
+        folder = norm_dev_folder(
+            (getattr(self, "dev_bulanan_folder_var", None)
+             and self.dev_bulanan_folder_var.get()) or "")
         try:
             jumlah = int(self.dev_bulanan_jumlah_var.get())
         except (TypeError, ValueError):
@@ -4330,24 +4339,23 @@ class StockMonitorApp:
         except (TypeError, ValueError):
             _per = None
         if _per is not None and 1 <= _per[1] <= 12:
-            _targets = bulan_mundur_list(_per, jumlah)
-            _bases = None
+            # v3.23.24 — resolusi loader per bulan (kronologis):
+            # {(y, m): path} — bulan tanpa path = ✗.
+            _res24: dict = {}
             if _ada:
-                try:
-                    _ext_ok = {".xlsx", ".xlsm", ".xls", ".xlsb"}
-                    _bases = {
-                        os.path.splitext(nm)[0].strip().upper()
-                        for nm in os.listdir(folder)
-                        if os.path.splitext(nm)[1].lower() in _ext_ok}
-                except OSError:
-                    _bases = None
+                with contextlib.suppress(Exception):
+                    from src.business.deviasi_file import resolve_bulanan_paths as _rbp
+                    _res24 = {(y, m): p
+                              for (y, m, p)
+                              in _rbp((folder, _per, jumlah))}
+            _targets = bulan_mundur_list(_per, jumlah)
             _parts = []
             for _y, _m in _targets:
                 # v3.11.52 — pattern prefix 12+month (Jan=13, Okt=22, Agu=20)
                 _prefix = 12 + _m
                 _want = f"{_prefix}.{_BULAN_NAME[_m]} {_y}".upper()
-                if _bases is not None:
-                    _want += (" ✓" if _want in _bases else " ✗")
+                if _ada:
+                    _want += (" ✓" if _res24.get((_y, _m)) else " ✗")
                 _parts.append(_want)
             if _parts:
                 baris2 = (f"Periode data: {_BULAN_NAME[_per[1]]} "
@@ -4511,7 +4519,11 @@ class StockMonitorApp:
             from src.business.deviasi_file import bulan_mundur_list as _bml
             _y, _m = int(period[0]), int(period[1])
             _mm = _bml((_y, _m), jumlah)[:2]
-            _ex = " ".join(f"{12 + m}.{_bnm[m]}" for _, m in _mm)
+            # v3.23.24 — AUDIT (deep) FIX: contoh menyertakan TAHUN
+            # (dulu '22.OKTOBER 23.NOVEMBER' tanpa tahun — user tak
+            # bisa membedakan target tahun; mirror diagnostik Qt
+            # config_view._load_dev).
+            _ex = " · ".join(f"{12 + m}.{_bnm[m]} {y}" for y, m in _mm)
             self._flash_devbulanan_status(
                 # v3.14.1 — FIX L-5: pattern v3.11.52 = prefix 12+bulan
                 # (JAN=13 … AGU=20 … DES=24 — '20.' lama hanya kebetulan

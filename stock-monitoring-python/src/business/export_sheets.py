@@ -688,6 +688,12 @@ def write_pivot_display_sheet(filepath: str, payload: dict,
     mode = st.get("mode") or payload.get("col_kind") or "resto"
     mode_label = "Per Tanggal" if mode == "tanggal" else "Per Resto"
     t1, t2 = st.get("tgl_start", 1), st.get("tgl_end", 31)
+    # v3.23.24 — AUDIT (deep) FIX: pilihan metrik export dicatat di
+    # payload copy caller (pivot_view Qt — key 'export_metrics' di COPY
+    # filters, state live tak tersentuh). Tanpa key = export TANPA
+    # pemilihan → layout IDENTIK versi lama (meta 4 baris → TANGGAL=5 /
+    # SUM=6 / header=7 / data=8 / freeze B8).
+    _inc = st.get("export_metrics")
 
     # v3.9.72 — lazy openpyxl (FIX 2): lihat catatan modul. (Font dipakai
     # di seluruh styling sheet display; get_column_letter utk lebar kolom.)
@@ -711,17 +717,33 @@ def write_pivot_display_sheet(filepath: str, payload: dict,
         ("SOURCE KIRIMAN", st.get("source") or "(All)"),
         ("KATEGORI", st.get("kategori") or "(All)"),
     ]
+    # v3.23.24 — AUDIT (deep) FIX: baris meta "INCLUDE METRIK" saat
+    # export TERFILTER — provenance: file kini terbedakan dari "barang
+    # tak punya data jenis itu" (dulu export terfilter vs tak-terdata
+    # tak bisa dibedakan). Urut stabil ' · '-joined.
+    if _inc:
+        meta.append(("INCLUDE METRIK",
+                     " · ".join(str(m) for m in _inc)))
+    # v3.23.24 — posisi baris DINAMIS (meta 4 baris → TANGGAL=5 /
+    # SUM=6 / header=7 / data mulai=8 — IDENTIK lama bila tanpa
+    # pemilihan; +1 baris saat INCLUDE METRIK hadir).
+    _r_tgl = len(meta) + 1
+    _r_sum = _r_tgl + 1
+    _r_hdr = _r_sum + 1
+    _r_data = _r_hdr + 1
     for i, (k, v) in enumerate(meta, start=1):
         ws.cell(row=i, column=1, value=k).font = Font(bold=True,
                                                       color="FF475569")
         ws.cell(row=i, column=2, value=v)
-    ws.cell(row=5, column=1, value="TANGGAL").font = Font(bold=True,
-                                                          color="FF475569")
-    ws.cell(row=5, column=2,
+    ws.cell(row=_r_tgl, column=1, value="TANGGAL").font = Font(
+        bold=True, color="FF475569")
+    ws.cell(row=_r_tgl, column=2,
             value=f"{t1} s/d {t2} (negatif = bulan lalu)")
-    ws.cell(row=6, column=1, value="Sum of NILAI").font = Font(bold=True)
-    ws.cell(row=6, column=2, value="Column Labels").font = Font(bold=True)
-    hdr = ws.cell(row=7, column=1, value="Row Labels")
+    ws.cell(row=_r_sum, column=1, value="Sum of NILAI").font = Font(
+        bold=True)
+    ws.cell(row=_r_sum, column=2, value="Column Labels").font = Font(
+        bold=True)
+    hdr = ws.cell(row=_r_hdr, column=1, value="Row Labels")
     hdr.font = Font(bold=True)
     hdr.fill = PatternFill(start_color="FFE2E8F0", end_color="FFE2E8F0",
                            fill_type="solid")
@@ -729,7 +751,7 @@ def write_pivot_display_sheet(filepath: str, payload: dict,
     # header kolom — label persis UI (25• = bulan lalu → biru muda bold)
     for j, ci in enumerate(idx, start=2):
         c = columns[ci]
-        cell = ws.cell(row=7, column=j, value=_col_label(c))
+        cell = ws.cell(row=_r_hdr, column=j, value=_col_label(c))
         cell.font = Font(bold=True)
         try:
             if int(float(str(c))) < 0:
@@ -748,7 +770,7 @@ def write_pivot_display_sheet(filepath: str, payload: dict,
     # v3.17.1 — minus growth TIDAK lagi font merah: semantik sign dibawa
     # HEATMAP fill per sel (merah=deviasi naik / hijau=turun — parity UI).
     fmt_pct = '+0.0"%";-0.0"%";0.0"%"'
-    r = 8
+    r = _r_data
     n_data = 0
     for iid, label, is_item, metric, vals in rows:
         cell = ws.cell(row=r, column=1, value=str(label))
@@ -825,18 +847,29 @@ def write_pivot_display_sheet(filepath: str, payload: dict,
     # v3.23.21 — segmen growth note mengikuti basis pembanding aktif
     # (st['growth_basis']; default 'kemarin' = teks identik versi
     # lama byte-per-byte — zero-regression utk jalur/export Tk lama).
-    note = ws.cell(row=last_row + 2, column=1,
-                   value="• = tanggal bulan lalu · nilai dalam kurung = minus "
-                         "(font merah) · 0 disembunyikan (font putih) · "
-                         + _growth_note_text(st) +
-                         " · heat merah = deviasi naik, "
-                         "hijau = turun")
+    # v3.23.24 — AUDIT (deep) FIX: segmen growth + heat hanya bila
+    # baris 10.% Growth Deviasi IKUT export (terpilih / tanpa filter) —
+    # export terfilter TANPA growth tak lagi menyandang legenda rumus
+    # growth (menyesatkan: file tak terbedakan dari "barang tanpa
+    # data growth"). Tanpa pemilihan → teks IDENTIK lama byte-per-byte.
+    _growth_in = (not _inc
+                  or "10.% Growth Deviasi" in {str(m) for m in _inc})
+    if _growth_in:
+        _note_v = ("• = tanggal bulan lalu · nilai dalam kurung = minus "
+                   "(font merah) · 0 disembunyikan (font putih) · "
+                   + _growth_note_text(st) +
+                   " · heat merah = deviasi naik, "
+                   "hijau = turun")
+    else:
+        _note_v = ("• = tanggal bulan lalu · nilai dalam kurung = minus "
+                   "(font merah) · 0 disembunyikan (font putih)")
+    note = ws.cell(row=last_row + 2, column=1, value=_note_v)
     note.font = Font(italic=True, color="FF94A3B8")
 
     ws.column_dimensions["A"].width = 30
     for j in range(2, 2 + len(idx)):
         ws.column_dimensions[get_column_letter(j)].width = 11
-    ws.freeze_panes = "B8"
+    ws.freeze_panes = f"B{_r_data}"   # tanpa filter = B8 (IDENTIK lama)
 
     # v3.9.59 — FIX 2f-04 (audit 2-f): tulis ATOMIK (tmp + os.replace —
     # pola 6a-02 app._export_excel). wb.save(filepath) dulu menulis

@@ -853,13 +853,20 @@ class PivotViewQt(QWidget):
         _sync_ok()
         return dlg, lw, btn_ok
 
-    def _pick_export_metrics(self) -> list | None:
+    def _pick_export_metrics(self, rows_data=None) -> list | None:
         """Dialog centang jenis baris metric utk export. Return list
         metrik terpilih; None bila dibatalkan / payload tanpa baris
         metric (→ export TANPA filter — semua baris, identik perilaku
-        lama — zero-regression)."""
-        rows = (self._payload or {}).get("rows_data") or []
-        ordered = self._export_metric_choices(rows)
+        lama — zero-regression).
+
+        v3.23.24 — AUDIT (deep) FIX: daftar metrik dibaca dari SNAPSHOT
+        rows yang DIPASS caller (_on_export — payload copy), bukan
+        self._payload live — dlg.exec() memutar event loop, refresh
+        background bisa menimpa payload live di antara snapshot export
+        dan dialog (race modal — kini tertutup)."""
+        if rows_data is None:
+            rows_data = (self._payload or {}).get("rows_data") or []
+        ordered = self._export_metric_choices(rows_data)
         if not ordered:
             return None
         dlg, lw, _btn_ok = self._build_export_metrics_dialog(ordered)
@@ -888,7 +895,14 @@ class PivotViewQt(QWidget):
         # yang ikut export (batal → None = SEMUA baris — identik
         # perilaku lama, zero-regression). Filter dijalankan atas COPY
         # payload (payload asli tidak dimutasi) sebelum masuk worker.
-        include = self._pick_export_metrics()
+        # v3.23.24 — AUDIT (deep) FIX: picker membaca rows SNAPSHOT
+        # (payload copy — bukan self._payload live; menutup race modal
+        # dlg.exec vs refresh background) + pilihan dicatat di COPY
+        # filters key 'export_metrics' (provenance export —
+        # write_pivot_display_sheet menulis meta "INCLUDE METRIK"
+        # & menyesuaikan note growth; state LIVE tak tersentuh).
+        include = self._pick_export_metrics(
+            payload.get("rows_data") or [])
         if include is not None:
             from src.business.export_sheets import filter_pivot_rows_for_export
             rows_f = filter_pivot_rows_for_export(
@@ -900,6 +914,9 @@ class PivotViewQt(QWidget):
                          "export.")
                 return
             payload["rows_data"] = rows_f
+            _st = dict(payload.get("filters") or {})
+            _st["export_metrics"] = sorted({str(m) for m in include})
+            payload["filters"] = _st
 
         def work():
             from src.business.export_sheets import write_pivot_display_sheet
