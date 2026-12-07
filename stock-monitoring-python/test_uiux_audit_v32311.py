@@ -49,6 +49,16 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
+# v3.23.16 — ROBUSTNES: preload vendor glvnd (pola test_ui_qt.py) utk
+# sistem minimal tanpa libEGL sistem (container/sandbox) — tanpa ini
+# `from PySide6.QtWidgets import QApplication` gagal ImportError palsu.
+# Gaya noqa inline sama dgn handler lain file ini (baris § di bawah).
+try:
+    from src.ui_qt._qtbootstrap import ensure_qt_system_libs
+    ensure_qt_system_libs()
+except Exception:  # noqa: BLE001, S110 — guard best-effort senyap
+    pass
+
 PASS: list[str] = []
 FAILED: list[str] = []
 SKIPPED: list[str] = []

@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.15"  # v3.23.15 — PERF zero-logic: engine maps factorize-vectorize 3.8-5.0x + twin series/map_unique + RAM -72..95% (output 100% identik — lihat CHANGELOG v3.23.15 & docs/PERFORMANCE_OPTIMIZATION_REPORT.md).
+APP_VERSION = "3.23.16"  # v3.23.16 — MINUS MERAH UNIVERSAL semua tabel (string terformat "(1.234,5)"/"-1.234" kini merah) + AKAR "tidak ngelink": ketik KOLOM H di Pra-Pipeline live-link ke Deviasi GR/PCS + ↻ Reload Config live-apply KategoriManual manual + sinkron 2 arah penuh pra-pipeline (lihat CHANGELOG v3.23.16).

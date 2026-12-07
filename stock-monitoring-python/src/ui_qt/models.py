@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from collections.abc import Callable, Iterable
 from typing import Any
 
@@ -39,6 +40,61 @@ _LOG = logging.getLogger("stock_monitoring.ui_qt")
 _INVALID_INDEX = QModelIndex()
 
 CHECK_COL = "✓"
+
+# v3.23.16 — minus merah UNIVERSAL (permintaan user "semua yang minus
+# diberi warna merah"): teks display angka-negatif format Indonesia —
+# "(1.234,5)" / "(26,97)%" (minus dalam kurung — konvensi _fmt_num /
+# _fmt_pct / _fmt_dev_lalu engine) ATAU "-1.234" / "−1.234,5" — diberi
+# NEG_FG merah. Hanya angka + pemisah ribuan/desimal yang lolos
+# (digit pertama & terakhir wajib digit; '.' ',' saja di tengah;
+# suffix '%' opsional) — "(Kosong)" / label status / tanggal "26•" /
+# durasi "3 hari" TIDAK cocok (parser sort _parse_num_id terlalu
+# longgar utk pewarnaan — angka-pertama-saja harus tetap hitam).
+_NEG_DISPLAY_RE = re.compile(r"^\d(?:[\d.,]*\d)?(?:\s?%)?$")
+
+
+def _is_neg_display(value) -> bool:
+    """True bila teks sel = angka NEGATIF format display Indonesia.
+
+    Bentuk dikenali (parity konvensi format engine Tk/Qt):
+    - "(1.234,5)" / "(26,97)%" — minus dalam KURUNG + suffix opsional;
+    - "-1.234" / "−1.234,5" — minus di depan (unicode − ikut).
+    Nilai magnitude 0 ("(0,00)") TIDAK diwarnai (nol bukan minus).
+    """
+    if not isinstance(value, str):
+        return False
+    s = value.strip()
+    if len(s) < 2:
+        return False
+    if s[0] == "(":
+        # kurung penutup = ')' TERAKHIR; suffix sesudahnya hanya boleh
+        # spasi + '%' opsional (pola "(26,97)%" _fmt_pct) — "(1.234) kg"
+        # dsb. DITOLAK (unit/teks lain bukan konvensi format angka).
+        end = s.rfind(")")
+        if end < 2:
+            return False
+        suffix = s[end + 1:].strip()
+        if suffix and suffix != "%":
+            return False
+        inner = s[1:end].strip()
+        if not _NEG_DISPLAY_RE.fullmatch(inner):
+            return False
+        # magnitude > 0? ("(0)"/"(0,00)" bukan minus nyata)
+        try:
+            return float(inner.replace(".", "").replace(",", ".")) > 0.0
+        except ValueError:
+            return False
+    if s[0] in ("-", "\u2212"):
+        rest = s[1:].strip()
+        if not _NEG_DISPLAY_RE.fullmatch(rest):
+            return False
+        try:
+            # tanda minus sudah di depan — magnitude harus > 0
+            # ("-0"/"-0,00" = nol, bukan minus nyata).
+            return float(rest.replace(".", "").replace(",", ".")) > 0.0
+        except ValueError:
+            return False
+    return False
 
 
 def _qcolor(hex_or_none) -> QColor | None:
@@ -692,6 +748,16 @@ class StockDataFrameModel(QAbstractTableModel):
                 return _qcolor(rc[0])
             if isinstance(value, (int, float, np.integer, np.floating)) \
                     and not isinstance(value, bool) and value < 0:
+                return _qcolor(NEG_FG)
+            # v3.23.16 — minus merah UNIVERSAL (user: "semua yang minus
+            # diberi warna merah"): sel STRING TERFORMAT bernilai
+            # negatif — "(1.234,5)" minus-kurung konvensi Indonesia /
+            # "-1.234" — kini MERAH di SEMUA tabel (dulu hanya kolom
+            # ber-neg_cells eksplisit view; radar/rincian-PO/SO-sistem
+            # dsb. tampil hitam polos). Deteksi KETAT _is_neg_display
+            # (label/durasi/tanggal tak ikut); overlay highlight/row
+            # color tetap MENANG (di atas — urutan cek).
+            if _is_neg_display(value):
                 return _qcolor(NEG_FG)
             return None
         if role == Qt.ItemDataRole.FontRole:

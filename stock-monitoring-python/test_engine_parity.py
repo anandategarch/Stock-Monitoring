@@ -147,9 +147,17 @@ def main() -> int:
     # §3 UI Qt jalur produksi tanpa tkinter
     # ============================================================
     print("\n§3 UI Qt (produksi) tanpa tkinter:")
+    # v3.23.16 — ROBUSTNES SUBPROSES: preload vendor glvnd (_qtbootstrap)
+    # di DALAM anak-proses juga — dulu hanya proses induk yang me-preload;
+    # sistem minimal TANPA libEGL sistem (container/sandbox) membuat
+    # `from PySide6.QtGui import QAction` gagal di anak → §3 FAIL palsu
+    # ( lingkungan, bukan kebocoran tkinter). Preload ini TIDAK menyentuh
+    # yang diperiksa (leak tkinter) — hanya menyiapkan loader glvnd.
     r = subprocess.run(
         [sys.executable, "-c",
          "import sys\n"
+         "from src.ui_qt._qtbootstrap import ensure_qt_system_libs\n"
+         "ensure_qt_system_libs()\n"
          "import src.ui_qt.state, src.ui_qt.app, src.ui_qt.workers\n"
          + "import src.ui_qt.views.pivot_view, src.ui_qt.views.deviasi_view\n"
          + "import src.ui_qt.views.anomali_radar_view, "
