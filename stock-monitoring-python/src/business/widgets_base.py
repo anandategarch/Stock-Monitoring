@@ -8,6 +8,9 @@ from __future__ import annotations
 
 from ..pipeline.helpers import KATEGORI_BLANK_LABEL as KATEGORI_BLANK_LABEL
 
+# v3.23.15 — PERF (zero-logic): unique-first twin utk label ⧩
+from ..pipeline.helpers import map_unique as map_unique  # noqa: PLC0414
+
 # v3.23.5 — + kategori_match_mask (pivot_engine kini memakai mask
 # kanonik — konsistensi case-insensitive lintas tab)
 from ..pipeline.helpers import kategori_blank_mask as kategori_blank_mask
@@ -71,7 +74,14 @@ def filter_disp_mask(fmt, sel):
 
     ``fmt`` = Series nilai terformat; ``sel`` = seleksi (set/list ber-
     label tampilan ATAU nilai mentah — jalur programatik lama tetap
-    didukung). Return boolean Series (all-True bila sel kosong)."""
+    didukung). Return boolean Series (all-True bila sel kosong).
+
+    v3.23.15 — PERF (zero-logic): ``disp`` kini unique-first twin
+    (map_unique — fmt dijalankan hanya utk nilai UNIK, bukti §6/§7
+    harness). GUARD dtype: object CAMPURAN non-str (mis. int 1 vs float
+    1.0 — str() beda utk nilai ekual) → jalur .map asli (eksak).
+    Mask hasil identik — bukti §7 (label '(Kosong)'/'␣'/'nan',
+    dtype numeric, sel unhashable, mixed int/float)."""
     if sel is None:
         return fmt == fmt  # tanpa filter — semua lolos
     try:
@@ -80,11 +90,28 @@ def filter_disp_mask(fmt, sel):
         m = fmt == fmt
     # label tampilan (fall-back / satu-satunya jalur popup):
     try:
-        disp = fmt.map(_filter_disp_value)
+        disp = _disp_map_series(fmt)
         m = m | disp.isin(list(sel))
     except (TypeError, ValueError, AttributeError):
         pass
     return m
+
+
+def _disp_map_series(fmt):
+    """v3.23.15 — PERF: fmt.map(_filter_disp_value) unique-first dgn
+    guard invariance: object dtype ber-unik non-str → jalur .map asli
+    (str(1) ≠ str(1.0) — kelas formatter non-invariant; guard wajib —
+    bukti §7 mixed-int/float). dtype non-object (numeric/bool/datetime)
+    → nilai ekual representasi identik → twin aman."""
+    try:
+        codes, uniques = fmt.factorize()
+    except TypeError:
+        return fmt.map(_filter_disp_value)
+    uniq = uniques.tolist()
+    if (fmt.dtype == object and uniq
+            and not all(isinstance(v, str) for v in uniq)):
+        return fmt.map(_filter_disp_value)
+    return map_unique(fmt, _filter_disp_value)
 
 def col_sel_empty_columns(col_sel: dict) -> list:
     """v3.9.68 — kolom ⧩ yang seleksinya KOSONG (set() = filter aktif

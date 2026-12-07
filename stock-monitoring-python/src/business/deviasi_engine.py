@@ -529,21 +529,25 @@ class DeviasiEngineMixin:
         """Format kolom → string tampilan (identik render tabel).
         v3.9.51: Nominal → Currency Rp; Dev. Bulan Lalu → format khusus
         (NaN vs 0 dibedakan); CEK → LABEL UTAMA (sebelum ' · ') supaya
-        popup ⧩ & APPLY tetap mengelompokkan label anomali check."""
+        popup ⧩ & APPLY tetap mengelompokkan label anomali check.
+        v3.23.15 — PERF (zero-logic): unique-first twin (map_unique) —
+        formatter hanya utk nilai UNIK; hasil per-elemen IDENTIK .map
+        (bukti §6/§8 harness — semua formatter float-coercing/string-
+        based = invariant-ekualitas; baris NA per-baris apa adanya)."""
         if col == "Dev to BOM%":
-            return series.map(self._fmt_pct)
+            return map_unique(series, self._fmt_pct)
         if col == "Rank":
             # v3.20.1 — NaN (deviasi 0 → tanpa peringkat) → 0 → '-'
             # identik sel tabel (pola Nominal v3.9.34 — NaN mentah akan
             # tampil string kosong di popup ⧩, inkonsisten dgn sel).
-            return series.fillna(0).map(self._fmt_num)
+            return map_unique(series.fillna(0), self._fmt_num)
         if col == "Nominal":
             # v3.9.34 — NaN (tanpa harga) → 0 → '-' identik sel tabel
             # (NaN mentah akan tampil string kosong di popup ⧩ —
             # inkonsisten dgn tabel). v3.9.51 — format Currency Rp.
-            return series.fillna(0).map(fmt_rp_cell)
+            return map_unique(series.fillna(0), fmt_rp_cell)
         if col == "Dev. Bulan Lalu":
-            return series.map(self._fmt_dev_lalu)
+            return map_unique(series, self._fmt_dev_lalu)
         if col == "CEK":
             # v3.9.51 — nilai popup = label utama; analisa lalu→kini
             # hanyalah segmen teks (mis. 'Turun Drastis · Penurunan
@@ -551,9 +555,10 @@ class DeviasiEngineMixin:
             # v3.23.5 — AUDIT FIX 1-d#2: split PAREN-AWARE (segmen
             # ber-kurung utuh — 'Beda dari Resto Lain (…)' kini label
             # utama PENUH, bukan '…(Surplus').
-            return series.astype(str).map(
+            return map_unique(
+                series.astype(str),
                 lambda s: _cek_segments(s)[0].strip())
-        return series.map(self._fmt_num)
+        return map_unique(series, self._fmt_num)
 
     # =========================================================================
     # LOGIKA (identik versi lama)

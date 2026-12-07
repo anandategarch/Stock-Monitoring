@@ -314,16 +314,16 @@ def _format_col_values(col: str, series: pd.Series) -> pd.Series:
     v3.12.4 — "Kode IT/RI": teks kode dokumen; kosong → '-' (paritas
     kolom teks lain: KATEGORI/Satuan '-' saat tak ada)."""
     if col == "Tanggal":
-        return series.map(_fmt_tgl_ui)
+        return map_unique(series, _fmt_tgl_ui)
     if col == "Kode IT/RI":
         # v3.12.4 — '' (baris tanpa IN ≠ 0) → '-' agar terbedakan dari
         # sel kosong literal & konsisten dgn gaya kolom teks tabel.
         return (series.fillna("").astype(str)
                 .replace({"": "-", "nan": "-", "None": "-"}))
     if col in _KEEPZERO_COLS:
-        return series.map(_fmt_num_keepzero)
+        return map_unique(series, _fmt_num_keepzero)
     if col in _NUM_COLS:
-        return series.map(_fmt_num)
+        return map_unique(series, _fmt_num)
     return series.astype(str)
 
 
