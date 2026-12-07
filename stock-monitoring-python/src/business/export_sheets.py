@@ -606,6 +606,44 @@ def _growth_note_text(st: dict) -> str:
             "(|Dev(t)|−|Dev(t−1)|)÷|Dev(t−1)| · kolom pertama kosong")
 
 
+def filter_pivot_rows_for_export(rows_data, include_metrics):
+    """v3.23.22 — filter baris METRIK utk export pivot per pilihan user
+    (user: "di export pivot nya bisa pilih jenis baris mana yang di
+    export ... misalnya gak mau ada baris 8.BARANG KELUAR dan 9.ACR").
+
+    Kontrak:
+    - ``include_metrics`` None / kosong → SEMUA baris (identik jalur
+      lama — zero-regression: jalur export Tk & Qt tanpa pemilihan tak
+      tersentuh).
+    - Baris metric (``is_item`` False) lolos bila ``metric`` di
+      ``include_metrics``.
+    - Header item (``is_item`` True) ditulis hanya bila punya ≥1 anak
+      yang lolos (buffer pending: header tanpa anak lolos DIBUANG).
+    - Urutan baris dipertahankan persis (tidak diurut ulang).
+    Return list BARU (input tidak dimutasi — payload copy di caller).
+    """
+    if not include_metrics:
+        return list(rows_data)
+    keep = {str(m) for m in include_metrics}
+    out: list = []
+    pending_item = None   # header item menunggu anak yang lolos
+    for row in rows_data:
+        # row = (iid, label, is_item, metric, vals) — kontrak rows_data
+        is_item = bool(row[2])
+        if is_item:
+            # header baru menimpa pending lama (header tanpa anak lolos
+            # dibuang — dua header berurutan tak pernah terjadi di
+            # payload engine, tapi tetap defensif).
+            pending_item = row
+            continue
+        if str(row[3]) in keep:
+            if pending_item is not None:
+                out.append(pending_item)
+                pending_item = None
+            out.append(row)
+    return out
+
+
 def write_pivot_display_sheet(filepath: str, payload: dict,
                               visible_cols: list | None = None,
                               sheet_name: str = "PIVOT") -> int:
