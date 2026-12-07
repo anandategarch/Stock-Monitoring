@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.17"  # v3.23.17 — HEAT MAP RANK + warna font khusus kolom CEK + hapus highlight resto BDGSEK/MLGPAR + akar dobel-klik ✓ follow-up + PULIHKAN ↻ Refresh File Sumber per-file Qt (akar 'refresh tidak terjadi apa apa') + aturan RI Balancing = PO bukan bulan ini/lalu + CEK ▾ dinamis dari data + dead code sweep (lihat CHANGELOG v3.23.17).
+APP_VERSION = "3.23.18"  # v3.23.18 — CEK 'Tanpa Sistem' gap DUA ARAH (saldo sistem ada & kolom H kosong ikut ber-label) + pulihkan MINUS-MERAH tab Deviasi GR/PCS di bawah whitelist warna CEK (v3.23.17 gerbang font ikut mematikan minus-merah) (lihat CHANGELOG v3.23.18).
