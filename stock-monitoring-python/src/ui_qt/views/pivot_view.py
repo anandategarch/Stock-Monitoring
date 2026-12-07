@@ -102,6 +102,9 @@ class _PivotEngine:
     _metric_tag = staticmethod(TkPivot._metric_tag)
     _growth_heat_tag = staticmethod(TkPivot._growth_heat_tag)
     _compute_growth = staticmethod(TkPivot._compute_growth)
+    # v3.23.21 — basis statistik (mean/median |Dev|)
+    _compute_growth_vs_baseline = staticmethod(
+        TkPivot._compute_growth_vs_baseline)
     _compute_com = staticmethod(TkPivot._compute_com)
     _format_num = staticmethod(TkPivot._format_num)
     _format_pct = staticmethod(TkPivot._format_pct)
@@ -163,6 +166,33 @@ class PivotViewQt(QWidget):
         self._cb_kategori.setMinimumWidth(170)
         self._cb_kategori.currentIndexChanged.connect(self._refresh)
         row.addWidget(self._cb_kategori)
+        # v3.23.21 — BASIS GROWTH baris 10.% Growth Deviasi (user:
+        # "saat ini growth deviasi hanya membandingkan hari kemarin
+        # sekarang bisa gak dibandingkan dengan rata rata atau median
+        # absolute dari data deviasi nya? supaya aku bisa tau growth
+        # harian nya punya trend naik atau turun"): vs Hari Kemarin
+        # (default = rumus lama) / vs Rata-rata |Dev| / vs Median |Dev|
+        # — hanya relevan mode Tanggal (baris growth hanya ada di sana;
+        # disembunyikan di mode Resto — pola filter RESTO).
+        self._lbl_growth = QLabel("GROWTH")
+        row.addWidget(self._lbl_growth)
+        self._cb_growth = QComboBox()
+        self._cb_growth.addItem("vs Hari Kemarin", "kemarin")
+        self._cb_growth.addItem("vs Rata-rata |Dev|", "mean")
+        self._cb_growth.addItem("vs Median |Dev|", "median")
+        self._cb_growth.setToolTip(
+            "Pembanding baris 10.% Growth Deviasi (mode Tanggal):\n"
+            "• vs Hari Kemarin — rumus lama: (|Dev(t)|−|Dev(t−1)|) ÷ "
+            "|Dev(t−1)|\n"
+            "• vs Rata-rata |Dev| — (|Dev(t)|−MEAN|Dev|) ÷ MEAN|Dev|; "
+            "tanda + = hari itu di atas tipikal → rentang positif "
+            "berurutan = trend naik\n"
+            "• vs Median |Dev| — sama dgn pembanding MEDIAN (tahan "
+            "outlier)\n"
+            "Baseline dihitung dari |Dev| seluruh tanggal data (kolom "
+            "pertama tetap terhitung).")
+        self._cb_growth.currentIndexChanged.connect(self._refresh)
+        row.addWidget(self._cb_growth)
         row.addWidget(QLabel("TANGGAL"))
         self._ed_from = QLineEdit("-25")
         self._ed_from.setFixedWidth(48)
@@ -187,7 +217,9 @@ class PivotViewQt(QWidget):
         fl.addLayout(row)
         self._legend = QLabel(
             "• = tanggal bulan lalu (input rentang: −25…−31) · "
-            "dobel-klik baris = detail source data")
+            "dobel-klik baris = detail source data · GROWTH: pembanding "
+            "baris 10.% Growth Deviasi — hari kemarin (default) / "
+            "rata-rata |Dev| / median |Dev| (baseline seluruh tanggal)")
         self._legend.setObjectName("hint")
         fl.addWidget(self._legend)
         root.addWidget(fc)
@@ -407,12 +439,22 @@ class PivotViewQt(QWidget):
         is_tanggal = self._mode == "tanggal"
         self._lbl_resto.setVisible(is_tanggal)
         self._cb_resto.setVisible(is_tanggal)
+        # v3.23.21 — filter GROWTH hanya relevan di mode Tanggal (baris
+        # 10.% Growth Deviasi hanya ada di mode itu — METRICS resto
+        # membuangnya; pola visibility RESTO).
+        self._lbl_growth.setVisible(is_tanggal)
+        self._cb_growth.setVisible(is_tanggal)
         self._refresh()
 
     def _reset(self) -> None:
         self._ed_from.setText("-25")
         self._ed_to.setText("31")
         self._chk_empty.setChecked(True)
+        # v3.23.21 — basis growth kembali ke default 'kemarin' (tanpa
+        # memicu refresh ganda — _refresh() di bawah yang berjalan).
+        self._cb_growth.blockSignals(True)
+        self._cb_growth.setCurrentIndex(0)
+        self._cb_growth.blockSignals(False)
         self._populate_filters()
         self._refresh()
 
@@ -458,6 +500,10 @@ class PivotViewQt(QWidget):
             "tgl_end": t2,
             "hide_empty": self._chk_empty.isChecked(),
             "name_selected": None,
+            # v3.23.21 — basis pembanding growth (default 'kemarin' =
+            # rumus lama; combo GROWTH mode Tanggal).
+            "growth_basis": (self._cb_growth.currentData()
+                             or "kemarin"),
         }
 
         def work():

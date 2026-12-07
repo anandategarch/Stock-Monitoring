@@ -26427,6 +26427,210 @@ def main():
     _dv119.destroy()
     root.update()
 
+    # ==================================================================
+    # 120. (v3.23.21) GROWTH DEVIASI BASIS PEMBANDING — vs HARI KEMARIN
+    #     (default = rumus v3.17.1 utuh) / vs RATA-RATA |Dev| / vs
+    #     MEDIAN |Dev| (statistik seluruh tanggal — trend naik/turun).
+    #     (user: "saat ini growth deviasi hanya membandingkan hari
+    #     kemarin sekarnag bisa gak dibandingkan dengan rata rata atau
+    #     median absolute dari data deviasi nya? supaya aku bisa tau
+    #     growth harian nya punya trend naik atau turun")
+    # ==================================================================
+    print("\n== 120. (v3.23.21) Growth deviasi basis pembanding "
+          "(kemarin / rata-rata |Dev| / median |Dev|) ==")
+
+    from src.business.pivot_engine import GROWTH_BASIS_CHOICES as _GBC120
+    from src.ui.pivot_view import PivotTableView as _PV120
+
+    check("(v3.23.21) §120-A6: GROWTH_BASIS_CHOICES kanonik "
+          "('kemarin','mean','median') — 'kemarin' default & validasi "
+          "nilai tak dikenal jatuh ke sana",
+          _GBC120 == ("kemarin", "mean", "median"))
+
+    # ---- (A) helper murni: _compute_growth_vs_baseline --------------
+    def _mx120(vals):
+        return pd.DataFrame(
+            [vals], index=pd.MultiIndex.from_tuples([("B", "3.DEVIASI")]),
+            columns=list(range(1, len(vals) + 1)))
+
+    _m120 = _mx120([100.0, 150.0, 75.0, 75.0])
+    _gmean120 = _PV120._compute_growth_vs_baseline(
+        _m120, "B", [1, 2, 3, 4], "mean")
+    _gmed120 = _PV120._compute_growth_vs_baseline(
+        _m120, "B", [1, 2, 3, 4], "median")
+    check("(v3.23.21) §120-A1: MEAN |Dev| baseline 100 → "
+          "(0,0% · +50% · −25% · −25%) & MEDIAN baseline 87,5 → "
+          "(+14,29% · +71,43% · −14,29% · −14,29%) — KEDUA operand "
+          "absolut (arah dari magnitudo, konvensi v3.17.1) & KOLOM "
+          "PERTAMA tetap terhitung (tak butuh t−1 — beda vs kemarin)",
+          abs(_gmean120[1] - 0.0) < 1e-9
+          and abs(_gmean120[2] - 50.0) < 1e-9
+          and abs(_gmean120[3] - (-25.0)) < 1e-9
+          and abs(_gmean120[4] - (-25.0)) < 1e-9
+          and abs(_gmed120[1] - 14.2857) < 1e-3
+          and abs(_gmed120[2] - 71.4286) < 1e-3
+          and abs(_gmed120[3] - (-14.2857)) < 1e-3
+          and abs(_gmed120[4] - (-14.2857)) < 1e-3,
+          f"mean={_gmean120.tolist()} med={_gmed120.tolist()}")
+
+    _gneg120 = _PV120._compute_growth_vs_baseline(
+        _mx120([-50.0, -40.0]), "B", [1, 2], "mean")
+    check("(v3.23.21) §120-A2: dev MINUS [−50,−40] → |Dev| [50,40] "
+          "baseline MEAN 45 → (+11,11% · −11,11%) — magnitudo 50→40 "
+          "lalu 40<45 (absolut penuh; tanda data asli tak berperan)",
+          abs(_gneg120[1] - (50.0 - 45.0) / 45.0 * 100) < 1e-9
+          and abs(_gneg120[2] - (40.0 - 45.0) / 45.0 * 100) < 1e-9,
+          f"got {_gneg120.tolist()}")
+
+    _gz120 = _PV120._compute_growth_vs_baseline(
+        _mx120([0.0, 0.0, 5.0]), "B", [1, 2, 3], "median")
+    _gz120b = _PV120._compute_growth_vs_baseline(
+        _mx120([0.0, 0.0]), "B", [1, 2], "mean")
+    check("(v3.23.21) §120-A3: PEMBAGI-0 (mirror konvensi "
+          "_compute_growth): median [0,0,5] = 0 → 0.0/0.0/NaN (≠0 tak "
+          "terhingga) · semua |Dev| 0 (mean & median 0) → SEMUA 0.0",
+          _gz120[1] == 0.0 and _gz120[2] == 0.0
+          and pd.isna(_gz120[3])
+          and _gz120b[1] == 0.0 and _gz120b[2] == 0.0,
+          f"z={_gz120.tolist()} zb={_gz120b.tolist()}")
+
+    # sel tanpa baris 3.DEVIASI ≡ 0 (semantik tampilan) ikut baseline:
+    # t1=100 t3=100 tercatat, t2 KOSONG → series [100, 0, 100] →
+    # mean 66,67 → t2 = −100%.
+    _mk120 = pd.DataFrame(
+        [[100.0, None, 100.0]],
+        index=pd.MultiIndex.from_tuples([("B", "3.DEVIASI")]),
+        columns=[1, 2, 3], dtype=float)
+    _gk120 = _PV120._compute_growth_vs_baseline(
+        _mk120, "B", [1, 2, 3], "mean")
+    check("(v3.23.21) §120-A4: sel TANPA baris ≡ 0 (semantik tampilan "
+          "— mirror _compute_growth): Dev t1=100 t2=kosong t3=100 → "
+          "series [100,0,100] → mean 66,67 → t2 = −100%",
+          abs(_gk120[2] - (-100.0)) < 1e-9,
+          f"got {_gk120.tolist()}")
+
+    _mn120 = pd.DataFrame(
+        [[10.0]], index=pd.MultiIndex.from_tuples([("B", "1.SO")]),
+        columns=[1])
+    _gn120 = _PV120._compute_growth_vs_baseline(
+        _mn120, "B", [1], "mean")
+    check("(v3.23.21) §120-A5: item TANPA baris 3.DEVIASI (KeyError) → "
+          "SEMUA NaN (mirror _compute_growth)",
+          len(_gn120) == 1 and pd.isna(_gn120.iloc[0]))
+
+    # ---- (B) payload routing via engine Tk (state dict) -------------
+    def _r120(barang, jenis, t, nilai):
+        return {"Nama Barang": barang, "JENIS": jenis,
+                "NAMA RESTO": "MLGPAR", "Tanggal": t,
+                "NILAI": float(nilai), "SATUAN": "GR",
+                "AKTIF/NON": "AKTIF", "KATEGORI": "BAHAN",
+                "SOURCE KIRIMAN": "GUDANG"}
+
+    # BRG A: deviasi 100 → 150 → 75 → 75 (fixture §107-B — mean=100,
+    # median=87,5). 1.SO ada supaya baris COM hadir (parity §107).
+    _d120 = pd.DataFrame(
+        [_r120("BRG A", "3.DEVIASI", t, v)
+         for t, v in ((1, 100.0), (2, 150.0), (3, 75.0), (4, 75.0))]
+        + [_r120("BRG A", "1.SO", t, 10.0) for t in (1, 2, 3, 4)])
+    _p120 = _PV120(root)
+    _p120.pack(fill="both", expand=True)
+    _p120.pivot_mode = "tanggal"
+    _p120.data = _d120
+
+    def _st120(**extra):
+        _st = {"name_selected": None, "resto": "(All)",
+               "source": "(All)", "kategori": "(All)",
+               "tgl_start": 1, "tgl_end": 4,
+               "mode": "tanggal", "hide_empty": False}
+        _st.update(extra)
+        return _st
+
+    def _growth_vals120(payload):
+        for _par, _iid, _info in payload["items"]:
+            if str(_info.get("text", "")) == "10.% Growth Deviasi":
+                return [str(v) for v in _info.get("values", [])]
+        return None
+
+    # (B1) REGRESSION — default (key TANPA growth_basis): nilai IDENTIK
+    # rumus v3.17.1 + status TANPA segmen growth + filters tanpa key.
+    _pl120 = _p120._compute_payload(_st120())
+    check("(v3.23.21) §120-B1: REGRESSION default (tanpa key) → baris "
+          "growth IDENTIK rumus v3.17.1 ('' · +50,0% · −50,0% · 0,0%) "
+          "+ status TANPA segmen 'growth vs' (payload jalur Tk lama "
+          "utuh — zero-regression)",
+          _growth_vals120(_pl120) == ["", "+50,0%", "-50,0%", "0,0%"]
+          and "growth vs" not in _pl120["status"]
+          and "growth_basis" not in _pl120["filters"],
+          f"vals={_growth_vals120(_pl120)}")
+
+    # (B2) MEAN — 0,0% / +50,0% / −25,0% / −25,0% + segmen status.
+    _pl120b = _p120._compute_payload(_st120(growth_basis="mean"))
+    check("(v3.23.21) §120-B2: basis MEAN → (0,0% · +50,0% · −25,0% · "
+          "−25,0%) — baseline 100 = rata-rata |Dev| seluruh tanggal + "
+          "status '· growth vs rata-rata |Dev|' + filters membawa key",
+          _growth_vals120(_pl120b)
+          == ["0,0%", "+50,0%", "-25,0%", "-25,0%"]
+          and "growth vs rata-rata |Dev|" in _pl120b["status"]
+          and _pl120b["filters"].get("growth_basis") == "mean",
+          f"vals={_growth_vals120(_pl120b)}")
+
+    # (B3) MEDIAN — +14,3% / +71,4% / −14,3% / −14,3% + segmen status.
+    _pl120c = _p120._compute_payload(_st120(growth_basis="median"))
+    check("(v3.23.21) §120-B3: basis MEDIAN → (+14,3% · +71,4% · "
+          "−14,3% · −14,3%) — baseline 87,5 = median |Dev| + status "
+          "'· growth vs median |Dev|'",
+          _growth_vals120(_pl120c)
+          == ["+14,3%", "+71,4%", "-14,3%", "-14,3%"]
+          and "growth vs median |Dev|" in _pl120c["status"],
+          f"vals={_growth_vals120(_pl120c)}")
+
+    # (B4) nilai tak dikenal → jatuh 'kemarin' (IDENTIK B1).
+    _pl120d = _p120._compute_payload(_st120(growth_basis="xxx"))
+    check("(v3.23.21) §120-B4: basis TAK DIKENAL ('xxx') → jatuh "
+          "'kemarin' (identik B1 — validasi engine; state kotor tak "
+          "merusak)",
+          _growth_vals120(_pl120d) == ["", "+50,0%", "-50,0%", "0,0%"]
+          and "growth vs" not in _pl120d["status"],
+          f"vals={_growth_vals120(_pl120d)}")
+
+    # (B5) matrix PENUH pra-rentang: baseline dihitung atas SELURUH
+    # tanggal data (bukan hanya rentang tampil) — rentang 3..4:
+    # full-baseline 100 → t3 −25,0%; bila baseline rentang-saja (75) →
+    # 0,0% — nilai membuktikan jalur full matrix dipakai.
+    _pl120e = _p120._compute_payload(
+        _st120(growth_basis="mean", tgl_start=3, tgl_end=4))
+    check("(v3.23.21) §120-B5: baseline atas matrix PENUH pra-rentang "
+          "(rentang 3..4: full-baseline 100 → t3 −25,0% — bukan "
+          "0,0% baseline-rentang-saja 75; mirror growth_full 6c-01)",
+          _growth_vals120(_pl120e) == ["-25,0%", "-25,0%"],
+          f"vals={_growth_vals120(_pl120e)}")
+
+    # (B6) mode RESTO — baris growth tidak ada (METRICS membuangnya);
+    # status tanpa segmen (combo tak relevan).
+    _pl120f = _p120._compute_payload(_st120(mode="resto"))
+    check("(v3.23.21) §120-B6: mode RESTO → baris 10.% Growth Deviasi "
+          "TIDAK ada + status tanpa segmen growth (regression — "
+          "METRICS resto membuang growth/COM)",
+          _growth_vals120(_pl120f) is None
+          and "growth vs" not in _pl120f["status"])
+    _p120.destroy()
+    root.update()
+
+    # ---- (C) export note text per basis ------------------------------
+    from src.business.export_sheets import _growth_note_text as _gnt120
+    check("(v3.23.21) §120-C1: note export growth — default/key-hilang "
+          "= teks lama IDENTIK byte-per-byte (zero-regression export Tk "
+          "lama) · MEAN/MEDIAN menyebut pembanding + baseline seluruh "
+          "tanggal",
+          _gnt120({}) == ("10.% Growth Deviasi = ±x,x% ABSOLUT PENUH "
+                          "(|Dev(t)|−|Dev(t−1)|)÷|Dev(t−1)| · kolom "
+                          "pertama kosong")
+          and _gnt120({"growth_basis": "xxx"}) == _gnt120({})
+          and "RATA-RATA |Dev|" in _gnt120({"growth_basis": "mean"})
+          and "MEDIAN |Dev|" in _gnt120({"growth_basis": "median"})
+          and "baseline seluruh tanggal" in _gnt120(
+              {"growth_basis": "mean"}))
+
     root.destroy()   # v3.11.6 — ditunda dari akhir §89 (§91 butuh GUI)
 
     print()

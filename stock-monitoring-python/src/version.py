@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.20"  # v3.23.20 — LOADING SEMUA TAB COMPUTE: rekap selisih IN + nominal + radar + rincian PO + kartu kategori Config kini berindikator lokal "Menghitung…" (pola pivot/deviasi v3.23.7; deep audit — dulu 4 tab worker tanpa feedback) (lihat CHANGELOG v3.23.20).
+APP_VERSION = "3.23.21"  # v3.23.21 — GROWTH DEVIASI BASIS PEMBANDING: combo GROWTH tab Pivot (vs Hari Kemarin default = rumus lama utuh / vs Rata-rata |Dev| / vs Median |Dev| — baseline statistik seluruh tanggal, kolom pertama tetap terhitung; trend naik/turun) (lihat CHANGELOG v3.23.21).
