@@ -980,7 +980,13 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
             # TIDAK" kini mencakup NOL — pasangan di-peta keep_zero
             # bersaldo 0 (sistem bilang stok KOSONG) + SO fisik nyata ≠ 0
             # juga ber-label (sistem tak memiliki saldo barang itu).
-            ("Tanpa Sistem · Saldo SO rekap ADA (≠0) · saldo 42.17 TIDAK/NOL",
+            # v3.23.18 — gap SIMETRIS (user: "itu kondisi di mana saldo
+            # sistem ada saldo nya dan saldo kolom H tidak ada atau
+            # sebaliknya?"): arah BALIK kini ikut ber-label — saldo
+            # sistem 42.17 ADA (≠0) & saldo kolom H TIDAK ADA (SO rekap
+            # H kosong/'-' — tak direkam maupun terekam 0).
+            (("Tanpa Sistem · gap dua arah: (SO rekap H ≠0 & 42.17 "
+              "TIDAK/NOL) ATAU (42.17 ≠0 & kolom H kosong)"),
              "#4d7c0f"),
             ("Kosong (AKTIF)", "#b45309"),
             # v3.13.0 — pecahan label lama "Kosong/Non Aktif".

@@ -1,9 +1,10 @@
-"""probe_v32317_render.py — probe visual v3.23.17 (offscreen, non-TI).
+"""probe_v32317_render.py — probe visual v3.23.17+v3.23.18 (offscreen,
+non-TI).
 
-Verifikasi render tab Deviasi GR pasca FIX-1/2/3:
+Verifikasi render tab Deviasi GR pasca FIX-1/2/3 (+v3.23.18 minus-merah):
 1. Heat map kolom Rank (bg gradien; rank 1 merah pekat, '-' tanpa warna).
-2. Penyucian warna font: sel KOLOM LAIN → ForegroundRole None (minus-merah/
-   zero-abu/warna-label dimatikan); sel CEK tetap berwarna.
+2. Warna font: DEKORATIF hanya kolom CEK; MINUS-MERAH tetap hidup di
+   kolom lain (v3.23.18 — kontrak dua lapis).
 3. Resto MLGPAR TIDAK lagi ber-bg amber (FIX-1).
 4. Follow-up: klik-tunggal ✓ (add) TIDAK memunculkan dialog konfirmasi;
    uncek ✓ baris terpantau MEMUNCULKAN dialog (kontrak v3.12.3 utuh).
@@ -143,28 +144,46 @@ def main() -> int:
     check("H4: sel Rank ber-heat ditemukan (gradien aktif)",
           heat_found > 0, f"heat={heat_found} plain={rank_none}")
 
-    # --- (2) WARNA FONT: hanya CEK ----------------------------------
-    # sel kolom numerik apa pun → ForegroundRole None
-    # (minus-merah/zero-abu/warna-label dimatikan di luar CEK)
+    # --- (2) WARNA FONT: dekoratif hanya CEK · minus-merah hidup -----
+    # v3.23.18 — kontrak DUA LAPIS (user: "di tab deviasi gr dan deviasi
+    # pcs kok nilai minus tidak berwarna merah?" pasca v3.23.17):
+    # (i) warna DEKORATIF (zero-abu/warna-label-baris/COM) tetap
+    # digerbangi whitelist CEK; (ii) warna SEMANTIK minus-merah tetap
+    # hidup di kolom non-CEK. Pelanggaran = sel non-CEK ber-warna
+    # NON-merah, ATAU sel merah yang BUKAN nilai minus.
+    from src.ui_qt.models import _is_neg_display as _neg_disp
     bad_fg = []
+    red_neg = 0
     for r in range(model.rowCount()):
         if model.is_separator(r):
             continue
         for c in ("Deviasi", "Nominal", "Sistem", "Resto",
                   "Nama Barang", "Satuan"):
-            if c in cols and _fg(r, c) is not None:
-                bad_fg.append((r, c, str(_fg(r, c))))
-    check("F1: kolom NON-CEK bebas warna font (teks default)",
+            if c not in cols:
+                continue
+            fg = _fg(r, c)
+            if fg is None:
+                continue
+            src = model.source_row(r)
+            v = df.iat[src, cols.index(c)]
+            if fg.name().lower() == "#dc2626" and _neg_disp(str(v)):
+                red_neg += 1          # minus-merah sah (kontrak baru)
+                continue
+            bad_fg.append((r, c, str(fg), str(v)))
+    check("F1: kolom NON-CEK hanya minus-merah (0 warna dekoratif)",
           not bad_fg, f"violations={bad_fg[:3]}")
+    check("F1b: ada sel minus ber-merah di kolom non-CEK (aktif)",
+          red_neg > 0, f"red_minus_cells={red_neg}")
 
     # sel CEK ber-label → fg label utama HIDUP (warna kolom cek).
     # Model sintetis: 1 baris ber-label 'RI Balancing' (fg #92400e
-    # dari CEK_LABEL_COLORS) — whitelist {"CEK"} aktif.
+    # dari CEK_LABEL_COLORS) — whitelist {"CEK"} aktif + sel positif
+    # (Sistem 3.000 → default) sbg kontrol non-minus.
     from src.ui_qt.models import StockDataFrameModel
     from src.ui_qt.views.deviasi_view import _cek_row_color
     m2 = StockDataFrameModel(pd.DataFrame({
         "CEK": ["RI Balancing"], "Deviasi": ["(1.234,5)", ],
-        "Rank": [1], "Resto": ["MLGPAR"]}))
+        "Rank": [1], "Resto": ["MLGPAR"], "Sistem": ["3.000"]}))
     m2.set_row_key_column("__iid")
     df2m = m2.dataframe
     df2m["__iid"] = ["r0"]
@@ -174,11 +193,15 @@ def main() -> int:
     i2 = m2.index(0, 0)
     fg_cek = m2.data(i2, Qt.ItemDataRole.ForegroundRole)
     fg_dev = m2.data(m2.index(0, 1), Qt.ItemDataRole.ForegroundRole)
+    fg_pos = m2.data(m2.index(0, 4), Qt.ItemDataRole.ForegroundRole)
     check("F2: kolom CEK tetap ber-warna font (label utama)",
           fg_cek is not None and fg_cek.name().lower() == "#92400e",
           f"fg={fg_cek}")
-    check("F3: minus-kurung di kolom NON-CEK → teks default",
-          fg_dev is None, f"fg={fg_dev}")
+    check("F3: minus-kurung di kolom NON-CEK → MERAH (v3.23.18)",
+          fg_dev is not None and fg_dev.name().lower() == "#dc2626",
+          f"fg={fg_dev}")
+    check("F3b: sel positif di kolom NON-CEK → teks default",
+          fg_pos is None, f"fg={fg_pos}")
     # tanpa whitelist → minus merah universal tetap hidup (tab lain)
     m3 = StockDataFrameModel(pd.DataFrame(
         {"Deviasi": ["(1.234,5)"]}))

@@ -186,6 +186,10 @@ class DeviasiEngineMixin:
     # sistem 42.17 — lihat kondisi cond_tanpa_sistem). v3.20.1 — fix
     # user: "Tanpa Sistem" kini mensyaratkan so_h ≠ 0 (SO rekap 0 =
     # saldo KOSONG — analisa palsu saat SO 0 & sistem 0 / sistem > 0).
+    # v3.23.18 — gap SIMETRIS (user: "itu kondisi di mana saldo sistem
+    # ada saldo nya dan saldo kolom H tidak ada atau sebaliknya?"):
+    # arah (a) 42.17 ≠0 & kolom H kosong ikut ber-label (lihat blok
+    # kondisi cond_tanpa_sistem).
     _CEK_CHECK_LABELS = (
         "Promix 04", "RI Balancing", "Tanpa Sistem", "Kosong (AKTIF)",
         "Non Aktif (Masih Stok)", "Beda Tanggal", "Hitung Manual",
@@ -1482,8 +1486,36 @@ class DeviasiEngineMixin:
             # dari baris keep_zero file; fallback running-stock tak
             # tersentung klausa ini karena di-& dgn _ss_mask).
             _sis_nol = _ss_mask & (sistem == 0)
+            # ARAH (b) — kontrak v3.20.0–v3.20.2 utuh: saldo rekap
+            # (kolom H) ADA NYATA (baris 1.SO terekam di H & ≠ 0) TAPI
+            # sisi sistem TIDAK punya saldo (tak di-peta / di-peta
+            # bersaldo 0). Kejadian keluhan SBYDAR v3.20.2.
             cond_tanpa_sistem = (((~_ss_mask) | _sis_nol) & _so_h_rec
                                  & (so_h != 0))
+            # v3.23.18 — ARAH (a) PEMBAGU (user: "analisa kolom cek yaitu
+            # tanpa sistem kok gak ada ya? itu kondisi di mana saldo
+            # sistem ada saldo nya dan saldo kolom H tidak ada atau
+            # sebaliknya?"): SALDO SISTEM ADA (pasangan ADA di peta 42.17
+            # bersaldo ≠ 0 — sistem benar-benar melacak stok) TAPI SALDO
+            # KOLOM H TIDAK ADA (so_h == 0 — baris 1.SO tak direkam di
+            # H MAUPUN terekam bernilai 0; keduanya tampil '-' di kolom
+            # SO H — gap data sisi rekap). Gap data 42.17↔rekap kini
+            # SIMETRIS: label terpicu ke ARAH MANA PUN ketika SATU sisi
+            # bersaldo nyata dan sisi lainnya kosong.
+            # Kontrak v3.20.1 UTUH di kedua batas: (1) pasangan TAK
+            # di-peta (sistem = fallback running-stock, apapun nilainya)
+            # & SO 0 → TETAP TANPA label (klasik analisa palsu §117-A2 —
+            # arah (a) menuntut _ss_mask sehingga fallback tak pernah
+            # memicu); (2) di-peta bersaldo 0 & kolom H 0 → TETAP TANPA
+            # label ("keduanya kosong" §117-A7 — sistem == 0 gagal syarat
+            # saldo nyata). Di-peta bersaldo ≠ 0 & SO rekap TERCATAT ≠ 0
+            # → TETAP TANPA label (§117-A8 — deviasi terverifikasi, bukan
+            # gap). SO H minus (-25) = saldo nyata tercatat → bukan arah
+            # (a) (kolom H ADA saldonya) — arah (b) tetap menilai
+            # kelengkapan peta untuk kasus itu.
+            cond_tanpa_sistem = (cond_tanpa_sistem
+                                 | (_ss_mask & (sistem != 0)
+                                    & (so_h == 0)))
 
         # v3.11.7 — SEMUA LABEL TERPICU TAMPIL BERGABUNG ' · ' (user:
         # "Semua yang terpicu"): dulu np.select mengembalikan HANYA

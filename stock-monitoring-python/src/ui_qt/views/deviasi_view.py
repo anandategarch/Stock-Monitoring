@@ -825,8 +825,9 @@ class DeviasiViewQt(QWidget):
 
     def _refresh_legend(self) -> None:
         self._legend.setText(
-            "Tanpa Sistem · Saldo SO rekap ADA (≠0) · saldo 42.17 "
-            "TIDAK/NOL  |  ⧩ = filter kolom · dobel-klik baris = detail "
+            "Tanpa Sistem · gap dua arah: (SO rekap H ≠0 & 42.17 "
+            "TIDAK/NOL) ATAU (42.17 ≠0 & kolom H kosong)  |  ⧩ = filter "
+            "kolom · dobel-klik baris = detail "
             "· ✓ = follow up · Rank = heat (merah pekat = deviasi "
             "terbesar per grup barang)")
 
