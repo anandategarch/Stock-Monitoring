@@ -587,6 +587,25 @@ def _safe_sheet_title(name: str, existing: "set | None" = None) -> str:
     return title
 
 
+def _growth_note_text(st: dict) -> str:
+    """v3.23.21 — segmen note growth export pivot sesuai basis
+    pembanding aktif (``st['growth_basis']`` — snapshot filter payload):
+    'kemarin' (default/key-hilang) = teks lama IDENTIK byte-per-byte
+    (zero-regression jalur/export Tk lama), 'mean'/'median' = teks
+    pembanding statistik |Dev|. Dipakai write_pivot_display_sheet."""
+    _gb = str(st.get("growth_basis") or "kemarin")
+    if _gb == "mean":
+        return ("10.% Growth Deviasi = ±x,x% vs RATA-RATA |Dev| "
+                "(|Dev(t)|−MEAN|Dev|)÷MEAN|Dev| · baseline seluruh "
+                "tanggal · tanda + = di atas tipikal")
+    if _gb == "median":
+        return ("10.% Growth Deviasi = ±x,x% vs MEDIAN |Dev| "
+                "(|Dev(t)|−MEDIAN|Dev|)÷MEDIAN|Dev| · baseline seluruh "
+                "tanggal · tanda + = di atas tipikal")
+    return ("10.% Growth Deviasi = ±x,x% ABSOLUT PENUH "
+            "(|Dev(t)|−|Dev(t−1)|)÷|Dev(t−1)| · kolom pertama kosong")
+
+
 def write_pivot_display_sheet(filepath: str, payload: dict,
                               visible_cols: list | None = None,
                               sheet_name: str = "PIVOT") -> int:
@@ -759,12 +778,14 @@ def write_pivot_display_sheet(filepath: str, payload: dict,
     last_row = r - 1
 
     # catatan legenda
+    # v3.23.21 — segmen growth note mengikuti basis pembanding aktif
+    # (st['growth_basis']; default 'kemarin' = teks identik versi
+    # lama byte-per-byte — zero-regression utk jalur/export Tk lama).
     note = ws.cell(row=last_row + 2, column=1,
                    value="• = tanggal bulan lalu · nilai dalam kurung = minus "
                          "(font merah) · 0 disembunyikan (font putih) · "
-                         "10.% Growth Deviasi = ±x,x% ABSOLUT PENUH "
-                         "(|Dev(t)|−|Dev(t−1)|)÷|Dev(t−1)| · kolom "
-                         "pertama kosong · heat merah = deviasi naik, "
+                         + _growth_note_text(st) +
+                         " · heat merah = deviasi naik, "
                          "hijau = turun")
     note.font = Font(italic=True, color="FF94A3B8")
 

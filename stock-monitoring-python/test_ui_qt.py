@@ -964,6 +964,83 @@ def main() -> int:
               f"lbl={cfg_v._lbl_resto_hl.text()!r}")
 
         # ============================================================
+        # §T GROWTH BASIS (v3.23.21 — combo GROWTH pivot: kemarin /
+        #    mean / median |Dev|; user: "dibandingkan dengan rata rata
+        #    atau median absolute dari data deviasi nya")
+        # ============================================================
+        print("\n[§T] Growth basis pivot (v3.23.21)")
+        pv_t = win._views["pivot"]
+        check("T1: combo GROWTH pivot ada — 3 opsi kanonik, default "
+              "'kemarin' (perilaku v3.17.1 utuh saat tanpa ubah)",
+              hasattr(pv_t, "_cb_growth") and hasattr(pv_t, "_lbl_growth")
+              and pv_t._cb_growth.count() == 3
+              and pv_t._cb_growth.itemData(0) == "kemarin"
+              and pv_t._cb_growth.itemData(1) == "mean"
+              and pv_t._cb_growth.itemData(2) == "median"
+              and pv_t._cb_growth.currentData() == "kemarin",
+              f"n={pv_t._cb_growth.count() if hasattr(pv_t, '_cb_growth') else None}")
+        # T2 — mode tanggal + combo mean → payload filters membawa key +
+        # baris 10.% Growth Deviasi ada; mode kembali resto → combo hidden.
+        pv_t._cb_mode.blockSignals(True)
+        pv_t._cb_mode.setCurrentIndex(1)      # 'tanggal'
+        pv_t._cb_mode.blockSignals(False)
+        pv_t._on_mode()
+        wait_until(lambda: not pv_t._busy, timeout=20.0)
+        _vis_tanggal = pv_t._cb_growth.isVisibleTo(pv_t)
+        pv_t._cb_growth.blockSignals(True)
+        pv_t._cb_growth.setCurrentIndex(1)    # 'mean'
+        pv_t._cb_growth.blockSignals(False)
+        pv_t._refresh()
+        wait_until(lambda: not pv_t._busy and pv_t._payload is not None,
+                  timeout=20.0)
+        _fp = (pv_t._payload or {}).get("filters") or {}
+        _has_growth_row = any(
+            str(_info.get("text", "")) == "10.% Growth Deviasi"
+            for _par, _iid, _info in
+            (pv_t._payload or {}).get("items", []))
+        check("T2: mode Tanggal → combo GROWTH tampak; pilih MEAN → "
+              "payload filters growth_basis='mean' + baris 10.% Growth "
+              "Deviasi hadir + status bersegmen pembanding",
+              _vis_tanggal and _fp.get("growth_basis") == "mean"
+              and _has_growth_row
+              and "growth vs rata-rata |Dev|" in (
+                  pv_t._payload or {}).get("status", ""),
+              f"vis={_vis_tanggal} basis={_fp.get('growth_basis')} "
+              f"row={_has_growth_row}")
+        # T3 — mode resto → combo hidden + baris growth tidak ada.
+        pv_t._cb_mode.blockSignals(True)
+        pv_t._cb_mode.setCurrentIndex(0)      # 'resto'
+        pv_t._cb_mode.blockSignals(False)
+        pv_t._on_mode()
+        wait_until(lambda: not pv_t._busy, timeout=20.0)
+        _vis_resto = pv_t._cb_growth.isVisibleTo(pv_t)
+        _no_growth_resto = not any(
+            str(_info.get("text", "")) == "10.% Growth Deviasi"
+            for _par, _iid, _info in
+            (pv_t._payload or {}).get("items", []))
+        check("T3: mode Resto → combo GROWTH tersembunyi (pola RESTO) "
+              "+ baris growth TIDAK ada (METRICS resto — regression)",
+              (not _vis_resto) and _no_growth_resto,
+              f"vis={_vis_resto}")
+        # T4 — Reset Filter → combo kembali default 'kemarin'.
+        pv_t._cb_mode.blockSignals(True)
+        pv_t._cb_mode.setCurrentIndex(1)      # 'tanggal'
+        pv_t._cb_mode.blockSignals(False)
+        pv_t._on_mode()
+        wait_until(lambda: not pv_t._busy, timeout=20.0)
+        pv_t._reset()
+        wait_until(lambda: not pv_t._busy, timeout=20.0)
+        _fp4 = (pv_t._payload or {}).get("filters") or {}
+        check("T4: ✕ Reset Filter → basis growth kembali 'kemarin' "
+              "(payload default) + rentang tanggal kembalikan −25..31",
+              pv_t._cb_growth.currentData() == "kemarin"
+              and _fp4.get("growth_basis") == "kemarin"
+              and int(_fp4.get("tgl_start", 0)) == -25
+              and int(_fp4.get("tgl_end", 0)) == 31,
+              f"combo={pv_t._cb_growth.currentData()} "
+              f"basis={_fp4.get('growth_basis')}")
+
+        # ============================================================
         # §M Window dapat ditutup tanpa error
         # ============================================================
         print("\n[§M] Close window")

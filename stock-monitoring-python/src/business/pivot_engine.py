@@ -28,6 +28,19 @@ from .widgets_base import (
 # _growth_heat_tag; mengubah konstanta tanpa efek).
 GROWTH_HEAT_EDGES = (5.0, 25.0, 100.0)
 
+# v3.23.21 — BASIS PEMBANDING 10.% Growth Deviasi (user: "saat ini
+# growth deviasi hanya membandingkan hari kemarin sekarnag bisa gak
+# dibandingkan dengan rata rata atau median absolute dari data deviasi
+# nya? supaya aku bisa tau growth harian nya punya trend naik atau
+# turun"): 'kemarin' = rumus v3.17.1 UTUH (Dev(t) vs Dev(t−1) absolut
+# penuh — default & satu-satunya sebelum versi ini); 'mean' / 'median'
+# = pembanding STATISTIK atas |Dev| seluruh tanggal matrix — tanda
+# positif = hari itu DI ATAS baseline (deviasi membesar dari tipikal)
+# dan rentang ber-tanda-positif berurutan = trend naik; negatif
+# berurutan = trend turun. Validasi: nilai tak dikenal → 'kemarin'
+# (state Tk lama tanpa key aman).
+GROWTH_BASIS_CHOICES = ("kemarin", "mean", "median")
+
 
 class PivotEngineMixin:
     """Engine pivot (matrix per resto/tanggal + % growth + heatmap + COM) — ekstraksi verbatim dari PivotTableView Tk; dipakai Tk & Qt."""
@@ -166,6 +179,13 @@ class PivotEngineMixin:
 
         mode = st["mode"]
         hide_empty = st["hide_empty"]
+        # v3.23.21 — basis pembanding baris 10.% Growth Deviasi:
+        # default 'kemarin' = perilaku v3.17.1 UTUH (state tanpa key —
+        # jalur Tk lama & default Qt — identik); 'mean'/'median' =
+        # pembanding statistik |Dev| (lihat _compute_growth_vs_baseline).
+        _gbasis = str(st.get("growth_basis") or "kemarin")
+        if _gbasis not in GROWTH_BASIS_CHOICES:
+            _gbasis = "kemarin"
 
         # v3.11.59 — FIX (audit 3-a #1/#2): pivot mode TANGGAL dibangun
         # TANPA fill_value dulu (NaN = sel tanpa baris asli) — dibutuhkan
@@ -317,9 +337,18 @@ class PivotEngineMixin:
                         # pra-rentang (mirror COM 6c-01): Dev(t−1) utk
                         # kolom PERTAMA rentang tetap tersedia bila tgl
                         # sebelum rentang ada di data.
+                        # v3.23.21 — basis statistik (mean/median)
+                        # memakai matrix PENUH yang sama: baseline |Dev|
+                        # dihitung atas SELURUH tanggal data (stabil —
+                        # tak berubah saat rentang tampilan digeser;
+                        # baris display memakai slice col_keys).
                         growth_full = {
-                            item: self._compute_growth(
-                                pivot_full, item, full_keys)
+                            item: (
+                                self._compute_growth(
+                                    pivot_full, item, full_keys)
+                                if _gbasis == "kemarin"
+                                else self._compute_growth_vs_baseline(
+                                    pivot_full, item, full_keys, _gbasis))
                             for item in pivot_full.index.get_level_values(
                                 "Nama Barang").unique().tolist()
                         }
@@ -383,12 +412,21 @@ class PivotEngineMixin:
                     # 41.447 → 3.044,5 = turun]). Matrix PENUH pra-rentang
                     # utk Dev(t−1) kolom pertama (mirror COM 6c-01);
                     # fallback jalur rentang.
+                    # v3.23.21 — basis statistik (mean/median): pembanding
+                    # = MEAN/MEDIAN |Dev| seluruh tanggal (lihat
+                    # _compute_growth_vs_baseline) — arah tetap dari
+                    # MAGNITUDO; kolom PERTAMA tetap terhitung (baseline
+                    # tak butuh t−1).
                     if growth_full is not None and item in growth_full:
                         row_data = growth_full[item].reindex(col_keys)
-                    else:
+                    elif _gbasis == "kemarin":
                         row_data = self._compute_growth(
                             pivot_raw if pivot_raw is not None else pivot,
                             item, col_keys)
+                    else:
+                        row_data = self._compute_growth_vs_baseline(
+                            pivot_raw if pivot_raw is not None else pivot,
+                            item, col_keys, _gbasis)
                 elif item_grp is not None:
                     try:
                         row_data = item_grp.loc[metric]
@@ -490,6 +528,12 @@ class PivotEngineMixin:
             f"{'resto' if mode == 'resto' else 'tanggal'} = {n_rows} baris · "
             f"terfilter {fmt_int_id(len(df))}/{fmt_int_id(len(self.data))} "
             f"baris")  # FIX C-10: 'rows' EN + koma ribuan EN → ID
+        # v3.23.21 — transparansi basis growth di status (user tahu
+        # pembanding aktif baris 10.% Growth Deviasi; default kemarin
+        # TIDAK menambah segmen — string status lama identik).
+        if mode == "tanggal" and _gbasis != "kemarin":
+            status += (" · growth vs rata-rata |Dev|" if _gbasis == "mean"
+                       else " · growth vs median |Dev|")
         return {"columns": columns, "col_kind": mode, "items": tree_items,
                 "kpi": kpi, "status": status, "filtered_rows": len(df),
                 "red_cells": red_cells, "rows_data": rows_data,
@@ -710,6 +754,72 @@ class PivotEngineMixin:
                 # |Dev(t−1)| × 100 — arah dari magnitudo, bukan tanda
                 # data asli (fix salah-tanda kolom 2/5/7/10/11/13/15).
                 out[t] = (abs(curr) - abs(prev)) / abs(prev) * 100.0
+        return pd.Series(out, index=tanggals)
+
+    @staticmethod
+    def _compute_growth_vs_baseline(pivot, item, tanggals, basis):
+        """v3.23.21 — 10.% Growth Deviasi vs BASELINE STATISTIK (user:
+        "dibandingkan dengan rata rata atau median absolute dari data
+        deviasi nya? supaya aku bisa tau growth harian nya punya trend
+        naik atau turun").
+
+        Rumus (konvensi ABSOLUT PENUH v3.17.1 — arah dari magnitudo):
+
+            (|Dev(t)| − baseline) ÷ baseline × 100
+
+        baseline = MEAN(|Dev|) (basis 'mean') atau MEDIAN(|Dev|) (basis
+        'median') atas SELURUH tanggal list `tanggals` — pembacaan Dev
+        dari pivot display-semantics (sel tanpa baris 3.DEVIASI ≡ 0 —
+        persis yang TAMPIL di baris 3.DEVIASI matrix; mirror _v()
+        _compute_growth). Tanda positif = hari itu DI ATAS tipikal
+        (deviasi membesar); rentang positif berurutan = trend naik,
+        negatif berurutan = trend turun.
+
+        Perbedaan vs 'kemarin': kolom PERTAMA tetap terhitung (baseline
+        tak butuh t−1). Pembagi 0 (semua |Dev| = 0): |Dev(t)| = 0 → 0.0;
+        ≠ 0 → NaN (kenaikan tak terhingga — tampil kosong). Baris tanpa
+        3.DEVIASI sama sekali (KeyError) → semua NaN (mirror _compute_growth).
+        """
+        dev = None
+        try:
+            dev = pivot.loc[item].loc["3.DEVIASI"]
+        except KeyError:
+            dev = None
+
+        def _v(key):
+            if dev is None:
+                return None
+            try:
+                x = dev.get(key)
+            except (AttributeError, KeyError):
+                return None
+            if x is None or pd.isna(x):
+                return 0.0   # sel tanpa baris ≡ 0 (semantik tampilan)
+            try:
+                return float(x)
+            except (TypeError, ValueError):
+                return None
+
+        vals = [_v(t) for t in tanggals]
+        abs_vals = [abs(v) for v in vals if v is not None]
+        if not abs_vals:
+            return pd.Series({t: float("nan") for t in tanggals},
+                             index=tanggals)
+        if basis == "median":
+            baseline = float(np.median(abs_vals))
+        else:
+            baseline = float(np.mean(abs_vals))    # 'mean'
+        out = {}
+        for i, t in enumerate(tanggals):
+            cur = vals[i]
+            if cur is None:
+                out[t] = float("nan")
+            elif baseline == 0.0:
+                # mirror konvensi pembagi-0 _compute_growth /
+                # hitung_persen_kenaikan: 0-0 → 0.0; ≠0 → NaN.
+                out[t] = 0.0 if abs(cur) == 0.0 else float("nan")
+            else:
+                out[t] = (abs(cur) - baseline) / baseline * 100.0
         return pd.Series(out, index=tanggals)
 
     @staticmethod
