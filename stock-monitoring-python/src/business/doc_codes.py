@@ -32,7 +32,9 @@ import pandas as pd
 # Normalisasi idempoten pada nilai yang sudah kanonik.
 from ..pipeline.helpers import (
     norm_nama_barang_key,
+    norm_nama_barang_key_series,
     norm_nama_resto_key,
+    norm_nama_resto_key_series,
 )
 
 # v3.9.19 — struktur kode dokumen: PREFIKS.TAHUN.BULAN.NOMOR
@@ -222,8 +224,8 @@ def duplicated_doc_numbers(in_detail: pd.DataFrame | None) -> dict:
     # baris kembar yang ejaannya drift ('gula  (V.20)' vs 'GULA (V.20)'
     # dalam SATU dokumen) dulu terhitung 2 grup terpisah → nomor dobel
     # lolos tak terflag; kunci out juga normalized (sinkron consumer).
-    d["_b"] = d["Nama Barang"].map(norm_nama_barang_key)
-    d["_r"] = d["NAMA RESTO"].map(norm_nama_resto_key)
+    d["_b"] = norm_nama_barang_key_series(d["Nama Barang"])
+    d["_r"] = norm_nama_resto_key_series(d["NAMA RESTO"])
     grp = d.groupby(["_b", "_r", "_nomor"],
                     dropna=False).size().reset_index(name="_n")
     dup = grp[grp["_n"] > 1]

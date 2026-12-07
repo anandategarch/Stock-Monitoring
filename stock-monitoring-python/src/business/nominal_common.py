@@ -31,7 +31,11 @@ import re
 import numpy as np
 import pandas as pd
 
-from src.pipeline.helpers import norm_nama_barang_key, norm_nama_resto_key
+from src.pipeline.helpers import (
+    map_unique,
+    norm_nama_barang_key,
+    norm_nama_resto_key,
+)
 from src.pipeline.konversi_satuan import lookup_rasio
 
 
@@ -185,7 +189,7 @@ def norm_barang_harga_key(v) -> str:
     fn_4109._norm_barang_key (duplikat lokal — nominal_common tak boleh
     import modul pipeline fn_4109 yg berat/ber-IO; kunci dinyatakan
     eksplisit di kedua sisi + dikuji test)."""
-    s = re.sub(r"\s+", " ", str(v).strip()).upper()
+    s = _WS_RE.sub(" ", str(v).strip()).upper()
     return "" if s in ("", "NAN", "NONE") else s
 
 
@@ -419,11 +423,14 @@ def hitung_nominal_pairs(data: pd.DataFrame | None, h: int,
                         .str.upper())["KATEGORI"].first()
                     .astype(str).str.strip().str.upper().to_dict())
         _nb = dev["Nama Barang"].astype(str).str.strip().str.upper()
-        _keep = _nb.isin(_acr_names) | _nb.map(
-            lambda n: bool(re.search(_KAT_COM_RE, _kat_map.get(n, ""),
-                                     re.IGNORECASE))
-            or bool(re.search(_KAT_PKG_RE, _kat_map.get(n, ""),
-                              re.IGNORECASE)))
+        # v3.23.15 — PERF: unique-first twin (dtype bool tetap bool —
+        # kontrak map_unique). Regex precompiled dgn IGNORECASE —
+        # SEMANTIK LAMA: jalur .map lambda memakai flag re.IGNORECASE
+        # (beda dgn str.contains :714 yg case-SENSITIVE default).
+        _keep = _nb.isin(_acr_names) | map_unique(
+            _nb,
+            lambda n: bool(_KAT_COM_RE_I.search(_kat_map.get(n, ""))
+                           or _KAT_PKG_RE_I.search(_kat_map.get(n, ""))))
         _n_nondev = int((~_keep).sum())
         if _n_nondev:
             dev = dev[_keep.to_numpy()]
@@ -577,6 +584,16 @@ def hitung_nominal_pairs(data: pd.DataFrame | None, h: int,
 # di KEDUA kolom klas (per kategori — kolom total tetap Σ pasangan).
 _KAT_COM_RE = r"\bCOM\b"
 _KAT_PKG_RE = r"\bPACKAGING\b"
+
+# v3.23.15 — PERF: varian PRECOMPILED + IGNORECASE utk jalur .map lambda
+# (semantik lama: re.search(pola_string, s, re.IGNORECASE) per baris;
+# str.contains :714 tetap memakai string — case-SENSITIVE default).
+_KAT_COM_RE_I = re.compile(_KAT_COM_RE, re.IGNORECASE)
+_KAT_PKG_RE_I = re.compile(_KAT_PKG_RE, re.IGNORECASE)
+
+# v3.23.15 — PERF: pola rapat-spasi precompiled (dulu re.sub inline per
+# panggilan — perilaku sub IDENTIK, hanya cache kompilasi hilang).
+_WS_RE = re.compile(r"\s+")
 
 
 def _attach_kategori_pairs(pairs: pd.DataFrame,

@@ -31,7 +31,12 @@ from src.pipeline.fn_audit import (
 
 # v3.11.35 — _rekap_barangs · v3.11.59 — _extract_append1_maps (kunci
 # peta SA/BK ternormalisasi kanonik paritas sisi lookup fn_audit)
-from src.pipeline.helpers import norm_nama_barang_key, norm_nama_resto_key
+# v3.23.15 — PERF: twin series (O nilai-uniq) utk peta besar append1
+from src.pipeline.helpers import (
+    norm_nama_barang_key,
+    norm_nama_barang_key_series,
+    norm_nama_resto_key_series,
+)
 from src.pipeline.rincian_po import build_rincian_po
 
 
@@ -103,10 +108,11 @@ def _extract_append1_maps(append1_df: "pd.DataFrame | None") -> "tuple[dict, dic
         _vals = _vals[_keep]
         # v3.11.59 — FIX BUG 2: kunci ternormalisasi kanonik (paritas
         # lookup fn_audit._attach_so_kemarin) — bukan RAW astype(str).
-        for r, b, v in zip(_sa["NAMA RESTO"].astype(str)
-                           .map(norm_nama_resto_key),
-                           _sa["Nama Barang"].astype(str)
-                           .map(norm_nama_barang_key), _vals):
+        # v3.23.15 — PERF: twin series (paritas per-elemen .map skalar).
+        for r, b, v in zip(norm_nama_resto_key_series(
+                               _sa["NAMA RESTO"].astype(str)),
+                           norm_nama_barang_key_series(
+                               _sa["Nama Barang"].astype(str)), _vals):
             if pd.notna(v) and (r, b) not in sa:
                 sa[(r, b)] = float(v)
     _bk = append1_df[jenis == "8.BARANG KELUAR"]
@@ -121,10 +127,12 @@ def _extract_append1_maps(append1_df: "pd.DataFrame | None") -> "tuple[dict, dic
         _vals = _vals[_keep]
         # v3.11.59 — FIX BUG 2: idem SA — kunci ternormalisasi kanonik
         # (paritas lookup blok COM fn_audit :872).
-        for r, b, t, v in zip(_bk["NAMA RESTO"].astype(str)
-                              .map(norm_nama_resto_key),
-                              _bk["Nama Barang"].astype(str)
-                              .map(norm_nama_barang_key), _t, _vals):
+        # v3.23.15 — PERF: twin series (paritas per-elemen .map skalar).
+        for r, b, t, v in zip(norm_nama_resto_key_series(
+                                  _bk["NAMA RESTO"].astype(str)),
+                              norm_nama_barang_key_series(
+                                  _bk["Nama Barang"].astype(str)),
+                              _t, _vals):
             key = (r, b, int(t))
             bk[key] = bk.get(key, 0.0) + float(v)
     return sa, bk

@@ -18,7 +18,13 @@ import numpy as np
 import pandas as pd
 
 from ..business.shared_state import SharedTanggalH
-from ..pipeline.helpers import norm_nama_barang_key, norm_nama_resto_key
+from ..pipeline.helpers import (
+    map_unique,
+    norm_nama_barang_key,
+    norm_nama_barang_key_series,
+    norm_nama_resto_key,
+    norm_nama_resto_key_series,
+)
 from .anomali_shift import detect_shift_anomalies, shift_segment_text
 from .cek_filter_base import TANPA_CEK, _cek_segments, cek_label_hit
 from .com_analisa import COM_RENDAH_LABEL, COM_TINGGI_LABEL, com_gap_map
@@ -46,6 +52,10 @@ from .widgets_base import (
 # ==================== helper module-level (verbatim) ====================
 
 _LOG = logging.getLogger("stock_monitoring.deviasi")
+
+# v3.23.15 — PERF: pola header kolom _H±n PRECOMPILED module-level
+# (dulu import re + re.match inline per panggilan _col_display_name).
+_COL_H_RE = re.compile(r"^(.*)_H([+-]\d+)?$")
 
 # v3.11.40 — RESTO KHUSUS (user: "ada fitur kasih warna khusus untuk
 # beberapa Nama resto yang aku mapping ... Saat ini hanya MLGPAR dan
@@ -519,21 +529,25 @@ class DeviasiEngineMixin:
         """Format kolom → string tampilan (identik render tabel).
         v3.9.51: Nominal → Currency Rp; Dev. Bulan Lalu → format khusus
         (NaN vs 0 dibedakan); CEK → LABEL UTAMA (sebelum ' · ') supaya
-        popup ⧩ & APPLY tetap mengelompokkan label anomali check."""
+        popup ⧩ & APPLY tetap mengelompokkan label anomali check.
+        v3.23.15 — PERF (zero-logic): unique-first twin (map_unique) —
+        formatter hanya utk nilai UNIK; hasil per-elemen IDENTIK .map
+        (bukti §6/§8 harness — semua formatter float-coercing/string-
+        based = invariant-ekualitas; baris NA per-baris apa adanya)."""
         if col == "Dev to BOM%":
-            return series.map(self._fmt_pct)
+            return map_unique(series, self._fmt_pct)
         if col == "Rank":
             # v3.20.1 — NaN (deviasi 0 → tanpa peringkat) → 0 → '-'
             # identik sel tabel (pola Nominal v3.9.34 — NaN mentah akan
             # tampil string kosong di popup ⧩, inkonsisten dgn sel).
-            return series.fillna(0).map(self._fmt_num)
+            return map_unique(series.fillna(0), self._fmt_num)
         if col == "Nominal":
             # v3.9.34 — NaN (tanpa harga) → 0 → '-' identik sel tabel
             # (NaN mentah akan tampil string kosong di popup ⧩ —
             # inkonsisten dgn tabel). v3.9.51 — format Currency Rp.
-            return series.fillna(0).map(fmt_rp_cell)
+            return map_unique(series.fillna(0), fmt_rp_cell)
         if col == "Dev. Bulan Lalu":
-            return series.map(self._fmt_dev_lalu)
+            return map_unique(series, self._fmt_dev_lalu)
         if col == "CEK":
             # v3.9.51 — nilai popup = label utama; analisa lalu→kini
             # hanyalah segmen teks (mis. 'Turun Drastis · Penurunan
@@ -541,17 +555,19 @@ class DeviasiEngineMixin:
             # v3.23.5 — AUDIT FIX 1-d#2: split PAREN-AWARE (segmen
             # ber-kurung utuh — 'Beda dari Resto Lain (…)' kini label
             # utama PENUH, bukan '…(Surplus').
-            return series.astype(str).map(
+            return map_unique(
+                series.astype(str),
                 lambda s: _cek_segments(s)[0].strip())
-        return series.map(self._fmt_num)
+        return map_unique(series, self._fmt_num)
 
     # =========================================================================
     # LOGIKA (identik versi lama)
     # =========================================================================
     def _col_display_name(self, col_name: str) -> str:
-        import re
+        # v3.23.15 — PERF: re-match PRECOMPILED module-level (dulu
+        # import re + pola inline per panggilan header; perilaku sama).
         h = self.tanggal_h
-        m = re.match(r"^(.*)_H([+-]\d+)?$", col_name)
+        m = _COL_H_RE.match(col_name)
         if m:
             prefix = m.group(1)
             offset_str = m.group(2)
@@ -1041,10 +1057,10 @@ class DeviasiEngineMixin:
             # terukur 0 drift, murni hardening; nama persis tetap match).
             _ss_lookup = {f"{_norm_name_lalu(b)}\x1f{_norm_resto_lalu(r)}": v
                           for (b, r), v in _ss_map.items()}
-            _ss_keys = (pivot["Nama Barang"].astype(str)
-                        .map(_norm_name_lalu) + "\x1f"
-                        + pivot["NAMA RESTO"].astype(str)
-                        .map(_norm_resto_lalu))
+            _ss_keys = (norm_nama_barang_key_series(
+                pivot["Nama Barang"].astype(str)) + "\x1f"
+                + norm_nama_resto_key_series(
+                    pivot["NAMA RESTO"].astype(str)))
             _ss_vals = _ss_keys.map(_ss_lookup)
             _ss_mask = _ss_vals.notna().to_numpy()
             if _ss_mask.any():
@@ -1079,9 +1095,12 @@ class DeviasiEngineMixin:
         # dulu SATU entri: tab GR & tab PCS sama-sama menampilkan qty
         # satuan pertama — salah satuan; kini per-satuan).
         if lalu_map:
-            _r53 = pivot["NAMA RESTO"].astype(str).map(_norm_resto_lalu)
-            _b53 = pivot["Nama Barang"].astype(str).map(_norm_name_lalu)
-            _s53 = pivot["SATUAN"].astype(str).map(_norm_sat_lalu)
+            _r53 = norm_nama_resto_key_series(
+                pivot["NAMA RESTO"].astype(str))
+            _b53 = norm_nama_barang_key_series(
+                pivot["Nama Barang"].astype(str))
+            _s53 = map_unique(pivot["SATUAN"].astype(str),
+                              _norm_sat_lalu)
             _lkey53 = _r53 + "\x1f" + _b53 + "\x1f" + _s53
             _lmap53 = {f"{r}\x1f{b}\x1f{s}": q
                        for (r, b, s), q in lalu_map.items()}
@@ -1359,8 +1378,9 @@ class DeviasiEngineMixin:
         # me-miss senyap utk pasangan drift (kelas bug v3.11.59 yang
         # tersisa di jalur ini). Normalisasi idempoten pada nilai
         # kanonik (mirror blok override 42.17 L3287).
-        _bk_s = barang_s.map(norm_nama_barang_key)
-        _rk_s = pivot["NAMA RESTO"].astype(str).map(norm_nama_resto_key)
+        _bk_s = norm_nama_barang_key_series(barang_s)
+        _rk_s = norm_nama_resto_key_series(
+            pivot["NAMA RESTO"].astype(str))
         cond_ri_bal = np.array(
             [(b, r) in _ri_bal_pairs
              for b, r in zip(_bk_s, _rk_s)],
@@ -1684,8 +1704,8 @@ class DeviasiEngineMixin:
         _grp_br: dict = {}
         # v3.11.59 — kunci grup (barang, satuan-ternormalisasi) +
         # identitas resto ternormalisasi utk dedup (konvensi join repo).
-        _resto_br = (pivot["NAMA RESTO"].astype(str)
-                     .map(_norm_resto_lalu).to_numpy())
+        _resto_br = (norm_nama_resto_key_series(
+            pivot["NAMA RESTO"].astype(str)).to_numpy())
         _satuan_br = (pivot["SATUAN"].astype(str).str.strip()
                       .str.upper().to_numpy())
         for _i, _b in enumerate(barang_s.to_numpy()):

@@ -122,11 +122,15 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 import pandas as pd
 
 from ..pipeline.helpers import (
+    map_unique,
     norm_nama_barang_key,
+    norm_nama_barang_key_series,
     norm_nama_resto_key,
+    norm_nama_resto_key_series,
 )
 
 # v3.23.5 — AUDIT FIX 1-e#1: delegasi ke helper KANONIK (alias lokal
@@ -227,6 +231,23 @@ def _pair_frames(df: pd.DataFrame):
     abs(SO_H − saldo sistem 42.17), formula identik kolom Deviasi
     tabel utama/popup baris H). Pure pandas, thread-safe (dipanggil
     worker _refresh radar).
+
+    v3.23.15 — PERF (zero-logic): loop per-baris 900k → FACTORIZE-
+    VECTORIZE. Semantik diawetkan EKSAK (bukti test_perf_parity §1/§2
+    — frozen reference):
+    - kb/kr/sat via TWIN series (O nilai-uniq; paritas per-elemen
+      dgn .map skalar yang dipakai versi lama);
+    - pasangan → kode integer (3 factorize + kombinasi; urutan kunci
+      `out` = kemunculan-pertama — factorize menjaga urutannya);
+    - DEV: last-wins per (pasang, tgl) via segmen terurut-stable;
+    - IN: Σ abs(v) via np.bincount (akumulasi BERURUTAN BARIS —
+      bit-identik dgn `slot[0] +=` lama); daftar nomor/PO =
+      ordered-dedup keep-first per (pasang, tgl) — urutan & isi slot
+      identik; urutan kunci dict "in" = kemunculan-pertama tgl;
+    - BM/SO: Σ per (pasang, tgl) via bincount (urutan penjumlahan
+      identik jalur lama);
+    - kategori = non-kosong PERTAMA per pasangan (mask + keep-first);
+    - disp = baris pertama pasangan (raw br/rs, sat ternormal).
     """
     out: dict = {}
     if df is None or getattr(df, "empty", True):
@@ -251,52 +272,165 @@ def _pair_frames(df: pd.DataFrame):
                 if "KATEGORI" in cols
                 else pd.Series([""] * len(df), index=df.index))
 
-    kb_s = barang.map(_norm_barang)
-    kr_s = resto.map(_norm_resto)
-    sat_s = satuan.map(_norm_satuan)
-
     m = tnum.notna() & (tnum >= 1) & (jenis.isin(
         [_JENIS_DEV, _JENIS_IN, _JENIS_BM, _JENIS_SO]))
     if not bool(m.any()):
         return out
 
-    for kb, kr, sat, j, t, v, nm, po, kat, br, rs in zip(
-            kb_s[m].tolist(), kr_s[m].tolist(), sat_s[m].tolist(),
-            jenis[m].tolist(), tnum[m].tolist(), nilai[m].tolist(),
-            nomor[m].tolist(), nomor_po[m].tolist(), kategori[m].tolist(),
-            barang[m].tolist(), resto[m].tolist()):
-        key = (kb, kr, sat)
-        # v3.23.5 — AUDIT FIX 1-e#12 (perf, deep audit): dict/list per-
-        # baris dulu dibuat SETIAP baris walau key sudah ada (≈900k
-        # alokasi di dataset 900k) — kini cek dulu, buat sekali per
-        # pasangan.
-        rec = out.get(key)
-        if rec is None:
-            rec = out[key] = {
-                "tgl": {}, "so": {}, "disp": {"barang": br, "resto": rs,
-                                              "satuan": sat},
-                "kategori": "", "in": {}, "bm": {},
-            }
-        t = int(t)
-        v = float(v) if pd.notna(v) else 0.0
-        if j == _JENIS_DEV:
-            rec["tgl"][t] = abs(v)          # analisa MAGNITUD (naik/level)
-        elif j == _JENIS_IN:
-            if v or nm or po:
-                slot = rec["in"].setdefault(t, [0.0, [], []])
-                slot[0] += abs(v)
-                if nm and nm not in slot[1]:
-                    slot[1].append(nm)
-                if po and po not in slot[2]:
-                    slot[2].append(po)
-        elif j == _JENIS_BM:
-            rec["bm"][t] = rec["bm"].get(t, 0.0) + abs(v)
-        elif j == _JENIS_SO:
-            # v4.1.0 — Σ SO per tanggal (RAW, bukan abs — SO = hasil
-            # hitung fisik non-negatif; mirror pivot popup sum).
-            rec["so"][t] = rec["so"].get(t, 0.0) + v
-        if kat and not rec["kategori"]:
-            rec["kategori"] = str(kat)
+    # --- array subset (posisi baris termask — semua sejajar) ---------
+    kb_s = norm_nama_barang_key_series(barang[m])
+    kr_s = norm_nama_resto_key_series(resto[m])
+    sat_s = map_unique(satuan[m], _norm_satuan)
+    t_f = pd.to_numeric(tnum[m], errors="coerce").to_numpy(
+        dtype="float64")
+    v_f = nilai[m].to_numpy(dtype="float64")
+    v0 = np.where(np.isnan(v_f), 0.0, v_f)     # v = float(v)/0.0 (jalur lama)
+    j_arr = jenis[m].to_numpy(dtype=object)
+    sat = sat_s.to_numpy(dtype=object)
+    br = barang[m].to_numpy(dtype=object)
+    rs = resto[m].to_numpy(dtype=object)
+    nm = nomor[m].to_numpy(dtype=object)
+    po = nomor_po[m].to_numpy(dtype=object)
+    kat = kategori[m].to_numpy(dtype=object)
+
+    # --- kode pasangan (kemunculan-pertama) ---------------------------
+    kbc, kbu = pd.factorize(kb_s)
+    krc, kru = pd.factorize(kr_s)
+    stc, stu = pd.factorize(sat_s)
+    nrk, nst = max(len(kru), 1), max(len(stu), 1)
+    pid = (kbc.astype("int64") * nrk + krc) * nst + stc
+    pc, pu = pd.factorize(pid)
+    n_pairs = len(pu)
+    if n_pairs == 0:
+        return out
+    puids = np.asarray(pu, dtype="int64")
+    kb_codes = puids // (nrk * nst)
+    rem_codes = puids % (nrk * nst)
+    kr_codes = rem_codes // nst
+    sat_codes = rem_codes % nst
+    kbu_a = np.asarray(kbu, dtype=object)
+    kru_a = np.asarray(kru, dtype=object)
+    stu_a = np.asarray(stu, dtype=object)
+    keys = [(kbu_a[kb_codes[c]], kru_a[kr_codes[c]], stu_a[sat_codes[c]])
+            for c in range(n_pairs)]
+
+    # --- baris pertama tiap pasangan (disp) + kategori non-kosong -----
+    order = np.argsort(pc, kind="stable")
+    spc = pc[order]
+    seg_starts = np.nonzero(np.concatenate(
+        ([True], spc[1:] != spc[:-1])))[0]
+    first_rows = order[seg_starts]            # baris pertama per kode
+    br_first = br[first_rows]
+    rs_first = rs[first_rows]
+    sat_first = sat[first_rows]
+
+    kat_arr = np.full(n_pairs, "", dtype=object)
+    kat_nonblank = kat != ""
+    if kat_nonblank.any():
+        idx = np.nonzero(kat_nonblank)[0]
+        pcs = pc[idx]
+        o2 = np.argsort(pcs, kind="stable")
+        s2 = pcs[o2]
+        st2 = np.nonzero(np.concatenate(
+            ([True], s2[1:] != s2[:-1])))[0]
+        kat_arr[s2[st2]] = kat[idx[o2[st2]]]
+
+    # --- rakit rec (urutan kunci out = kode = kemunculan-pertama) -----
+    recs = []
+    for c in range(n_pairs):
+        rec = {"tgl": {}, "so": {}, "disp": {
+            "barang": br_first[c], "resto": rs_first[c],
+            "satuan": sat_first[c]},
+            "kategori": str(kat_arr[c]), "in": {}, "bm": {}}
+        out[keys[c]] = rec
+        recs.append(rec)
+
+    t_i = t_f.astype("int64")                 # int(t) — trunc
+
+    # --- DEV: last-wins per (pasang, tgl) -----------------------------
+    mdev = j_arr == _JENIS_DEV
+    if mdev.any():
+        d_pc, d_t, d_v = pc[mdev], t_i[mdev], v0[mdev]
+        tmax = int(d_t.max())
+        gc, gu = pd.factorize(d_pc * (tmax + 1) + d_t)
+        o = np.argsort(gc, kind="stable")     # baris per gid, urut asli
+        sg = gc[o]
+        starts = np.nonzero(np.concatenate(
+            ([True], sg[1:] != sg[:-1])))[0]
+        ends = np.concatenate((starts[1:], [len(sg)]))
+        last_rows = o[ends - 1]
+        pair_of = d_pc[o][starts]
+        t_of = d_t[o][starts]
+        val_of = np.abs(d_v[last_rows])
+        for g in range(len(gu)):
+            recs[pair_of[g]]["tgl"][int(t_of[g])] = float(val_of[g])
+
+    # --- IN: slot [Σ|v|, nomor-urut-dedup, po-urut-dedup] -------------
+    min_ = j_arr == _JENIS_IN
+    if min_.any():
+        i_pc, i_t, i_v = pc[min_], t_i[min_], v0[min_]
+        i_nm, i_po = nm[min_], po[min_]
+        keep = (i_v != 0) | (i_nm != "") | (i_po != "")
+        if keep.any():
+            k_pc, k_t, k_v = i_pc[keep], i_t[keep], i_v[keep]
+            k_nm, k_po = i_nm[keep], i_po[keep]
+            tmax = int(k_t.max())
+            gc, gu = pd.factorize(k_pc * (tmax + 1) + k_t)
+            sums = np.bincount(gc, weights=np.abs(k_v),
+                               minlength=len(gu))
+            # posisi KEMUNCULAN-PERTAMA per gid (argsort stable — bukan
+            # posisi perubahan segmen: gid ter-interleave) → (pair, tgl)
+            # per gid & urutan kunci dict "in" = kemunculan-pertama
+            og = np.argsort(gc, kind="stable")
+            sgc = gc[og]
+            gstarts = np.nonzero(np.concatenate(
+                ([True], sgc[1:] != sgc[:-1])))[0]
+            first_pos = og[gstarts]
+            pair_of, t_of = k_pc[first_pos], k_t[first_pos]
+            nm_lists: dict = {}
+            has_nm = k_nm != ""
+            if has_nm.any():
+                dedn = pd.DataFrame(
+                    {"g": gc[has_nm], "n": k_nm[has_nm]}
+                ).drop_duplicates(keep="first")
+                for g, n in zip(dedn["g"].tolist(),
+                               dedn["n"].tolist()):
+                    nm_lists.setdefault(g, []).append(n)
+            po_lists: dict = {}
+            has_po = k_po != ""
+            if has_po.any():
+                dedp = pd.DataFrame(
+                    {"g": gc[has_po], "p": k_po[has_po]}
+                ).drop_duplicates(keep="first")
+                for g, p in zip(dedp["g"].tolist(),
+                               dedp["p"].tolist()):
+                    po_lists.setdefault(g, []).append(p)
+            for g in range(len(gu)):
+                recs[pair_of[g]]["in"][int(t_of[g])] = [
+                    float(sums[g]), nm_lists.get(g, []),
+                    po_lists.get(g, [])]
+
+    # --- BM / SO: Σ per (pasang, tgl) via bincount (urutan baris) -----
+    for jkey, target, weights in ((_JENIS_BM, "bm", np.abs(v0)),
+                                  (_JENIS_SO, "so", v0)):
+        mj = j_arr == jkey
+        if not mj.any():
+            continue
+        b_pc, b_t = pc[mj], t_i[mj]
+        w = weights[mj]
+        tmax = int(b_t.max())
+        gc, gu = pd.factorize(b_pc * (tmax + 1) + b_t)
+        sums = np.bincount(gc, weights=w, minlength=len(gu))
+        # posisi kemunculan-pertama per gid (argsort stable — gid
+        # ter-interleave; urutan kunci = kemunculan-pertama tgl)
+        og = np.argsort(gc, kind="stable")
+        sgc = gc[og]
+        gstarts = np.nonzero(np.concatenate(
+            ([True], sgc[1:] != sgc[:-1])))[0]
+        first_pos = og[gstarts]
+        pair_of, t_of = b_pc[first_pos], b_t[first_pos]
+        for g in range(len(gu)):
+            recs[pair_of[g]][target][int(t_of[g])] = float(sums[g])
     return out
 
 

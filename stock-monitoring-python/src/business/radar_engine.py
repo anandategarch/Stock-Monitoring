@@ -17,8 +17,8 @@ import numpy as np
 import pandas as pd
 
 from ..pipeline.helpers import (
-    norm_nama_barang_key,
-    norm_nama_resto_key,
+    norm_nama_barang_key_series,
+    norm_nama_resto_key_series,
 )
 from .followup import row_fingerprint
 from .nominal_common import fmt_rp_cell
@@ -118,7 +118,12 @@ def _pair_series_maps(df, h) -> tuple[dict, dict, dict]:
     """v3.18.2 — Peta {(kb, kr, satn): {tgl: nilai}} utk 1.SO /
     2.SALDO AKHIR / 3.DEVIASI (tgl ≥ 1 semua tanggal terekam — lookup
     so/sistem/deviasi + so_m2..so_p2 snapshot follow-up baris radar).
-    Pure pandas — thread-safe (dipanggil worker _refresh)."""
+    Pure pandas — thread-safe (dipanggil worker _refresh).
+
+    v3.23.15 — PERF (zero-logic): loop per-baris → factorize-vectorize
+    (twin kunci series + kode pasangan integer; nilai LAST-WINS per
+    (pasang, tgl) via run terurut-stable — assignment jalur lama).
+    Paritas bukti: test_perf_parity §3 (frozen reference)."""
     empty = ({}, {}, {})
     if df is None or getattr(df, "empty", True):
         return empty
@@ -138,45 +143,122 @@ def _pair_series_maps(df, h) -> tuple[dict, dict, dict]:
     _sat = (df["SATUAN"].fillna("").astype(str).str.strip().str.upper()
             if "SATUAN" in cols
             else pd.Series([""] * len(df), index=df.index))
-    kb_s = df["Nama Barang"].astype(str).map(norm_nama_barang_key)
-    kr_s = df["NAMA RESTO"].astype(str).map(norm_nama_resto_key)
+    kb_s = norm_nama_barang_key_series(df["Nama Barang"].astype(str))
+    kr_s = norm_nama_resto_key_series(df["NAMA RESTO"].astype(str))
     out: tuple = ({}, {}, {})
+    base = tnum.notna() & (tnum >= 1)
     for j, target in (("1.SO", out[0]), ("2.SALDO AKHIR", out[1]),
                       ("3.DEVIASI", out[2])):
-        m = (tnum.notna() & (tnum >= 1) & (jenis == j))
+        m = base & (jenis == j)
         if not bool(m.any()):
             continue
-        for k, t, v in zip(zip(kb_s[m].tolist(), kr_s[m].tolist(),
-                               _sat[m].tolist()),
-                           np.trunc(tnum[m]).astype("Int64").tolist(),
-                           nilai[m].tolist()):
-            target.setdefault(k, {})[int(t)] = float(v)
+        kb_m = kb_s[m]
+        kr_m = kr_s[m]
+        sat_m = _sat[m]
+        t_i = np.trunc(tnum[m].to_numpy(
+            dtype="float64")).astype("int64")
+        v_m = nilai[m].to_numpy(dtype="float64")
+        kbc, kbu = pd.factorize(kb_m)
+        krc, kru = pd.factorize(kr_m)
+        stc, stu = pd.factorize(sat_m)
+        nrk, nst = max(len(kru), 1), max(len(stu), 1)
+        pid = (kbc.astype("int64") * nrk + krc) * nst + stc
+        pc, pu = pd.factorize(pid)
+        n_pairs = len(pu)
+        if n_pairs == 0:
+            continue
+        puids = np.asarray(pu, dtype="int64")
+        kb_codes = puids // (nrk * nst)
+        rem_codes = puids % (nrk * nst)
+        kr_codes = rem_codes // nst
+        sat_codes = rem_codes % nst
+        kbu_a = np.asarray(kbu, dtype=object)
+        kru_a = np.asarray(kru, dtype=object)
+        stu_a = np.asarray(stu, dtype=object)
+        keys = [(kbu_a[kb_codes[c]], kru_a[kr_codes[c]],
+                 stu_a[sat_codes[c]]) for c in range(n_pairs)]
+        # urut (kode pasang, tgl) stable → last-wins per run + segmen
+        # per pasangan → dict(zip) C-level (nilai last-wins — assignment)
+        order = np.lexsort((t_i, pc))
+        spc = pc[order]
+        stt = t_i[order]
+        new_run = np.concatenate(([True], (spc[1:] != spc[:-1])
+                                   | (stt[1:] != stt[:-1])))
+        runs = np.nonzero(new_run)[0]
+        ends = np.concatenate((runs[1:], [len(order)]))
+        last_idx = order[ends - 1]           # baris TERAKHIR per run
+        run_pc = spc[runs]
+        run_t = stt[runs]
+        run_v = v_m[last_idx]
+        # segmen per pasangan (runs terurut (pc,t) → kontigu per pc)
+        pstart = np.nonzero(np.concatenate(
+            ([True], run_pc[1:] != run_pc[:-1])))[0]
+        pend = np.concatenate((pstart[1:], [len(run_pc)]))
+        for i in range(len(pstart)):
+            c = int(run_pc[pstart[i]])
+            seg = slice(pstart[i], pend[i])
+            target[keys[c]] = dict(zip(run_t[seg].tolist(),
+                                      run_v[seg].tolist()))
     return out
+
 
 def _pair_kategori_map(df) -> dict:
     """v3.18.6 — Peta {(kb, kr, satn): KATEGORI} dari frame utk filter
     kategori radar (linked tab 📦/🧩). Kategori = atribut barang
     (merge master '21. DBS Kategori' + rekap mentah di append1) —
     first NON-BLANK per pasangan menang (baris blank/'-'/'nan' tak
-    menimpa nilai terisi). Pure pandas — worker-thread-safe."""
+    menimpa nilai terisi). Pure pandas — worker-thread-safe.
+
+    v3.23.15 — PERF (zero-logic): loop per-baris → mask non-blank +
+    keep-first per pasangan (factorize; urutan kunci = kemunculan-
+    pertama — identik jalur lama). Paritas bukti: test_perf_parity §4."""
     out: dict = {}
     if df is None or getattr(df, "empty", True):
         return out
     cols = set(df.columns)
-    if "KATEGORI" not in cols or "Nama Barang" not in cols \
-            or "NAMA RESTO" not in cols:
+    if "KATEGORI" not in cols or "Nama Barang" not in cols             or "NAMA RESTO" not in cols:
         return out
     _sat = (df["SATUAN"].fillna("").astype(str).str.strip().str.upper()
             if "SATUAN" in cols
             else pd.Series([""] * len(df), index=df.index))
-    kb_s = df["Nama Barang"].astype(str).map(norm_nama_barang_key)
-    kr_s = df["NAMA RESTO"].astype(str).map(norm_nama_resto_key)
+    kb_s = norm_nama_barang_key_series(df["Nama Barang"].astype(str))
+    kr_s = norm_nama_resto_key_series(df["NAMA RESTO"].astype(str))
     _blank = {"", "nan", "none", "-", "—"}
-    for k, kat in zip(zip(kb_s.tolist(), kr_s.tolist(),
-                          _sat.tolist()),
-                      df["KATEGORI"].astype(str).str.strip().tolist()):
-        if k not in out and kat.lower() not in _blank:
-            out[k] = kat
+    kat_s = df["KATEGORI"].astype(str).str.strip()
+    ok = ~kat_s.str.lower().isin(_blank)
+    if not bool(ok.any()):
+        return out
+    kb_ok = kb_s[ok]
+    kr_ok = kr_s[ok]
+    sat_ok = _sat[ok]
+    kat_ok = kat_s[ok]
+    kbc, kbu = pd.factorize(kb_ok)
+    krc, kru = pd.factorize(kr_ok)
+    stc, stu = pd.factorize(sat_ok)
+    nrk, nst = max(len(kru), 1), max(len(stu), 1)
+    pid = (kbc.astype("int64") * nrk + krc) * nst + stc
+    pc, pu = pd.factorize(pid)
+    n_pairs = len(pu)
+    if n_pairs == 0:
+        return out
+    puids = np.asarray(pu, dtype="int64")
+    kb_codes = puids // (nrk * nst)
+    rem_codes = puids % (nrk * nst)
+    kr_codes = rem_codes // nst
+    sat_codes = rem_codes % nst
+    kbu_a = np.asarray(kbu, dtype=object)
+    kru_a = np.asarray(kru, dtype=object)
+    stu_a = np.asarray(stu, dtype=object)
+    # baris PERTAMA per pasangan (argsort stable menjaga urutan asli →
+    # urutan kunci out = kemunculan-pertama — identik jalur lama)
+    order = np.argsort(pc, kind="stable")
+    spc = pc[order]
+    seg_starts = np.nonzero(np.concatenate(
+        ([True], spc[1:] != spc[:-1])))[0]
+    first_rows = order[seg_starts]
+    for c in range(n_pairs):
+        out[(kbu_a[kb_codes[c]], kru_a[kr_codes[c]],
+             stu_a[sat_codes[c]])] = kat_ok.iloc[first_rows[c]]
     return out
 
 
