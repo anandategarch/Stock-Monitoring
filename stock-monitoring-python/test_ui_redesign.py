@@ -26631,6 +26631,108 @@ def main():
           and "baseline seluruh tanggal" in _gnt120(
               {"growth_basis": "mean"}))
 
+    print("\n== 121. (v3.23.22) Export pivot pilihan multi-metrik "
+          "(filter_pivot_rows_for_export — kontrak unit) ==")
+
+    from src.business.export_sheets import filter_pivot_rows_for_export as _fpre121
+
+    # rows_data kontrak engine: (iid, label, is_item, metric, vals).
+    # 3 barang: A (full 4 metrik + header), B (hanya 9.ACR), C (1.SO
+    # + 9.ACR) — B jadi kasus "semua anak dibuang → header ikut buang".
+    _rows121 = [
+        ("i1", "AYAM GEPREK", True, "", None),
+        ("i2", "AYAM GEPREK | 1.SO", False, "1.SO", [10.0]),
+        ("i3", "AYAM GEPREK | 3.DEVIASI", False, "3.DEVIASI", [-5.0]),
+        ("i4", "AYAM GEPREK | 8.BARANG KELUAR", False,
+         "8.BARANG KELUAR", [5.0]),
+        ("i5", "AYAM GEPREK | 9.ACR", False, "9.ACR", [2.0]),
+        ("i6", "BEBEK BAKAR", True, "", None),
+        ("i7", "BEBEK BAKAR | 9.ACR", False, "9.ACR", [7.0]),
+        ("i8", "CILOK BAKAR", True, "", None),
+        ("i9", "CILOK BAKAR | 1.SO", False, "1.SO", [3.0]),
+        ("i10", "CILOK BAKAR | 9.ACR", False, "9.ACR", [1.0]),
+    ]
+
+    # (A1) KOMPAT zero-regression — None / list kosong / set kosong →
+    # SEMUA baris (list BARU — identitas beda, isi & urutan identik).
+    _out121a = _fpre121(_rows121, None)
+    check("(v3.23.22) §121-A1: KOMPAT — include None / [] / set() → "
+          "SEMUA baris identik (list baru — objek lain, isi persis; "
+          "jalur export lama tak tersentuh)",
+          _out121a == _rows121 and _out121a is not _rows121
+          and _fpre121(_rows121, []) == _rows121
+          and _fpre121(_rows121, set()) == _rows121
+          and len(_rows121) == 10,    # input tak termutasi
+          f"n={len(_out121a)}")
+
+    # (A2) USE CASE USER — tanpa 8.BARANG KELUAR & 9.ACR: kedua jenis
+    # lenyap total, jenis lain + header A/C tetap, B (hanya 9.ACR)
+    # ikut dibuang BARENG headernya.
+    _out121b = _fpre121(_rows121, ["1.SO", "3.DEVIASI"])
+    check("(v3.23.22) §121-A2: use case user — centang TANPA "
+          "8.BARANG KELUAR & 9.ACR → baris kedua jenis itu lenyap "
+          "total + barang B (satu-satunya anak 9.ACR) dibuang BARENG "
+          "headernya",
+          [r[1] for r in _out121b] == [
+              "AYAM GEPREK", "AYAM GEPREK | 1.SO",
+              "AYAM GEPREK | 3.DEVIASI",
+              "CILOK BAKAR", "CILOK BAKAR | 1.SO"],
+          f"labels={[r[1] for r in _out121b]}")
+
+    # (A3) header barang ditulis hanya bila punya ≥1 anak lolos —
+    # posisi header dipertahankan di posisi asal (sebelum anak pertama
+    # yang lolos).
+    _out121c = _fpre121(_rows121, ["9.ACR"])
+    check("(v3.23.22) §121-A3: header item hanya lolos bila ada ≥1 "
+          "anak lolos — '9.ACR' saja → header A/B/C tetap UTUH di posisi "
+          "asal + anak 9.ACR; anak jenis lain lenyap (8.BARANG KELUAR "
+          "tak pernah lolos)",
+          [r[1] for r in _out121c] == [
+              "AYAM GEPREK", "AYAM GEPREK | 9.ACR",
+              "BEBEK BAKAR", "BEBEK BAKAR | 9.ACR",
+              "CILOK BAKAR", "CILOK BAKAR | 9.ACR"],
+          f"labels={[r[1] for r in _out121c]}")
+
+    # (A4) urutan dipertahankan persis — subset tak pernah mengurut
+    # ulang (index-by-index identik urutan kemunculan asli).
+    _keep121 = ("1.SO", "9.ACR", "3.DEVIASI")
+    _out121d = _fpre121(_rows121, _keep121)
+    check("(v3.23.22) §121-A4: urutan baris dipertahankan PERSIS "
+          "(tak diurut ulang) + input tak termutasi (payload asli "
+          "utuh — filter di copy caller)",
+          [r[1] for r in _out121d] == [
+              "AYAM GEPREK", "AYAM GEPREK | 1.SO",
+              "AYAM GEPREK | 3.DEVIASI", "AYAM GEPREK | 9.ACR",
+              "BEBEK BAKAR", "BEBEK BAKAR | 9.ACR",
+              "CILOK BAKAR", "CILOK BAKAR | 1.SO",
+              "CILOK BAKAR | 9.ACR"]
+          and _rows121[3][3] == "8.BARANG KELUAR"
+          and len(_rows121) == 10,
+          f"n={len(_out121d)}")
+
+    # (A5) include metrik tak dikenal → kosong; campuran → hanya
+    # yang dikenal lolos (unknown diabaikan sopan).
+    check("(v3.23.22) §121-A5: include tak dikenal → hasil KOSONG "
+          "(aman — dibatalkan caller) · campuran dikenal+tak-dikenal "
+          "→ hanya dikenal lolos",
+          _fpre121(_rows121, ["METRIK HANTU"]) == []
+          and _fpre121(_rows121, ["9.ACR", "METRIK HANTU"])
+          == _fpre121(_rows121, ["9.ACR"]),
+          f"n={len(_fpre121(_rows121, ['METRIK HANTU']))}")
+
+    # (B1) edge defensif — rows_data hanya header tanpa anak / metric
+    # None pada child (tak pernah dihasilkan engine, tapi kontrak
+    # harus tahan): header-only → kosong; metric None dibuang.
+    _rows121e = [
+        ("j1", "HANYA HEADER", True, "", None),
+        ("j2", "ANAK TANPA METRIC", False, None, [1.0]),
+    ]
+    check("(v3.23.22) §121-B1: edge defensif — header tanpa anak + "
+          "child metric None (tak pernah dihasilkan engine) → hasil "
+          "kosong utk filter apa pun (defensif, tanpa exception)",
+          _fpre121(_rows121e, ["1.SO"]) == []
+          and _fpre121(_rows121e, None) == _rows121e)
+
     root.destroy()   # v3.11.6 — ditunda dari akhir §89 (§91 butuh GUI)
 
     print()

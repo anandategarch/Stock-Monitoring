@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.21"  # v3.23.21 — GROWTH DEVIASI BASIS PEMBANDING: combo GROWTH tab Pivot (vs Hari Kemarin default = rumus lama utuh / vs Rata-rata |Dev| / vs Median |Dev| — baseline statistik seluruh tanggal, kolom pertama tetap terhitung; trend naik/turun) (lihat CHANGELOG v3.23.21).
+APP_VERSION = "3.23.22"  # v3.23.22 — EXPORT PIVOT PILIHAN MULTI-METRIK: dialog centang jenis baris saat export pivot (mis. tanpa 8.BARANG KELUAR & 9.ACR — header barang tetap ditulis bila masih punya anak; batal = semua baris identik lama) (lihat CHANGELOG v3.23.22).

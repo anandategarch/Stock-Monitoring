@@ -767,6 +767,98 @@ class PivotViewQt(QWidget):
         dlg.show()
 
     # ------------------------------------------------------------
+    # v3.23.22 — EXPORT PIVOT PILIHAN MULTI-METRIK (user: "di export
+    # pivot nya bisa pilih jenis baris mana yang di export misalnya gak
+    # mau ada baris 8.BARANG KELUAR dan 9.ACR"): dialog centang jenis
+    # baris metric sebelum export — baris metric tanpa centang dibuang;
+    # header barang ditulis hanya bila masih punya anak yang lolos
+    # (filter_pivot_rows_for_export); urutan baris dipertahankan.
+    @staticmethod
+    def _export_metric_choices(rows_data) -> list:
+        """Metrik unik payload urut canonical engine.METRICS (metrik
+        tak dikenal menyusul di akhir urut kemunculan — defensif)."""
+        seen: list = []
+        for row in rows_data or []:
+            if row[2]:            # header item — bukan baris metric
+                continue
+            m = row[3]
+            if m and m not in seen:
+                seen.append(m)
+        canon = list(_PivotEngine.METRICS)
+        ordered = [m for m in canon if m in seen]
+        ordered += [m for m in seen if m not in canon]
+        return ordered
+
+    def _build_export_metrics_dialog(self, ordered: list):
+        """Bangun dialog centang metrik TANPA exec (terpisah supaya
+        bisa diuji headless). Return (dlg, list_widget, btn_ok)."""
+        from PySide6.QtWidgets import QDialogButtonBox, QListWidget, QListWidgetItem
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Pilih Jenis Baris Export")
+        dlg.resize(340, 420)
+        lay = QVBoxLayout(dlg)
+        intro = QLabel("Centang jenis baris yang ikut EXPORT — jenis "
+                       "tanpa centang dibuang (header barang tetap "
+                       "ditulis bila masih punya baris):")
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+        lw = QListWidget()
+        for m in ordered:
+            it = QListWidgetItem(m)
+            it.setFlags(it.flags()
+                        | _Qt.ItemFlag.ItemIsUserCheckable)
+            it.setCheckState(_Qt.CheckState.Checked)  # default semua
+            lw.addItem(it)
+        lay.addWidget(lw, 1)
+
+        def _sync_ok() -> None:
+            n = sum(1 for i in range(lw.count())
+                    if lw.item(i).checkState()
+                    == _Qt.CheckState.Checked)
+            btn_ok.setEnabled(n >= 1)   # OK mati saat kosong semua
+
+        row_btn = QHBoxLayout()
+        b_all = QPushButton("✓ Semua")
+        b_none = QPushButton("✕ Kosongkan")
+
+        def _set_all(state: _Qt.CheckState) -> None:
+            for i in range(lw.count()):
+                lw.item(i).setCheckState(state)
+
+        b_all.clicked.connect(
+            lambda: _set_all(_Qt.CheckState.Checked))
+        b_none.clicked.connect(
+            lambda: _set_all(_Qt.CheckState.Unchecked))
+        row_btn.addWidget(b_all)
+        row_btn.addWidget(b_none)
+        row_btn.addStretch(1)
+        lay.addLayout(row_btn)
+        btns = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel)
+        btn_ok = btns.button(QDialogButtonBox.StandardButton.Ok)
+        btns.accepted.connect(dlg.accept)
+        btns.rejected.connect(dlg.reject)
+        lay.addWidget(btns)
+        lw.itemChanged.connect(lambda _i: _sync_ok())
+        _sync_ok()
+        return dlg, lw, btn_ok
+
+    def _pick_export_metrics(self) -> list | None:
+        """Dialog centang jenis baris metric utk export. Return list
+        metrik terpilih; None bila dibatalkan / payload tanpa baris
+        metric (→ export TANPA filter — semua baris, identik perilaku
+        lama — zero-regression)."""
+        rows = (self._payload or {}).get("rows_data") or []
+        ordered = self._export_metric_choices(rows)
+        if not ordered:
+            return None
+        dlg, lw, _btn_ok = self._build_export_metrics_dialog(ordered)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return [lw.item(i).text() for i in range(lw.count())
+                if lw.item(i).checkState() == _Qt.CheckState.Checked]
+
     def _on_export(self) -> None:
         if not self._payload:
             info_box(self, "Export Pivot",
@@ -782,6 +874,23 @@ class PivotViewQt(QWidget):
         if not path:
             return
         payload = dict(self._payload)
+
+        # v3.23.22 — PILIHAN MULTI-METRIK: dialog centang jenis baris
+        # yang ikut export (batal → None = SEMUA baris — identik
+        # perilaku lama, zero-regression). Filter dijalankan atas COPY
+        # payload (payload asli tidak dimutasi) sebelum masuk worker.
+        include = self._pick_export_metrics()
+        if include is not None:
+            from src.business.export_sheets import filter_pivot_rows_for_export
+            rows_f = filter_pivot_rows_for_export(
+                payload.get("rows_data") or [], include)
+            if not rows_f:
+                info_box(self, "Export Pivot",
+                         "Tidak ada baris untuk jenis metrik terpilih — "
+                         "centang minimal satu jenis lain lalu ulangi "
+                         "export.")
+                return
+            payload["rows_data"] = rows_f
 
         def work():
             from src.business.export_sheets import write_pivot_display_sheet

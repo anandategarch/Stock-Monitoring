@@ -4,7 +4,7 @@ Aplikasi desktop untuk monitoring stok resto. Porting pipeline Power Query M (1.
 
 > **UI PRODUKSI = PySide6** (sejak v3.22.0): `MULAI.bat` → `pythonw -m src.ui_qt`; build EXE PyInstaller entry Qt. **UI Tkinter lama tetap hidup HANYA sebagai referensi pengujian regresi** (`python -m src.ui`) — bukan jalur produksi.
 >
-> **Versi terkini: v3.23.21** — riwayat lengkap: [CHANGELOG.md](CHANGELOG.md)
+> **Versi terkini: v3.23.22** — riwayat lengkap: [CHANGELOG.md](CHANGELOG.md)
 
 ## Fitur Utama
 
@@ -55,7 +55,7 @@ Aplikasi desktop untuk monitoring stok resto. Porting pipeline Power Query M (1.
 |---|---|
 | ⚙️ Config | RootPath, Folders, Sheets, KategoriBarang4217, kartu DEV BULANAN, kartu **HIGHLIGHT RESTO** (pilih resto → sel kolom Resto tab 📦/🧩 bg amber — persist `RestoHighlight` + live-apply tanpa re-run pipeline), ambang COM, DPI |
 | 🚀 Proses | Kontrol pipeline (MULAI/Stop/Refresh Sumber), KPI real-time, log konsol gelap, tombol Export Excel |
-| 🧮 Pivot Table | Matrix per Resto/Tanggal (rentang default 25•–31• bulan lalu s/d 31 berjalan; kategori default "Deviasi") + baris **10.% Growth Deviasi** dari 3.Deviasi per tanggal (mode Tanggal saja; **pembanding via combo GROWTH** — vs Hari Kemarin (default, rumus absolut penuh) / vs Rata-rata |Dev| / vs Median |Dev| — baseline statistik seluruh tanggal, tanda + = di atas tipikal → trend naik/turun; v3.23.21) |
+| 🧮 Pivot Table | Matrix per Resto/Tanggal (rentang default 25•–31• bulan lalu s/d 31 berjalan; kategori default "Deviasi") + baris **10.% Growth Deviasi** dari 3.Deviasi per tanggal (mode Tanggal saja; **pembanding via combo GROWTH** — vs Hari Kemarin (default, rumus absolut penuh) / vs Rata-rata |Dev| / vs Median |Dev| — baseline statistik seluruh tanggal, tanda + = di atas tipikal → trend naik/turun; v3.23.21) + **export pilihan multi-metrik** (dialog centang jenis baris — mis. tanpa 8.BARANG KELUAR & 9.ACR; header barang tetap ditulis bila masih punya anak; batal = semua baris; v3.23.22) |
 | 📦 Deviasi GR / 🧩 Deviasi PCS | Analisa deviasi per barang×resto — kolom **CEK** (12 label anomali: Turun Drastis dibedakan vs SO Tidak Diinput, Kosong (AKTIF) vs Non Aktif (Masih Stok), Beda Tanggal, Hitung Manual, Hilang dari Pencatatan, Naik Drastis, ACR to BOM, BOM 0, Promix 04, RI Balancing + segmen COM Tinggi/Rendah per satuan, Beda dari Resto Lain, Potensi PO, Peningkatan/Penurunan Qty ±p%), minus merah per-cell (v3.23.18: warna font dekoratif hanya kolom CEK — v3.23.17 — TAPI nilai minus tetap merah di semua kolom), popup detail per tanggal (footer: median d & gap), kolom Nominal (Harga 41.09 × Qty Deviasi), kolom **Dev. Bulan Lalu**, tooltip hover cell CEK |
 | 🚨 Radar Anomali | Pasangan (Barang × Resto × Satuan) dengan deviasi TERGESER LEVEL — engine 4 gerbong validasi (≥2 hari bersambung · lompatan mendadak ≥50% · masih aktif di tanggal H · ×2 baseline + Δ≥5); kolom Resto · Nama Barang · Tanggal Kejadian · Durasi · Rasio · Deviasi · Penyebab + tooltip analisa lengkap; filter KATEGORI ter-link 2-arah dgn tab 📦/🧩 |
 | 📤 Rekap Selisih IN | IN (Accurate) vs Barang Masuk + kolom SO + Hasil Audit + PO Menunggu; mode hitung Bulan Ini / Lalu+Ini; mode 📈 Analisa = tabel selisih (Resto·Tgl·Barang) urut \|selisih\|↓; export per resto |

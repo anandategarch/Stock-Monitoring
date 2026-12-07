@@ -1041,6 +1041,169 @@ def main() -> int:
               f"basis={_fp4.get('growth_basis')}")
 
         # ============================================================
+        # §U EXPORT PIVOT PILIHAN MULTI-METRIK (v3.23.22 — user:
+        #    "di export pivot nya bisa pilih jenis baris mana yang di
+        #    export misalnya gak mau ada baris 8.BARANG KELUAR dan
+        #    9.ACR"): dialog centang metrik + filter rows_data copy.
+        # ============================================================
+        print("\n[§U] Export pivot pilihan multi-metrik (v3.23.22)")
+        from PySide6.QtCore import Qt as _QtU
+        from PySide6.QtWidgets import QFileDialog as _QFDU
+
+        # U1 — metrik unik urut canonical engine.METRICS (unknown
+        # menyusul di akhir; header item tak ikut).
+        _rows_u1 = [
+            ("a", "BRG", True, "", None),
+            ("b", "BRG | 9.ACR", False, "9.ACR", [1.0]),
+            ("c", "BRG | 1.SO", False, "1.SO", [2.0]),
+            ("d", "BRG | METRIK HANTU", False, "METRIK HANTU", [3.0]),
+            ("e", "BRG | 3.DEVIASI", False, "3.DEVIASI", [4.0]),
+        ]
+        _ch_u1 = pv_t._export_metric_choices(_rows_u1)
+        check("U1: _export_metric_choices — metrik unik urut canonical "
+              "engine.METRICS (1.SO → 3.DEVIASI → 9.ACR) + unknown "
+              "menyusul di akhir (METRIK HANTU) + header item tak ikut",
+              _ch_u1 == ["1.SO", "3.DEVIASI", "9.ACR", "METRIK HANTU"]
+              and pv_t._export_metric_choices([]) == [],
+              f"choices={_ch_u1}")
+
+        # U2 — dialog centang (headless TANPA exec): default semua
+        # tercentang + OK aktif; kosong semua → OK MATI (guard);
+        # centang 1 lagi → OK hidup kembali.
+        _dlg_u2, _lw_u2, _btn_u2 = pv_t._build_export_metrics_dialog(
+            ["1.SO", "8.BARANG KELUAR", "9.ACR"])
+        _n_chk_u2 = sum(1 for _i in range(_lw_u2.count())
+                        if _lw_u2.item(_i).checkState()
+                        == _QtU.CheckState.Checked)
+        for _i in range(_lw_u2.count()):
+            _lw_u2.item(_i).setCheckState(
+                _QtU.CheckState.Unchecked)
+        spin(30)
+        _ok_off = not _btn_u2.isEnabled()
+        _lw_u2.item(0).setCheckState(_QtU.CheckState.Checked)
+        spin(30)
+        _ok_on = _btn_u2.isEnabled()
+        _dlg_u2.deleteLater()
+        check("U2: dialog centang — 3 item default SEMUA tercentang · "
+              "kosongkan semua → tombol OK MATI (guard ≥1) · centang 1 "
+              "→ OK hidup lagi",
+              _n_chk_u2 == 3 and _ok_off and _ok_on,
+              f"chk={_n_chk_u2} off={_ok_off} on={_ok_on}")
+
+        # U3 — _pick_export_metrics: batal → None (export lama utuh) ·
+        # OK → list metrik tercentang saja (use case: tanpa 8.BK & 9.ACR).
+        class _FakeDlgU:
+            def __init__(self, code):
+                self._code = code
+
+            def exec(self):
+                return self._code
+
+        _ord_u3 = pv_t._export_metric_choices(
+            (pv_t._payload or {}).get("rows_data") or [])
+        _dlg_u3, _lw_u3, _btn_u3 = pv_t._build_export_metrics_dialog(
+            _ord_u3)
+        for _i in range(_lw_u3.count()):
+            if _lw_u3.item(_i).text() in ("8.BARANG KELUAR", "9.ACR"):
+                _lw_u3.item(_i).setCheckState(
+                    _QtU.CheckState.Unchecked)
+        _bldr_u3 = pv_t._build_export_metrics_dialog
+        pv_t._build_export_metrics_dialog = (
+            lambda _o: (_FakeDlgU(QDialog.DialogCode.Rejected),
+                        _lw_u3, _btn_u3))
+        _cancel_u3 = pv_t._pick_export_metrics()
+        pv_t._build_export_metrics_dialog = (
+            lambda _o: (_FakeDlgU(QDialog.DialogCode.Accepted),
+                        _lw_u3, _btn_u3))
+        _picked_u3 = pv_t._pick_export_metrics()
+        pv_t._build_export_metrics_dialog = _bldr_u3
+        _dlg_u3.deleteLater()
+        check("U3: _pick_export_metrics — batal → None (export TANPA "
+              "filter — identik perilaku lama) · OK → list tercentang "
+              "saja (8.BARANG KELUAR & 9.ACR dibuang)",
+              _cancel_u3 is None
+              and isinstance(_picked_u3, list) and _picked_u3
+              and "8.BARANG KELUAR" not in _picked_u3
+              and "9.ACR" not in _picked_u3
+              and set(_picked_u3) <= set(_ord_u3),
+              f"picked={_picked_u3}")
+
+        # U4/U5 — integrasi _on_export: filter di COPY payload (asli
+        # tak termutasi) vs batal → payload PENUH (zero-regression).
+        import src.business.export_sheets as _es_u
+        _orig_wds_u = _es_u.write_pivot_display_sheet
+        _orig_gsf_u = _QFDU.getSaveFileName
+        _rows_before_u = list((pv_t._payload or {}).get(
+            "rows_data") or [])
+        _rec_u: dict = {}
+
+        def _rec_wds_u(_fp, _payload, _vc=None, _sn="PIVOT"):
+            _rec_u["rows"] = list(_payload.get("rows_data") or [])
+            _rec_u["n_child"] = sum(1 for _r in _rec_u["rows"]
+                                    if not _r[2])
+            return 7
+
+        _es_u.write_pivot_display_sheet = _rec_wds_u
+        _QFDU.getSaveFileName = (
+            lambda *a, **k: ("/tmp/u4_export_pivot.xlsx", ""))
+        try:
+            # U4 — subset (tanpa 8.BARANG KELUAR & 9.ACR).
+            pv_t._pick_export_metrics = lambda: [
+                m for m in _ord_u3
+                if m not in ("8.BARANG KELUAR", "9.ACR")]
+            _rec_u.clear()
+            pv_t._on_export()
+            _ok_u4 = wait_until(lambda: "rows" in _rec_u, timeout=10.0)
+            spin(60)
+            _rows_rec_u4 = _rec_u.get("rows") or []
+            _metrics_rec_u4 = {r[3] for r in _rows_rec_u4 if not r[2]}
+            # integritas blok: SETIAP header harus punya ≥1 anak sebelum
+            # header berikutnya/akhir (baris engine selalu diawali
+            # header — blok pembuka dummy di-skip via init True).
+            _hdr_intact_u4 = True
+            _seen_child_u4 = True
+            for _r in _rows_rec_u4:
+                if _r[2]:
+                    _hdr_intact_u4 = _hdr_intact_u4 and _seen_child_u4
+                    _seen_child_u4 = False
+                else:
+                    _seen_child_u4 = True
+            _hdr_intact_u4 = _hdr_intact_u4 and _seen_child_u4
+            check("U4: _on_export + pilihan metrik → worker menerima "
+                  "payload TERFILTER (8.BARANG KELUAR & 9.ACR lenyap; "
+                  "setiap header masih punya ≥1 anak) + payload asli "
+                  "TIDAK termutasi (rows_data utuh di copy)",
+                  _ok_u4 and "8.BARANG KELUAR" not in _metrics_rec_u4
+                  and "9.ACR" not in _metrics_rec_u4
+                  and len(_rows_rec_u4) < len(_rows_before_u)
+                  and _hdr_intact_u4
+                  and list((pv_t._payload or {}).get("rows_data")
+                           or []) == _rows_before_u,
+                  f"n_rec={len(_rows_rec_u4)} n_before="
+                  f"{len(_rows_before_u)} hdr_ok={_hdr_intact_u4}")
+            # U5 — REGRESSION batal (None) → export payload PENUH
+            # (semua metrik — identik perilaku v3.23.21).
+            pv_t._pick_export_metrics = lambda: None
+            _rec_u.clear()
+            pv_t._on_export()
+            _ok_u5 = wait_until(lambda: "rows" in _rec_u, timeout=10.0)
+            spin(60)
+            check("U5: REGRESSION — pilih BATAL (None) → worker "
+                  "menerima payload PENUH identik rows_data asli "
+                  "(semua metrik termasuk 8.BARANG KELUAR — jalur "
+                  "export lama utuh, zero-regression)",
+                  _ok_u5 and _rec_u.get("rows") == _rows_before_u
+                  and _rec_u.get("n_child") == sum(
+                      1 for _r in _rows_before_u if not _r[2]),
+                  f"n_rec={len(_rec_u.get('rows') or [])} "
+                  f"n_before={len(_rows_before_u)}")
+        finally:
+            del pv_t._pick_export_metrics
+            _es_u.write_pivot_display_sheet = _orig_wds_u
+            _QFDU.getSaveFileName = _orig_gsf_u
+        pv_t._export_worker = None
+
+        # ============================================================
         # §M Window dapat ditutup tanpa error
         # ============================================================
         print("\n[§M] Close window")
