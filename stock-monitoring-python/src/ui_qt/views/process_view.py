@@ -138,7 +138,14 @@ class ProcessViewQt(QWidget):
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self._spin_h = QSpinBox()
         self._spin_h.setRange(1, 31)
-        self._spin_h.setValue(load_h_preset() or 26)
+        # v3.23.16 — FIX "kolom H ... tidak ngelink" (parity Tk kartu
+        # pra-pipeline: StringVar(value=str(self._shared_h.h))): nilai
+        # awal spin = H yang DIPAKAI sekarang (preset terkunci bila ada,
+        # deteksi hari-standar {7,14,25} bila Auto) — dulu hardcoded
+        # `load_h_preset() or 26` → mode Auto menampilkan 26 padahal
+        # shared_h 25 → saat user uncheck Auto, preset yang DIKUNCI
+        # adalah 26 (salah) bukan 25 yang sedang dipakai.
+        self._spin_h.setValue(int(ctx.shared_h.h))
         form.addRow("TANGGAL H", self._spin_h)
         self._chk_auto = QCheckBox("Auto (deteksi dari data)")
         self._chk_auto.setChecked(load_h_preset() is None)
@@ -198,6 +205,29 @@ class ProcessViewQt(QWidget):
         l2.addLayout(form)
         root_v.addWidget(c2)
 
+        # v3.23.16 — FIX "kolom H ... tidak ngelink" (AKAR — parity Tk
+        # _on_pre_h_change: spin command/Enter/FocusOut; Qt: valueChanged
+        # QSpinBox emit saat nilai ter-COMMIT — ketik+Enter, ketik+fokus
+        # pergi, panah ▲▼ — semua jalan): ketik H di kartu Pra-Pipeline
+        # kini LANGSUNG lock_preset + persist settings.json + notify
+        # listener view Deviasi GR/PCS/Radar (recompute). Dulu nilai
+        # terketik HANYA ter-commit saat klik 🚀 MULAI PROSES → keluhan
+        # user "aku ketik manual kolom H utk tab deviasi gr dan pcs kok
+        # seperti tidak ngelink".
+        self._spin_h.valueChanged.connect(self._on_pre_h_change)
+
+        # v3.23.16 — SINKRON 2 ARAH (parity Tk _on_pre_h_sync / _set_pre_var
+        # — "Nilai sinkron 2 arah dengan kartu Filter tab 📦/🧩"): H/ambang
+        # diubah dari kartu Filter tab 📦/🧩 (Apply H / spin ambang) →
+        # kontrol pra-pipeline ikut menampilkan nilai yang dipakai sekarang
+        # (dulu beku menampilkan nilai startup — stale).
+        ctx.shared_h.subscribe(self._on_pre_h_sync)
+        ctx.shared_acr.subscribe(self._on_pre_acr_sync)
+        ctx.shared_com.subscribe(self._on_pre_com_sync)
+        ctx.shared_saldo_mode.subscribe(self._on_pre_saldo_sync)
+        ctx.shared_drastis.subscribe(self._on_pre_drastis_sync)
+        ctx.shared_manual.subscribe(self._on_pre_manual_sync)
+
         # --- KPI -----------------------------------------------------
         kpi = QHBoxLayout()
         self._kpi_status = KpiCard("STATUS PIPELINE", "#0f766e")
@@ -229,12 +259,108 @@ class ProcessViewQt(QWidget):
         ctx.status.connect(self._on_status)
 
     # ------------------------------------------------------------
+    # v3.23.16 — Pra-Pipeline live-link + sinkron 2 arah (parity Tk)
+    # ------------------------------------------------------------
+    def _on_pre_h_change(self, *_a) -> None:
+        """H terketik/terpanah di kartu Pra-Pipeline → commit LIVE.
+
+        Parity Tk ``_on_pre_h_change`` (spin command / Return / FocusOut):
+        ``lock_preset`` → ``SharedTanggalH.set`` → SEMUA listener view
+        (Deviasi GR/PCS + Radar — recompute) + persist settings.json.
+        QSpinBox ``valueChanged`` menembak saat nilai ter-COMMIT (Enter,
+        fokus pergi, panah) — ketik lalu klik tab lain pun tetap masuk.
+        Guard Auto: mode Auto = spin non-aktif → tak ada nilai manual
+        utk dikunci (parity Tk guard _pre_auto_var).
+        """
+        if self._chk_auto.isChecked():
+            return
+        try:
+            v = int(self._spin_h.value())
+        except (TypeError, ValueError):
+            return
+        self.ctx.shared_h.lock_preset(v)
+        save_h_preset(v)
+
+    def _on_pre_h_sync(self, new_h) -> None:
+        """H berubah dari luar (Apply H tab 📦 / ✕ Reset / pipeline
+        snap data) → tampilan spin ikut (parity Tk _on_pre_h_sync;
+        blockSignals supaya update display tak memicu valueChanged →
+        tidak mengunci preset saat shared_h hanya di-set biasa)."""
+        try:
+            v = int(new_h)
+        except (TypeError, ValueError):
+            return
+        if self._spin_h.value() == v:
+            return
+        self._spin_h.blockSignals(True)
+        self._spin_h.setValue(v)
+        self._spin_h.blockSignals(False)
+
+    def _on_pre_acr_sync(self, _val) -> None:
+        self._sync_spin_value(self._spin_acr, self.ctx.shared_acr.pct)
+
+    def _on_pre_com_sync(self, _val) -> None:
+        self._sync_spin_value(self._spin_com, self.ctx.shared_com.pct)
+
+    def _on_pre_drastis_sync(self, _val) -> None:
+        self._sync_spin_value(self._spin_drastis,
+                               self.ctx.shared_drastis.pct)
+
+    def _on_pre_manual_sync(self, _val) -> None:
+        self._sync_spin_value(self._spin_manual, self.ctx.shared_manual.val)
+
+    def _on_pre_saldo_sync(self, _mode) -> None:
+        idx = 0 if str(self.ctx.shared_saldo_mode.mode) == "4217" else 1
+        cb = self._cb_saldo
+        if cb.currentIndex() == idx:
+            return
+        cb.blockSignals(True)
+        cb.setCurrentIndex(idx)
+        cb.blockSignals(False)
+
+    def _sync_spin_value(self, spin: QDoubleSpinBox, val) -> None:
+        """Tampilkan nilai shared pada spin tanpa memicu editingFinished
+        (sinkron 2 arah — parity Tk _set_pre_var)."""
+        try:
+            f = float(val)
+        except (TypeError, ValueError):
+            return
+        if abs(spin.value() - f) < 1e-9:
+            return
+        spin.blockSignals(True)
+        spin.setValue(f)
+        spin.blockSignals(False)
+
     def _on_auto_h(self, on: bool) -> None:
         if on:
             self.ctx.shared_h.clear_preset()
             save_h_preset(None)
             self._spin_h.setEnabled(False)
+            # v3.23.16 — parity Tk _on_pre_auto_toggle(True): kembali ke
+            # Auto → snap H dari DATA sekarang (bukan membiarkan H lama
+            # tergantung) supaya spin menampilkan nilai yang dipakai run
+            # berikutnya + view ikut recompute.
+            new_h = None
+            try:
+                win = self.window()
+                views = getattr(win, "_views", None)
+                dev_gr = views.get("dev_gr") if isinstance(views, dict) \
+                    else None
+                df = self.ctx.append1_df
+                if (dev_gr is not None and df is not None
+                        and not getattr(df, "empty", True)):
+                    new_h = dev_gr.engine._default_h_from_data(df)
+            except Exception:
+                _LOG.debug("snap H pra-pipeline (Auto) gagal", exc_info=True)
+            if new_h is None:
+                from src.business.shared_state import SharedTanggalH
+                new_h = SharedTanggalH.detect_standard_h()
+            if new_h != self.ctx.shared_h.h:
+                self.ctx.shared_h.set(int(new_h))
         else:
+            # v3.23.16 — spin kini menampilkan shared_h aktual (init),
+            # jadi preset yang dikunci = nilai yang DIPAKAI sekarang
+            # (dulu bisa mengunci 26 padahal yang dipakai 25).
             self.ctx.shared_h.lock_preset(int(self._spin_h.value()))
             save_h_preset(int(self._spin_h.value()))
             self._spin_h.setEnabled(True)
@@ -246,9 +372,10 @@ class ProcessViewQt(QWidget):
         # yang DIKETIK bisa belum ter-commit bila user langsung klik
         # MULAI / Ctrl+R (editingFinished tak sempat menyala) — flush
         # programatik semua ambang SEBELUM pipeline berjalan.
-        if not self._chk_auto.isChecked():
-            self.ctx.shared_h.lock_preset(int(self._spin_h.value()))
-            save_h_preset(int(self._spin_h.value()))
+        # v3.23.16 — flush H kini memakai jalur _on_pre_h_change (guard
+        # Auto sama persis; valueChanged biasanya sudah menembak lebih
+        # dulu — flush ini jaring pengaman kedua, parity Tk).
+        self._on_pre_h_change()
         self._flush_thresholds()
         self._start()
 
