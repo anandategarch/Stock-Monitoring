@@ -64,7 +64,8 @@ from ..widgets import (
     FlowLayout,
     WLabel,
     icon_header,
-    open_table_find,
+    make_find_button,
+    make_sort_menu_button,
 )
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt.deviasi")
@@ -751,6 +752,11 @@ class DeviasiViewQt(QWidget):
         self._btn_cek_mode.clicked.connect(self._toggle_cek_mode)
         tb.addWidget(self._btn_cek_mode)
         tb.addStretch(1)
+        # v3.23.25 — tombol urut EKSPLISIT (permintaan user: klik header
+        # JANGAN sort — sediakan tombol khusus). Klik header kini NETRAL
+        # (funnel ⧩ tetap hidup di zona ikonnya).
+        self._btn_sort = make_sort_menu_button(lambda: self._table)
+        tb.addWidget(self._btn_sort)
         self._btn_cols = QPushButton("◱ Kolom")
         # v3.23.9 — SATU mekanisme menu kolom (task §A: "jangan membuat
         # dua mekanisme menu kolom yang berjalan dengan logika berbeda"):
@@ -765,8 +771,9 @@ class DeviasiViewQt(QWidget):
         self._btn_fit = QPushButton("↔ Auto-Fit")
         self._btn_fit.clicked.connect(self._auto_fit)
         tb.addWidget(self._btn_fit)
-        self._btn_find = QPushButton("🔍 Cari")
-        self._btn_find.clicked.connect(lambda: open_table_find(self._table))
+        # v3.23.25 — 🔍 Cari kini via factory bersama make_find_button
+        # (satu sumber utk SEMUA tab — dulu tombol inline di sini).
+        self._btn_find = make_find_button(lambda: self._table)
         tb.addWidget(self._btn_find)
         self._btn_full = QPushButton("⛶ Layar Penuh")
         self._btn_full.clicked.connect(self._toggle_fullscreen)

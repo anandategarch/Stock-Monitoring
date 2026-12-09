@@ -53,6 +53,8 @@ from ..widgets import (
     info_box,
     install_iid_tooltip,
     make_busy_indicator,
+    make_find_button,
+    make_sort_menu_button,
     warn_box,
 )
 from ..workers import FunctionWorker, parse_deviasi_file_job
@@ -272,6 +274,13 @@ class ConfigViewQt(QWidget):
                            "kategori 42.17 ke default (Whitelist 42.17)")
         b_clear.clicked.connect(self._kategori_search_clear)
         srow.addWidget(b_clear)
+        # v3.23.25 — tombol urut EKSPLISIT + tombol cari utk daftar
+        # kategori (konsistensi SEMUA tab — permintaan user: klik header
+        # JANGAN sort, sediakan tombol khusus; 🔍 Cari di semua tab).
+        # QLineEdit di atas = filter live; 🔍 Cari = popup navigasi sel
+        # (dua mekanisme beda tujuan, hidup berdampingan).
+        srow.addWidget(make_sort_menu_button(lambda: self._kat_tbl))
+        srow.addWidget(make_find_button(lambda: self._kat_tbl))
         # v3.23.20 — indikator lokal saat refresh daftar kategori
         # berjalan (deep audit loading SEMUA compute worker — profil
         # 120k: rows_4217 ≈ 745ms di background; pola v3.23.7 §5).

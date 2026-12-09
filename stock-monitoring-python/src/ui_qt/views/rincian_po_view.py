@@ -43,6 +43,7 @@ from ..widgets import (
     icon_header,
     make_busy_indicator,
     make_column_menu_button,
+    make_find_button,
 )
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt.rincian_po")
@@ -112,6 +113,11 @@ class RincianPoViewQt(QWidget):
         self._btn_fit.clicked.connect(self._auto_fit)
         row.addWidget(self._btn_fit)
         row.addWidget(make_column_menu_button(lambda: self._table))
+        # v3.23.25 — tombol cari (konsistensi SEMUA tab). Tabel Rincian
+        # PO sengaja TANPA tombol urut: baris parent/anak ber-kolom-kunci
+        # kosong — sorting flat memecah hierarki (kontrak lama utuh);
+        # klik header JUGA tak lagi mengurutkan (permintaan user).
+        row.addWidget(make_find_button(lambda: self._table))
         # v3.23.20 — indikator lokal saat compute rincian PO berjalan
         # (deep audit loading SEMUA tab compute — pola v3.23.7 §5).
         self._prog, self._lbl_busy = make_busy_indicator(

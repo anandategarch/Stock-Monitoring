@@ -794,6 +794,10 @@ def main() -> int:
               f"sel={dev_gr._kategori_sel!r} rows={n_rows}")
 
         # --- R5: sort TUNGGAL + klik pertama kolom baru = DESC -------
+        # v3.23.25 — kontrak BARU: klik header NETRAL (tidak sort);
+        # urut lewat open_sort_menu (tombol ⇅ Urutkan). R6/R7 lama
+        # (klik header) diganti R6b/R7b (emit sectionClicked NYATA dari
+        # header = tak ada sort) + R6c/R7c (menu ⇅ Urutkan).
         dt2 = win._views["config"]._info
         dt2.model_().set_dataframe(probe.copy())
         _sort_calls: list = []
@@ -805,22 +809,99 @@ def main() -> int:
 
         dt2.model_().sort = _count_sort
         hdr2 = dt2.horizontalHeader()
+        # urutan ASLI sebelum sort apapun (utk R7d: reset = pulih ke sini)
+        _orig_qty = list(dt2.model_().dataframe.iloc[:, 1])
         hdr2.setSortIndicator(1, _Qt.SortOrder.DescendingOrder)
         spin(20)
         check("R5: setSortIndicator → model.sort TEPAT SEKALI (dulu 2×)",
               len(_sort_calls) == 1, f"calls={_sort_calls}")
-        dt2._on_header_clicked(2)
+        # R6b: klik header NYATA (emit sectionClicked — sinyal Qt asli
+        # dari QHeaderView saat seksi diklik) TIDAK lagi mengurutkan.
+        _before = list(dt2.model_().dataframe.iloc[:, 1])
+        _n0 = len(_sort_calls)
+        hdr2.sectionClicked.emit(2)
         spin(20)
-        check("R6: klik pertama kolom BARU = DESCENDING (parity Tk)",
-              hdr2.sortIndicatorSection() == 2
+        check("R6b: klik header TIDAK sort — urutan & indikator tak berubah "
+              "(v3.23.25: header netral, urut lewat tombol ⇅ Urutkan)",
+              len(_sort_calls) == _n0
+              and list(dt2.model_().dataframe.iloc[:, 1]) == _before
+              and hdr2.sortIndicatorSection() == 1,
+              f"calls+={len(_sort_calls) - _n0} "
+              f"sec={hdr2.sortIndicatorSection()}")
+        # R6c: menu ⇅ Urutkan — kolom BARU (Nama Barang ≠ kolom aktif
+        # Qty) = TURUN (▼) dulu. QMenu.exec tak bisa di-patch di
+        # PySide6 (method builtin Shiboken) → menu dibangun via
+        # build_sort_menu (builder dipisah utk test) + action dipicu
+        # PROGRAMATIK (closure triggered — tanpa exec modal).
+        _m = dt2.build_sort_menu()
+        _acts = [a for a in _m.actions()
+                 if a.text().startswith(("▼", "▲"))]
+        check("R6c-1: menu ⇅ Urutkan terbuka + action kolom tersedia",
+              len(_acts) >= 2,
+              f"actions={[a.text() for a in _acts][:5]}")
+        _act_nb = next(
+            (a for a in _acts if "Nama Barang" in a.text()), None)
+        if _act_nb is not None:
+            _act_nb.trigger()
+        spin(20)
+        _nbs = (list(dt2.model_().dataframe["Nama Barang"])
+                if "Nama Barang" in dt2.model_().dataframe.columns
+                else [])
+        check("R6c: menu ⇅ Urutkan — kolom BARU (Nama Barang) = "
+              "DESCENDING (▼ Turun dulu — parity klik-header lama; "
+              "B1,B2,B3 → B3,B2,B1)",
+              _act_nb is not None
+              and hdr2.sortIndicatorSection()
+              == list(dt2.model_().dataframe.columns).index("Nama Barang")
               and hdr2.sortIndicatorOrder()
-              == _Qt.SortOrder.DescendingOrder,
+              == _Qt.SortOrder.DescendingOrder
+              and _nbs == ["B3", "B2", "B1"]
+              and len(_sort_calls) == _n0 + 1,
+              f"act={_act_nb.text() if _act_nb else None} "
               f"sec={hdr2.sortIndicatorSection()} "
-              f"ord={hdr2.sortIndicatorOrder()}")
-        dt2._on_header_clicked(2)
+              f"ord={hdr2.sortIndicatorOrder()} nb={_nbs} "
+              f"calls+={len(_sort_calls) - _n0}")
+        # R7c: klik kolom SAMA lagi (menu dibuka ulang) = toggle ASC.
+        _m = dt2.build_sort_menu()
+        _acts = [a for a in _m.actions()
+                 if a.text().startswith(("▼", "▲"))]
+        _same = None
+        _cur = hdr2.sortIndicatorSection()
+        _cname = str(dt2.model_().dataframe.columns[_cur])
+        for a in _acts:
+            if _cname in a.text():
+                _same = a
+                break
+        if _same is not None:
+            _same.trigger()
         spin(20)
-        check("R7: klik kolom SAMA = toggle ke ASCENDING",
-              hdr2.sortIndicatorOrder() == _Qt.SortOrder.AscendingOrder)
+        _nbs2 = (list(dt2.model_().dataframe["Nama Barang"])
+                 if "Nama Barang" in dt2.model_().dataframe.columns else [])
+        check("R7c: menu ⇅ Urutkan — kolom SAMA = toggle ke ASCENDING "
+              "(B3,B2,B1 → B1,B2,B3)",
+              hdr2.sortIndicatorOrder() == _Qt.SortOrder.AscendingOrder
+              and _nbs2 == ["B1", "B2", "B3"],
+              f"ord={hdr2.sortIndicatorOrder()} nb={_nbs2}")
+        # R7d: ✕ Tanpa Urutan — urutan asli pulih + indikator −1.
+        _m = dt2.build_sort_menu()
+        _has_reset = any(
+            "Tanpa Urutan" in a.text() and a.isEnabled()
+            for a in _m.actions())
+        check("R7d-1: action '✕ Tanpa Urutan' aktif (pernah di-sort)",
+              _has_reset)
+        if _has_reset:
+            _rst = next(a for a in _m.actions()
+                        if "Tanpa Urutan" in a.text())
+            _rst.trigger()
+            spin(20)
+        check("R7d: ✕ Tanpa Urutan — urutan asli + indikator −1 "
+              "+ can_restore_order False",
+              list(dt2.model_().dataframe.iloc[:, 1]) == _orig_qty
+              and hdr2.sortIndicatorSection() == -1
+              and not dt2.model_().can_restore_order(),
+              f"sec={hdr2.sortIndicatorSection()} "
+              f"qty={list(dt2.model_().dataframe.iloc[:, 1])} "
+              f"orig={_orig_qty}")
         dt2.model_().sort = _orig_sort
         dt2.model_().apply_default_order()
 

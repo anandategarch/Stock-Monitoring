@@ -837,7 +837,20 @@ class FilterHeader(QHeaderView):
         super().__init__(Qt.Orientation.Horizontal, table)
         self._table = table
         self.setSectionsMovable(False)
-        self.setSectionsClickable(True)
+        # v3.23.25 — PERMINTAAN USER "ketika aku klik header jangan aksi
+        # sort": seksi header NON-KLIKABLE. BUKAN sekadar memutus
+        # sinyal sectionClicked — QHeaderView sendiri mem-FLIP indikator
+        # sort saat seksi diklik (terjadi WALAUI tabel
+        # setSortingEnabled(False) — bukti probe v3.23.25: klik kolom
+        # tetap mengubah indikator + men-sort via sortIndicatorChanged).
+        # clickable=False mematikan MESIN klik seksi Qt (indikator +
+        # highlight) SEPENUHNYA: klik area teks = netral total. Dua hal
+        # yang TETAP hidup: (1) zona funnel ⧩ — FilterHeader menangani
+        # press/release SEBELUM super() (tak tergantung klikable-seksi);
+        # (2) RESIZE kolom manual dgn drag tepi — mesin ResizeSection
+        # terpisah dari klikable-seksi (kontrak resize v3.23.7 utuh).
+        # Urut kini lewat tombol khusus ⇅ Urutkan (open_sort_menu).
+        self.setSectionsClickable(False)
         self.setMouseTracking(True)   # hover ikon funnel (tanpa drag)
         self._press_funnel = -1       # seksi funnel saat press aktif
         self._hover_funnel = -1       # seksi funnel yang di-hover
@@ -1077,6 +1090,14 @@ class DataTable(QTableView):
         # di-sort DUA KALI per klik) — sort TUNGGAL via _on_sort_changed;
         # klik pertama kolom baru = DESCENDING (parity Tk reverse=True;
         # dulu Qt default Ascending + komentar menyesatkan).
+        # v3.23.25 — PERMINTAAN USER "ketika aku klik header jangan aksi
+        # sort": KLIK HEADER KINI NETRAL — koneksi sectionClicked →
+        # _on_header_clicked DIHAPUS TOTAL (method-nya pun dibongkar).
+        # Sort kini HANYA lewat tombol khusus '⇅ Urutkan'
+        # (open_sort_menu — konsisten di semua tab) + tombol analisa ▲▼
+        # deviasi (sort_once). _on_sort_changed TETAP ter-wire: bila
+        # kode programatik men-set indikator TANPA blockSignals, sort
+        # tunggal tetap jalan (kontrak lama R5 test_ui_qt).
         self.setSortingEnabled(False)
         self.setAlternatingRowColors(True)
         self.setWordWrap(True)
@@ -1174,8 +1195,9 @@ class DataTable(QTableView):
         self._model.modelReset.connect(self._on_model_reset)
         self.horizontalHeader().sortIndicatorChanged.connect(
             self._on_sort_changed)
-        self.horizontalHeader().sectionClicked.connect(
-            self._on_header_clicked)
+        # v3.23.25 — sectionClicked TIDAK lagi di-wire ke sort (klik
+        # header = NETRAL; urut lewat tombol '⇅ Urutkan' — lihat
+        # open_sort_menu). sectionResized/vrange tetap ter-wire.
         self.horizontalHeader().sectionResized.connect(
             self._on_section_resized)
         # v3.23.7 — muncul/hilangnya scrollbar VERTIKAL mengubah lebar
@@ -1761,26 +1783,98 @@ class DataTable(QTableView):
                 self._auto_columns()
                 return
 
-    def _on_header_clicked(self, logical: int) -> None:
-        # Klik user: kolom BARU → DESC dulu (parity Tk); kolom sama →
-        # toggle arah. setSortIndicator memicu _on_sort_changed (sort
-        # TUNGGAL — auto-sort Qt dimatikan).
-        hdr = self.horizontalHeader()
-        if logical == self._last_sort_section:
-            order = (Qt.SortOrder.AscendingOrder
-                     if hdr.sortIndicatorOrder()
-                     == Qt.SortOrder.DescendingOrder
-                     else Qt.SortOrder.DescendingOrder)
-        else:
-            order = Qt.SortOrder.DescendingOrder
-        hdr.setSortIndicator(logical, order)
-
     def _on_sort_changed(self, logical: int, order) -> None:
-        # Sort TUNGGAL (auto-sort internal Qt dimatikan — audit 2-a#6)
+        # Sort TUNGGAL (auto-sort internal Qt dimatikan — audit 2-a#6).
+        # v3.23.25 — satu-satunya produsen programatik adalah kode yang
+        # men-set indikator tanpa blockSignals; klik header sudah NETRAL
+        # (penghapusan _on_header_clicked — permintaan user).
         if logical < 0:
             return
         self._last_sort_section = logical
         self._model.sort(logical, order)
+
+    def _clear_sort(self) -> None:
+        """v3.23.25 — pulihkan urutan asli + hapus indikator sort
+        (action '✕ Tanpa Urutan' menu ⇅ Urutkan)."""
+        self._model.apply_default_order()
+        hdr = self.horizontalHeader()
+        hdr.blockSignals(True)
+        try:
+            hdr.setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
+        finally:
+            hdr.blockSignals(False)
+        self._last_sort_section = -1
+
+    def build_sort_menu(self):
+        """v3.23.25 — BANGUN menu urut TANPA exec (dipisah dari
+        open_sort_menu supaya headless-testable — pola
+        _build_export_metrics_dialog v3.23.22: QMenu.exec tak bisa
+        di-patch dari Python di PySide6 — method builtin Shiboken).
+
+        Kontrak arah (parity perilaku klik-header lama — dipelajari
+        user: klik pertama kolom BARU = TURUN dulu):
+          • kolom BARU → DESC (▼ Turun: angka terbesar / Z-A)
+          • kolom SAMA (klik ulang) → toggle arah (▼↔▲)
+          • '✕ Tanpa Urutan' → apply_default_order + indikator −1
+            (aktif hanya bila pernah di-sort — model.can_restore_order)
+        Panah pada label action = arah yang DITERAPKAN saat diklik
+        (kolom aktif menampilkan panah BERIKUTNYA = kebalik arah kini).
+        """
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu(self)
+        df = self._model.dataframe
+        if df is None or df.empty:
+            act = menu.addAction("(belum ada data)")
+            act.setEnabled(False)
+            return menu
+        hdr = self.horizontalHeader()
+        cur = hdr.sortIndicatorSection()
+        cur_order = hdr.sortIndicatorOrder()
+        title = menu.addAction("URUTKAN KOLOM")
+        title.setEnabled(False)
+        menu.addSeparator()
+        for name in self._menu_column_names():
+            i = list(df.columns).index(name)
+            disp = str(self._model.headerData(
+                i, Qt.Orientation.Horizontal,
+                Qt.ItemDataRole.DisplayRole) or name)
+            if i == cur and cur >= 0:
+                # kolom sama → TOGGLE (panah = kebalik arah kini)
+                nxt = (Qt.SortOrder.AscendingOrder
+                       if cur_order == Qt.SortOrder.DescendingOrder
+                       else Qt.SortOrder.DescendingOrder)
+            else:
+                # kolom baru → TURUN dulu (parity klik-header lama)
+                nxt = Qt.SortOrder.DescendingOrder
+            arrow = ("▲" if nxt == Qt.SortOrder.AscendingOrder
+                     else "▼")
+            act = menu.addAction(f"{arrow}  {disp}")
+            act.setToolTip(
+                "Urut " + ("naik" if nxt == Qt.SortOrder.AscendingOrder
+                           else "turun")
+                + " berdasar kolom ini; klik kolom sama lagi = "
+                  "balik arah")
+            # closure per-action (bukan menu.exec return) — aman
+            # terhadap menu dibuka ulang & headless test.
+            act.triggered.connect(
+                lambda _=False, i=i, nxt=nxt: self.sort_once(i, nxt))
+        menu.addSeparator()
+        act_reset = menu.addAction("✕ Tanpa Urutan (urutan asli)")
+        act_reset.setEnabled(self._model.can_restore_order())
+        act_reset.triggered.connect(lambda: self._clear_sort())
+        return menu
+
+    def open_sort_menu(self, btn=None) -> None:
+        """v3.23.25 — menu urut EKSPLISIT (pengganti klik-header-sort
+        yang dihapus per permintaan user: "sediakan tombol sort khusus
+        aja"). Menu dibangun oleh build_sort_menu (dipisah utk test)."""
+        menu = self.build_sort_menu()
+        if btn is not None:
+            target = btn.mapToGlobal(btn.rect().bottomLeft())
+        else:
+            from PySide6.QtGui import QCursor
+            target = QCursor.pos()
+        menu.exec(target)
 
     def sort_once(self, logical: int, order) -> None:
         """Sort programatik TUNGGAL (set indikator tanpa memicu handler
@@ -2346,6 +2440,49 @@ def make_column_menu_button(table: DataTable | Callable[[], DataTable],
     return btn
 
 
+def make_sort_menu_button(table: DataTable | Callable[[], DataTable],
+                          text: str = "⇅ Urutkan",
+                          parent=None) -> QPushButton:
+    """v3.23.25 — tombol urut EKSPLISIT utk toolbar tabel (permintaan
+    user: klik header JANGAN sort — sediakan tombol sort khusus).
+
+    Membuka DataTable.open_sort_menu: pilih kolom (klik kolom baru =
+    Turun dulu; kolom sama = balik arah) + '✕ Tanpa Urutan' (urutan
+    asli). ``table`` boleh objek ATAU callable zero-arg (pola
+    make_column_menu_button — tombol dibuat sebelum tabel)."""
+    btn = QPushButton(text, parent)
+    btn.setToolTip(
+        "Urutkan tabel per kolom — klik kolom baru = Turun (▼ angka "
+        "terbesar / Z-A) dulu; klik kolom sama lagi = balik arah; "
+        "✕ Tanpa Urutan = urutan asli. Klik header tabel TIDAK lagi "
+        "mengurutkan (v3.23.25)")
+    getter = table if callable(table) else (lambda: table)
+    btn.clicked.connect(lambda: getter().open_sort_menu(btn))
+    return btn
+
+
+def make_find_button(
+        table: DataTable | list[DataTable] | Callable[[], object],
+        text: str = "🔍 Cari", parent=None) -> QPushButton:
+    """v3.23.25 — tombol cari generik utk toolbar tabel (konsistensi
+    SEMUA tab — dulu hanya Deviasi GR/PCS + Radar yang punya).
+
+    ``table`` boleh objek DataTable, LIST tabel (pencarian gabungan —
+    mis. pivot: pane nama + pane matriks), ATAU callable zero-arg
+    yang mengembalikan salah satu bentuk itu."""
+    btn = QPushButton(text, parent)
+    btn.setToolTip(
+        "Cari teks di tabel (Enter = loncat ke cocok berikutnya). "
+        "Pencarian mengabaikan kolom yang disembunyikan")
+    getter = table if callable(table) else (lambda: table)
+
+    def _open():
+        open_table_find(getter())
+
+    btn.clicked.connect(lambda: _open())
+    return btn
+
+
 # ============================================================
 # KPI + kontrol
 # ============================================================
@@ -2396,12 +2533,19 @@ def make_log_console(parent=None) -> LogConsole:
 
 class TableFindPopup(QWidget):
     """Cari dalam tabel (Ctrl+F) — non-modal, anchored (parity Tk
-    TreeFindPopup: highlight + Enter/Shift+Enter navigasi)."""
+    TreeFindPopup: highlight + Enter/Shift+Enter navigasi).
 
-    def __init__(self, table: DataTable, parent=None) -> None:
+    v3.23.25 — mendukung BANYAK tabel sekaligus (list): match
+    dikumpulkan dari semua tabel terlihat (pivot: pane nama + pane
+    matriks); navigasi berpindah antar tabel otomatis."""
+
+    def __init__(self, tables, parent=None) -> None:
+        # tables: DataTable ATAU list[DataTable] (backward-compat).
         super().__init__(parent, Qt.WindowType.Tool
                          | Qt.WindowType.FramelessWindowHint)
-        self._table = table
+        self._tables = (list(tables) if isinstance(tables, (list, tuple))
+                        else [tables])
+        self._table = self._tables[0]   # attr lama (anchor popup)
         self.setFixedWidth(320)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 8, 8, 8)
@@ -2414,7 +2558,7 @@ class TableFindPopup(QWidget):
         lay.addWidget(self._lbl)
         self._edit.textChanged.connect(self._search)
         self._edit.returnPressed.connect(self._next)
-        self._matches: list[QModelIndex] = []
+        self._matches: list[tuple[DataTable, QModelIndex]] = []
         self._pos = -1
 
     def start(self) -> None:
@@ -2430,16 +2574,19 @@ class TableFindPopup(QWidget):
         if not q:
             self._lbl.setText("")
             return
-        model = self._table.model_()
-        df = model.dataframe
-        for r in range(len(df)):
-            for c in range(len(df.columns)):
-                if self._table.isColumnHidden(c):
-                    continue
-                if q in model.text_at(r, c).lower():
-                    self._matches.append(model.index(r, c))
-                    if len(self._matches) >= 5000:
-                        break
+        for table in self._tables:
+            model = table.model_()
+            df = model.dataframe
+            for r in range(len(df)):
+                for c in range(len(df.columns)):
+                    if table.isColumnHidden(c):
+                        continue
+                    if q in model.text_at(r, c).lower():
+                        self._matches.append((table, model.index(r, c)))
+                        if len(self._matches) >= 5000:
+                            break
+                if len(self._matches) >= 5000:
+                    break
             if len(self._matches) >= 5000:
                 break
         self._lbl.setText(f"{len(self._matches)} cocok")
@@ -2450,18 +2597,28 @@ class TableFindPopup(QWidget):
         if not self._matches:
             return
         self._pos = (self._pos + 1) % len(self._matches)
-        idx = self._matches[self._pos]
-        self._table.setCurrentIndex(idx)
-        self._table.scrollTo(idx)
+        table, idx = self._matches[self._pos]
+        table.setCurrentIndex(idx)
+        table.scrollTo(idx)
         self._lbl.setText(f"{self._pos + 1}/{len(self._matches)}")
 
 
-def open_table_find(table: DataTable) -> TableFindPopup:
-    """Buka popup cari utk tabel (buat bila belum ada)."""
-    popup = getattr(table, "_find_popup", None)
+def open_table_find(table) -> TableFindPopup:
+    """Buka popup cari utk tabel (buat bila belum ada).
+
+    v3.23.25 — ``table`` boleh DataTable ATAU list[DataTable]
+    (pencarian gabungan multi-pane, mis. pivot). Popup di-anchor &
+    di-reuse di tabel PERTAMA list."""
+    tables = (list(table) if isinstance(table, (list, tuple))
+              else [table])
+    popup = getattr(tables[0], "_find_popup", None)
     if popup is None:
-        popup = TableFindPopup(table)
-        table._find_popup = popup
+        popup = TableFindPopup(tables)
+        tables[0]._find_popup = popup
+    else:
+        # refresh target (mis. view di-recreate); anchor tetap tabel 0
+        popup._tables = tables
+        popup._table = tables[0]
     popup.start()
     return popup
 

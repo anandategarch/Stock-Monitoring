@@ -56,6 +56,7 @@ from ..widgets import (
     icon_header,
     info_box,
     make_column_menu_button,
+    make_find_button,
     warn_box,
 )
 
@@ -264,6 +265,13 @@ class PivotViewQt(QWidget):
         self._btn_export.clicked.connect(self._on_export)
         tb.addWidget(self._btn_cols)
         tb.addWidget(self._btn_fit)
+        # v3.23.25 — tombol cari (konsistensi SEMUA tab): pencarian
+        # GABUNGAN dua pane freeze (nama barang/metrik + matriks nilai)
+        # lewat open_table_find(list). Pivot sengaja TANPA tombol urut:
+        # sorting satu pane memutus korespondensi baris nama↔nilai
+        # (kontrak lama utuh — dan klik header kini NETRAL juga di sini).
+        tb.addWidget(make_find_button(
+            lambda: [self._tbl_name, self._tbl_main]))
         tb.addWidget(self._prog)
         tb.addWidget(self._lbl_busy)
         tb.addWidget(self._btn_export)
