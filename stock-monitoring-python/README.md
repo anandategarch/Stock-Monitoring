@@ -4,12 +4,12 @@ Aplikasi desktop untuk monitoring stok resto. Porting pipeline Power Query M (1.
 
 > **UI PRODUKSI = PySide6** (sejak v3.22.0): `MULAI.bat` → `pythonw -m src.ui_qt`; build EXE PyInstaller entry Qt. **UI Tkinter lama tetap hidup HANYA sebagai referensi pengujian regresi** (`python -m src.ui`) — bukan jalur produksi.
 >
-> **Versi terkini: v3.23.24** — riwayat lengkap: [CHANGELOG.md](CHANGELOG.md)
+> **Versi terkini: v3.23.25** — riwayat lengkap: [CHANGELOG.md](CHANGELOG.md)
 
 ## Fitur Utama
 
 - **Pipeline end-to-end** dari 14 sumber Excel (Rekap Mentah, 22.05, 42.15, 32.24, 42.05, 9901, 42.17 Saldo Awal & Sistem, 41.09 Harga, 32.43 Rincian PO, DBS Kategori) → 892k+ baris append1 terstruktur
-- **10 tab analisa** dengan tabel interaktif (sort, filter ⧩, multi-select, copy Excel-style, auto-fit, layar penuh)
+- **10 tab analisa** dengan tabel interaktif (tombol urut ⇅, filter ⧩, tombol cari 🔍 di semua tab, multi-select, copy Excel-style, auto-fit, layar penuh)
 - **Analisa deviasi otomatis** — kolom CEK dengan 14 label anomali (Promix 04, RI Balancing, **Tanpa Sistem** (v3.20.0; v3.20.1 fix: hanya bila Saldo SO rekap **ADA & ≠ 0** — SO rekap 0 = saldo kosong, TIDAK lagi memicu label apapun nilai Sistemnya, 0 maupun > 0; v3.20.2 fix: gap sistem kini DUA bentuk — pasangan tak ada di peta 42.17 **atau ADA di peta tapi saldo sistem 42.17 = 0** (keep_zero, kasus SBYDAR MIKA/CUP DIPPING: SO 24.916 nyata & sistem 0) — sistem bilang stok KOSONG padahal fisik ada = sistem tak memiliki saldo barang itu; di-peta saldo > 0 → bukan label; v3.23.18 fix: gap **SIMETRIS DUA ARAH** — saldo sistem 42.17 ADA (≠ 0) & **saldo kolom H TIDAK ADA** (SO rekap H kosong '-' — tak direkam maupun terekam 0) ikut ber-label: satu sisi bersaldo nyata & sisi lain kosong → "Tanpa Sistem" terpicu ke arah mana pun; batas v3.20.1 utuh — pasangan TAK di-peta / di-peta 0 & kolom H 0 → tetap tanpa label, di-peta ≠ 0 & SO ≠ 0 → tetap tanpa label), Kosong (AKTIF), Non Aktif (Masih Stok), Beda Tanggal, Hitung Manual, Hilang dari Pencatatan, Turun Drastis + varian SO Tidak Diinput, Naik Drastis, Shift Deviasi, ACR to BOM, BOM 0) + segmen COM Tinggi/Rendah per satuan, Beda dari Resto Lain, Potensi PO belum dibuat, analisa lalu-kini berbasis Qty
 - **Kolom Rank per grup Nama Barang (v3.20.1)** — pengganti kolom `SO_H+2`/"SO 27" (posisi sama, antara In_H+1 & Sistem): peringkat resto dalam grup Nama Barang by **|Deviasi|** — mis. TGRGEL |2500| → Rank 1, MLGPAR |1230| → Rank 2; ikat berbagi peringkat (`1,1,3` — pola sheet asli 13,13,13,16), Deviasi 0 = tanpa peringkat `-`; per-tab GR/PCS terpisah; rank stabil tak ikut filter; data SO 2-hari-setelah-H tetap hidup internal utk snapshot follow-up
 - **Mode tampilan CEK Ringkas (v3.20.0)** — sel kolom Cek = label utama + badge `+n` jumlah temuan lain (mis. `Turun Drastis +2`) — jawaban atas teks gabungan 1 baris yang terlalu panjang (150–200 karakter vs lebar kolom ~30); detail lengkap tetap hidup: hover tooltip (teks utuh), popup double-click kartu **TEMUAN CEK** satu baris per temuan ber-warna palet label, tombol toggle `CEK: Ringkas/Lengkap` di toolbar (dibagi tab 📦/🧩 + persist); sort/filter/snapshot tetap baca teks mentah di kedua mode
@@ -65,7 +65,7 @@ Aplikasi desktop untuk monitoring stok resto. Porting pipeline Power Query M (1.
 
 ## Interaksi Tabel (semua tab)
 
-- **Klik judul kolom** = sort · **ikon ⧩** = filter (daftar nilai = hanya data yang ada)
+- **Klik header = NETRAL** (v3.23.25 — tidak lagi mengurutkan) · urut lewat tombol **⇅ Urutkan** (pilih kolom: baru = ▼ Turun dulu, kolom sama = balik arah; ✕ Tanpa Urutan = urutan asli) · **ikon ⧩** = filter (daftar nilai = hanya data yang ada) · **🔍 Cari** = cari teks di tabel (pivot: gabungan pane nama + matriks)
 - **Multi-select**: Ctrl+Klik / Shift+Klik / Ctrl+A · **Ctrl+C** salin (tab-separated → paste ke Excel)
 - **Seleksi sel ala Excel**: klik → jangkar, drag/Shift+klik → blok; Ctrl+C menyalin sel ter-highlight
 - **Klik-kanan judul** = sembunyikan/auto-fit kolom; tombol Layar Penuh · Perbesar Tabel · Kolom · Auto-Fit

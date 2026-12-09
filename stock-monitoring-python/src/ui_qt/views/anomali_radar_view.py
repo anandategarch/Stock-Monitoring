@@ -48,7 +48,8 @@ from ..widgets import (
     install_iid_tooltip,
     make_busy_indicator,
     make_column_menu_button,
-    open_table_find,
+    make_find_button,
+    make_sort_menu_button,
 )
 from .common import payload_to_df
 
@@ -165,9 +166,13 @@ class AnomaliRadarViewQt(QWidget):
         btn_reset = QPushButton("✕ Reset Filter")
         btn_reset.clicked.connect(self._reset_filter)
         row.addWidget(btn_reset)
-        self._btn_find = QPushButton("🔍 Cari")
-        self._btn_find.clicked.connect(lambda: open_table_find(self._table))
+        # v3.23.25 — 🔍 Cari kini via factory bersama make_find_button
+        # (satu sumber utk SEMUA tab — dulu tombol inline di sini).
+        self._btn_find = make_find_button(lambda: self._table)
         row.addWidget(self._btn_find)
+        # v3.23.25 — tombol urut EKSPLISIT (klik header JANGAN sort —
+        # permintaan user; sort kini lewat tombol khusus ini).
+        row.addWidget(make_sort_menu_button(lambda: self._table))
         row.addWidget(make_column_menu_button(lambda: self._table))
         # v3.23.20 — indikator lokal saat deteksi anomali berjalan
         # (deep audit loading SEMUA tab compute — pola v3.23.7 §5).

@@ -51,6 +51,8 @@ from ..widgets import (
     icon_header,
     info_box,
     make_column_menu_button,
+    make_find_button,
+    make_sort_menu_button,
     warn_box,
 )
 from .common import payload_to_df
@@ -114,6 +116,10 @@ class FollowUpViewQt(QWidget):
         self._btn_clear.clicked.connect(self._on_clear)
         row.addWidget(self._btn_clear)
         row.addWidget(make_column_menu_button(lambda: self._table))
+        # v3.23.25 — tombol urut EKSPLISIT (klik header JANGAN sort)
+        # + tombol cari (konsistensi SEMUA tab — dulu hanya Deviasi/Radar).
+        row.addWidget(make_sort_menu_button(lambda: self._table))
+        row.addWidget(make_find_button(lambda: self._table))
         cl.addLayout(row)
         self._table = DataTable()
         model = self._table.model_()

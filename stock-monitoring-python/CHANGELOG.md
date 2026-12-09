@@ -3,6 +3,32 @@
 Versi kanonik: `APP_VERSION` di `src/version.py` — sumber tunggal netral yang dibaca UI Qt, banner pipeline, dan version-stamping EXE (dipindah dari `src/ui/app.py` pada v3.22.0; riwayat pemindahan: entri v3.22.0 di bawah).
 Riwayat lengkap per-commit: `git log --oneline`.
 
+## v3.23.25 — KLIK HEADER NETRAL · TOMBOL URTUT KHUSUS "⇅ Urutkan" · 🔍 CARI SEMUA TAB
+
+User: *"ketika aku klik header jangan aksi sort dong, sediakan tombol sort khusus aja dan bisa gak tombol cari diterapkan di semua tab biar konsisten"*.
+
+**(1) KLIK HEADER TIDAK LAGI MENGURUTKAN — 3 lapis (bukan sekadar lepas sinyal):**
+- **(a)** Koneksi `sectionClicked → _on_header_clicked` DIHAPUS + method `_on_header_clicked` dibongkar total (dead code — disiplin v3.23.23).
+- **(b)** **AKAR YANG TERLEWAT — `FilterHeader.setSectionsClickable(False)`:** bukti probe v3.23.25 (tabel standalone, klik mouse area teks): WALAUI `setSortingEnabled(False)`, **QHeaderView SENDIRI mem-FLIP indikator sort saat seksi diklik** → `sortIndicatorChanged` → `_on_sort_changed` (yang memang harus tetap ter-wire utk sort programatik) → tabel TERURUT diam-diam. Memutus sinyal `sectionClicked` saja TIDAK cukup. `clickable=False` mematikan mesin klik seksi Qt (flip indikator + highlight) SEPENUHNYA — klik area teks = netral total.
+- **(c)** Yang TETAP hidup: zona funnel ⧩ (FilterHeader menangani press/release SEBELUM `super()` — tak tergantung klikable-seksi; bukti probe: klik funnel = popup terbuka 1×, sort 0×), RESIZE kolom manual drag tepi (mesin ResizeSection terpisah — bukti probe: drag tepi 466→480px; kontrak resize manual v3.23.7 utuh), sort programatik (`setSortIndicator` → sort tunggal `_on_sort_changed` — kontrak R5 test_ui_qt utuh; `sort_once` tombol analisa ▲▼).
+- Test kontrak BARU: test_sort_find_v32325 §N (mouse press+release NYATA area teks pada tabel deviasi ber-funnel: urutan + indikator + `model.sort` 0 panggilan; klik ulang juga netral) · test_header_ux_perf K4 (diganti kontrak baru — dulu assert sort jalan) · test_ui_qt R6b (emit `sectionClicked` nyata = tak ada sort).
+
+**(2) TOMBOL URTUT KHUSUS "⇅ Urutkan"** (`DataTable.build_sort_menu` + `open_sort_menu`; factory `make_sort_menu_button` — pola `make_column_menu_button`, objek/callable):
+- **Kontrak arah = parity klik-header lama** (dipelajari user): kolom BARU → **▼ Turun dulu** (angka terbesar / Z-A); kolom SAMA (klik ulang) → **balik arah** ▼↔▲. Panah pada label action = arah yang DITERAPKAN saat diklik (kolom aktif menampilkan panah BERIKUTNYA — kebalik arah kini; indikator panah header menunjukkan arah AKTIF).
+- **"✕ Tanpa Urutan (urutan asli)"** — `apply_default_order` + indikator −1; **MATI sebelum pernah sort** (helper model BARU `can_restore_order()` — mirror guard `apply_default_order`); tabel kosong → "(belum ada data)".
+- **Dipasang di semua tab yang mengizinkan sort:** 📦 Deviasi GR · 🧩 PCS · 🚨 Radar · ☑ Follow Up · 📤 Rekap Selisih IN · 💰 Nominal ×3 sub-tab (Per Resto / Tanpa Harga / Saldo Minus) · ⚙️ Config (daftar kategori).
+- **Sengaja TANPA tombol urut** (kontrak struktural lama dijaga + didokumentasikan di tooltip kode): 🧮 **Pivot** — sort satu pane memutus korespondensi baris nama↔nilai (freeze-pane; klik-header lama JUGA bug diam-diam di sini — kini mati) · 🛒 **Rincian PO** — sorting flat memecah hierarki parent/anak · 🚀 **Proses** — tanpa tabel data. Leaderboard SKOR RESTO (Selisih IN) juga tanpa (tabel 190px, klik-baris = fokus).
+- **Builder dipisah dari exec** (`build_sort_menu` — pola `_build_export_metrics_dialog` v3.23.22): QMenu.exec TIDAK bisa di-patch dari Python di PySide6 (method builtin Shiboken — bukti probe: patch class tak menghalangi exec modal asli) → test membangun menu via builder + memicu action programatik (closure per-action).
+
+**(3) 🔍 CARI DI SEMUA TAB (konsistensi)** — dulu hanya 📦/🧩 Deviasi + 🚨 Radar:
+- **Ditambah:** ☑ Follow Up · 📤 Rekap Selisih IN · 💰 Nominal ×3 sub-tab · 🛒 Rincian PO · ⚙️ Config (daftar kategori — berdampingan dgn QLineEdit filter live, dua mekanisme beda tujuan) · 🧮 **Pivot**. 🚀 Proses tanpa tabel data (by design).
+- **`TableFindPopup` MULTI-TABEL** (generalisasi backward-compat): `open_table_find` kini menerima `DataTable` ATAU `list[DataTable]` — **pivot mencari GABUNGAN dua pane** (pane nama barang/metrik + pane matriks nilai): match dikumpulkan lintas pane, Enter menavigasi & mendarat di tabel yang benar; popup di-REUSE (anchor tabel pertama; target tabel diperbarui tiap panggilan). Pencarian tetap skip kolom tersembunyi (termasuk `__iid` internal).
+- Factory `make_find_button` (objek / list / callable — pola kolom) + tombol Deviasi/Radar yang lama kini via factory sama (satu sumber).
+
+**(4) TOMBOL ANALISA ▲▼ DEVIASI tak tersentuh** (`sort_once` path utuh — §Z test_sort_find_v32325: tombol ada + klik tanpa error).
+
+**VERIFIKASI:** test_sort_find_v32325 **BARU 41 PASS/0 FAIL** (§A mock 923 baris · §N netralitas klik header mouse-nyata · §S kontrak menu 5 cek · §T tombol ⇅ 10 tab (7 ada + 3 by-design tanpa) · §F tombol 🔍 10 tab (9 ada + proses tanpa) · §P popup 6 cek (tunggal/multi-pane/reuse/hidden/klik-tombol) · §Z analisa · §B factory) · test_ui_qt **78/0** (R5 sort-tunggal programatik UTUH; R6b klik header netral; R6c kolom baru ▼ B3,B2,B1; R7c toggle ▲ B1,B2,B3; R7d ✕ Tanpa Urutan pulih urutan asli + indikator −1 + can_restore False) · test_header_ux_perf **34/0** (K4 kontrak baru: klik area teks NETRAL; §K funnel utuh) · test_funnel 87/0 · test_filter_qt 39/0 · test_filter_deep 54/0 · test_actions 27/0 · test_ui_layout 22/0 · test_zoom_fit 38/0 · test_uiux_audit 21/0 · test_setup_nominal 25/0 · test_mock LULUS · test_perf_parity 104/0 · test_calc_audit 71/0 · test_engine_parity 23/0 · test_ui_redesign **1818/0 efektif** (2 gagal zoom-Tk `v3.9.50`+`2a-03` = PRE-EXISTING sandbox ini — pristine v3.23.24 dijalankan ulang di sandbox yang sama gagal TEPAT 2 cek itu (Tk font metric lokal ≠ runner CI); CI GitHub tetap gate hijau 1820/0; §76l README ROOT headline kini = v3.23.25) · ruff == baseline · py_compile + compileall bersih.
+
 ## v3.23.24 — DEEP AUDIT FIX (6): BASELINE GROWTH STABIL TEPI KIRI · PREFIX≠TAHUN · KARTU STATUS=LOADER · INCLUDE METRIK (PROVENANCE EXPORT) · RACE MODAL · TAHUN DI DIAGNOSTIK TK
 
 Deep audit menyeluruh (3 review paralel: growth basis / triple-fix user v3.23.23 / export pivot filter) atas v3.23.21–v3.23.23 + battery 15 suite → **6 fix** (2 risiko perilaku + 1 risiko diagnostik + 1 gap provenance + 1 race + 1 konsistensi):

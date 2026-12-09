@@ -152,6 +152,12 @@
 # senyap.
 "test_setup_nominal_v32313.py" = ["BLE001", "S110"]
 
+# test_sort_find_v32325.py (regresi klik header netral + tombol ⇅ Urutkan
+# + 🔍 Cari semua tab v3.23.25) — gaya sama dengan suite UI lain:
+# harness defensif melaporkan cek FAIL dgn detail; guard best-effort
+# (bootstrap glvnd / klik tombol analisa ▲▼) senyap.
+"test_sort_find_v32325.py" = ["BLE001", "S110"]
+
 # tools/probe_nominal_v32313.py (bukti programatik v3.23.13 — kolom
 # Nominal Deviasi GR/PCS pra/pasca fix) — gaya sama: guard best-effort
 # (bootstrap glvnd) senyap supaya probe tetap menghasilkan bukti.

@@ -574,6 +574,14 @@ class StockDataFrameModel(QAbstractTableModel):
         self.set_dataframe(self._src_df)
         self._src_df = None
 
+    def can_restore_order(self) -> bool:
+        """v3.23.25 — apakah urutan asli tersedia utk dipulihkan.
+
+        Dipakai action '✕ Tanpa Urutan' menu ⇅ Urutkan (open_sort_menu):
+        tombol hanya AKTIF bila tabel pernah di-sort (ada snapshot _src_df
+        dari sort pertama). Mirror guard apply_default_order."""
+        return self._src_df is not None and self._src_df is not self._df
+
     def notify_column_changed(self, name: str) -> None:
         """Pembaruan SATU KOLOM tanpa reset model (parity Waste)."""
         if name in self._df.columns and len(self._df) > 0:

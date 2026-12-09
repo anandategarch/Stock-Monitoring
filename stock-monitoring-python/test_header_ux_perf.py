@@ -8,7 +8,9 @@ supaya perilaku baru tidak terulang mundur:
     press TIDAK membuka menu (fix popup tertutup instan oleh event
     release di luar popup — akar masalah "tombol filter tidak bisa
     diklik"), release membuka menu, sort TIDAK terpicu dari zona funnel,
-    klik area teks tetap sort normal, drag keluar zona = tidak apa-apa.
+    klik area teks NETRAL (v3.23.25 — klik header JANGAN sort; urut
+    lewat tombol khusus '⇅ Urutkan' open_sort_menu), drag keluar zona
+    = tidak apa-apa.
 §H  HEADER SATU SEL ALA EXCEL — zona ikon funnel ikut zoom, hit-test
     hidup di resize-manual sempit (gerbang 44px), kolom non-funnel tak
     punya zona, hover/leave tanpa error.
@@ -171,7 +173,11 @@ def main() -> int:
           hdr.sortIndicatorSection() == sort_before,
           f"sec={hdr.sortIndicatorSection()}")
 
-    # klik penuh (press+release) di AREA TEKS header → sort normal
+    # klik penuh (press+release) di AREA TEKS header → NETRAL
+    # (v3.23.25 — permintaan user "ketika aku klik header jangan aksi
+    # sort": koneksi sectionClicked→sort dihapus; urut lewat tombol
+    # khusus '⇅ Urutkan' — kontrak baru K4).
+    _order_before = list(tbl.model_().dataframe["Deviasi"])
     send_mouse(hdr.viewport(), QEvent.Type.MouseButtonPress,
                QPoint(hdr.sectionViewportPosition(col_resto) + 4,
                       hdr.height() // 2))
@@ -179,9 +185,12 @@ def main() -> int:
                QPoint(hdr.sectionViewportPosition(col_resto) + 4,
                       hdr.height() // 2))
     spin(app, 10)
-    check("K4: klik AREA TEKS header → sort tetap jalan normal",
-          hdr.sortIndicatorSection() == col_resto,
-          f"sec={hdr.sortIndicatorSection()}")
+    check("K4: klik AREA TEKS header NETRAL — TIDAK sort "
+          "(v3.23.25: urut lewat tombol ⇅ Urutkan)",
+          hdr.sortIndicatorSection() == sort_before
+          and list(tbl.model_().dataframe["Deviasi"]) == _order_before,
+          f"sec={hdr.sortIndicatorSection()} "
+          f"(sebelum={sort_before})")
 
     # press zona funnel → drag keluar → release di kolom lain:
     # tidak buka menu, tidak sort

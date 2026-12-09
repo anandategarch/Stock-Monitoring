@@ -51,6 +51,8 @@ from ..widgets import (
     info_box,
     make_busy_indicator,
     make_column_menu_button,
+    make_find_button,
+    make_sort_menu_button,
     warn_box,
 )
 from .common import payload_to_df
@@ -200,6 +202,12 @@ class InSelisihViewQt(QWidget):
                      self._table._auto_columns()))
         row.addWidget(self._btn_cols)
         row.addWidget(self._btn_fit)
+        # v3.23.25 — tombol urut EKSPLISIT (klik header JANGAN sort —
+        # permintaan user) + tombol cari (konsistensi SEMUA tab).
+        # Leaderboard SKOR RESTO sengaja TANPA tombol urut (tabel kecil
+        # 190px + klik-baris = fokus — urut tak dibutuhkan).
+        row.addWidget(make_sort_menu_button(lambda: self._table))
+        row.addWidget(make_find_button(lambda: self._table))
         # v3.23.20 — indikator lokal saat compute selisih berjalan
         # (user: "rekap selisih IN belum ada loading seperti tab
         # lainnya"; pola v3.23.7 task §5 pivot/deviasi).

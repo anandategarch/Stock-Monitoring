@@ -51,6 +51,8 @@ from ..widgets import (
     icon_header,
     make_busy_indicator,
     make_column_menu_button,
+    make_find_button,
+    make_sort_menu_button,
 )
 from .common import payload_to_df
 
@@ -175,6 +177,11 @@ class NominalViewQt(QWidget):
         btn1 = QPushButton("↔ Auto-Fit")
         btn1.clicked.connect(lambda: self._autofit(self._tbl1))
         r1.addWidget(btn1)
+        # v3.23.25 — tombol urut EKSPLISIT (klik header JANGAN sort —
+        # permintaan user) + tombol cari (konsistensi SEMUA tab) —
+        # dipasang per sub-tab (Per Resto / Tanpa Harga / Saldo Minus).
+        r1.addWidget(make_sort_menu_button(lambda: self._tbl1))
+        r1.addWidget(make_find_button(lambda: self._tbl1))
         # v3.23.20 — indikator lokal saat compute nominal berjalan
         # (deep audit loading SEMUA tab compute — pola v3.23.7 §5).
         # SATU worker menghitung TIGA sub-tab (resto/no-harga/minus) →
@@ -216,6 +223,9 @@ class NominalViewQt(QWidget):
         btn2 = QPushButton("↔ Auto-Fit")
         btn2.clicked.connect(lambda: self._autofit(self._tbl2))
         r2.addWidget(btn2)
+        # v3.23.25 — urut + cari per sub-tab (konsistensi v3.23.25).
+        r2.addWidget(make_sort_menu_button(lambda: self._tbl2))
+        r2.addWidget(make_find_button(lambda: self._tbl2))
         cl2.addLayout(r2)
         self._tbl2 = DataTable()
         self._tbl2.setup_header_filters(
@@ -249,6 +259,9 @@ class NominalViewQt(QWidget):
         btn3 = QPushButton("↔ Auto-Fit")
         btn3.clicked.connect(lambda: self._autofit(self._tbl3))
         r3.addWidget(btn3)
+        # v3.23.25 — urut + cari per sub-tab (konsistensi v3.23.25).
+        r3.addWidget(make_sort_menu_button(lambda: self._tbl3))
+        r3.addWidget(make_find_button(lambda: self._tbl3))
         cl3.addLayout(r3)
         self._tbl3 = DataTable()
         self._tbl3.double_clicked.connect(self._on_double_minus)
