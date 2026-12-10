@@ -120,6 +120,7 @@ jobs:
             test_uiux_audit_v32311.py test_filter_actions_v32312.py \
             test_sort_find_v32325.py test_filter_check_hl_v32326.py \
             test_followup_so_v32327.py test_dbs_kategori_file_v32328.py \
+            test_deep_audit_v32329.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -217,6 +218,11 @@ jobs:
         timeout-minutes: 10
         run: |
           .venv/bin/python test_dbs_kategori_file_v32328.py
+
+      - name: 'Regression deep audit fix 2-c (v3.23.29 — separator mapping di-dalam reset: rowCount@modelReset baru bukan basi; kontrak formatter None = format default; filter user bertahan lintas re-run pipeline + validasi domain parity Tk: kategori/kolom/CEK stale tak dipasang 0-baris senyap; ✕ Reset tetap bersih)'
+        timeout-minutes: 10
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python test_deep_audit_v32329.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

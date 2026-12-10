@@ -141,6 +141,13 @@ echo "[test] menjalankan: $PY test_followup_so_v32327.py"
 # 'all' + self-heal; murni pandas+openpyxl — tanpa display)
 echo "[test] menjalankan: $PY test_dbs_kategori_file_v32328.py"
 "$PY" test_dbs_kategori_file_v32328.py || _rc=$?
+# v3.23.29 — suite deep audit fix 2-c (separator mapping DI DALAM
+# reset — rowCount@modelReset baru; kontrak formatter None = default
+# model; filter user bertahan lintas re-run pipeline + validasi
+# domain parity Tk — kategori/kolom/CEK stale tak dipasang 0-baris
+# senyap; ✕ Reset tetap bersih; sanity sort)
+echo "[test] menjalankan: $PY test_deep_audit_v32329.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_deep_audit_v32329.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

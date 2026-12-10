@@ -432,11 +432,23 @@ class StockDataFrameModel(QAbstractTableModel):
             return memo
         col_name = str(self._df.columns[col])
         value = self._cell_value(row, col)
+        # v3.23.29 — DEEP AUDIT FIX 2-c#7: kontrak formatter BARU —
+        # return None = "format DEFAULT model" (dulu str(None) = 'None'
+        # dan numerik non-CEK di-str() mentah tanpa fmt_id — formatter
+        # _cek_formatter deviasi terpasang MODEL-WIDE tapi kolom lain
+        # mem-bypass format default: None/NaN tampil 'None'/'nan', float
+        # '1.5' bukan '1,50'). Exception formatter → jalur default juga
+        # (dulu fallback str(value) — sama problema). Satu-satunya
+        # pemakai set_value_formatter = deviasi _cek_formatter (kolom
+        # CEK saja yang meng-override).
+        _custom = None
         if self._fmt_fn is not None:
             try:
-                text = str(self._fmt_fn(value, col_name))
+                _custom = self._fmt_fn(value, col_name)
             except Exception:
-                text = "" if value is None else str(value)
+                _custom = None
+        if _custom is not None:
+            text = str(_custom)
         elif value is None or (isinstance(value, float)
                                and math.isnan(value)) \
                 or value is pd.NA or value is pd.NaT or isinstance(value, (bool, np.bool_)):
@@ -560,12 +572,20 @@ class StockDataFrameModel(QAbstractTableModel):
         self._check_idx = None
         self._key_idx = None
         self._rebuild_snapshot()
-        self.endResetModel()
-        # v3.23.8 — mapping separator dibangun ulang untuk urutan baru
-        # (di dalam reset agar view tak melihat state setengah-jadi)
+        # v3.23.29 — DEEP AUDIT FIX 2-c#1 (HIGH): mapping separator
+        # dibangun ulang DI DALAM reset, SEBELUM endResetModel — dulu
+        # dipanggil SETELAH endResetModel: saat endResetModel view
+        # membaca rowCount() dari mapping LAMA (satu render basi), lalu
+        # _rebuild_separators mengubah mapping TANPA sinyal → tinggi
+        # header/scrollbar tertinggal SATU RENDER di belakang di SETIAP
+        # perubahan jumlah baris (filter/tanggal-H/refresh tab Deviasi
+        # GR/PCS): 110+ baris data BARU tak terlihat/tak terjangkau,
+        # atau baris hantu saat menyusut. Pola BENAR sudah dipakai
+        # sort() sejak v3.23.8 (build di dalam try—finally reset).
         self._rebuild_separators()
         self._record_cache = {}
         self._rowcolors_cache = {}
+        self.endResetModel()
 
     def apply_default_order(self) -> None:
         """Kembalikan urutan default (pola apply_default_order Waste)."""
