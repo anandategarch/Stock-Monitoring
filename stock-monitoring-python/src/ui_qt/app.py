@@ -318,8 +318,21 @@ class MainWindow(QMainWindow):
         try:
             resolved = self.ctx.followup_store.auto_resolve_pending(df)
             if resolved:
-                self.ctx.log(f"☑ Auto-resolve {len(resolved)} follow up "
-                             "yang deviasinya sudah normal")
+                # v3.23.27 — log per-baris (parity Tk _auto_resolve_
+                # followup): alasan kini bervariasi (deviasi hilang/0 /
+                # SALDO SO berbeda) — sebut jujur per baris.
+                self.ctx.log(
+                    f"☑ Auto-resolve {len(resolved)} follow up — "
+                    "kondisi selesai terpenuhi di data run ini "
+                    "(deviasi hilang/0 atau saldo SO berbeda):")
+                for fp, reason in resolved[:10]:
+                    snap = self.ctx.followup_store.rows.get(fp, {})
+                    self.ctx.log(
+                        f"  · {snap.get('resto', '?')} · "
+                        f"{snap.get('barang', '?')} — {reason}")
+                if len(resolved) > 10:
+                    self.ctx.log(
+                        f"  … dan {len(resolved) - 10} baris lainnya")
         except Exception:
             _LOG.debug("auto_resolve gagal", exc_info=True)
         # AUDIT FIX (parity Tk): pindah ke tab 🧮 Pivot setelah pipeline
