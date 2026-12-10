@@ -896,7 +896,20 @@ class StockDataFrameModel(QAbstractTableModel):
             self._src_df = self._df.copy(deep=False)
         try:
             col = self._df[name]
-            if name in self._sort_key_cols and \
+            if name == self._check_col and name in self._df.columns:
+                # v3.23.26 — kunci sort kolom ✓ (centang follow-up; menu
+                # ⇅ Urutkan kini menawarkan kolom ini — ▼ Turun = ☑
+                # lebih dulu): df menyimpan bool (payload_to_df /
+                # _render_rows); toleran string "☑"/"☐" (jalur payload
+                # lama) — dulu jatuh ke astype(str).lower() 'true'/
+                # 'false' yang kebetulan benar tapi rapuh repr pandas.
+                def _chk_key(v):
+                    if isinstance(v, (bool, np.bool_)):
+                        return bool(v)
+                    return str(v).strip() == "☑"
+
+                key = col.map(_chk_key)
+            elif name in self._sort_key_cols and \
                     self._sort_key_cols[name] in self._df.columns:
                 # v3.23.5 — kunci sort dari kolom bantu (CEK raw text)
                 key = self._df[

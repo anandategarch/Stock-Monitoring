@@ -3,6 +3,15 @@
 Versi kanonik: `APP_VERSION` di `src/version.py` — sumber tunggal netral yang dibaca UI Qt, banner pipeline, dan version-stamping EXE (dipindah dari `src/ui/app.py` pada v3.22.0; riwayat pemindahan: entri v3.22.0 di bawah).
 Riwayat lengkap per-commit: `git log --oneline`.
 
+## v3.23.26 — FILTER ✓ CENTANG + ★ RESTO HIGHLIGHT (tab 📦 Deviasi GR / 🧩 Deviasi PCS)
+
+Permintaan user: *"pada tab deviasi gr dan deviasi pcs bisa difilter mana yang udah aku centang dan mana yang aku belum centang dong atau bisa sort juga pada bagian itu. pada fitur highligt resto itu kan hanya mewarnai resto nya nah sekarang buat jadi bisa difilter juga dong pada tab devaisi pcs dan tab deviasi gr. Filter resto Highligth"*
+
+- **⧩ Filter kolom ✓ (status centang follow-up)** — kolom ✓ kini punya funnel ⧩ di header (dulu dikecualikan dari filter): popup menawarkan **☑ Sudah Dicentang / ☐ Belum Dicentang** + jumlah baris per status (data-driven — menghormati filter lain, AutoFilter Excel). Status centang dihitung dengan kontrak PERSIS loop render (`_fp_stable` + store + entri lama + pasangan → `_followup_check_mask`) — baris yang lolos filter = baris yang tampak ☑ di layar (WYSIWYG; ✓ bukan kolom pivot — status dihitung per-baris saat render). Auto-fit menjamin lebar kolom funnel ≥60px.
+- **⇅ Urutkan kolom ✓** — menu ⇅ Urutkan kini menawarkan **✓ Follow Up** (posisi pertama — parity posisi kolom di tabel; ▼ Turun dulu = ☑ di atas). Generik: berlaku di semua tabel ber-kolom ✓ (Deviasi GR/PCS, Radar, Follow Up). Kunci sort bool eksplisit di model (bukan string 'true'/'false' rapuh).
+- **★ Resto Highlight (filter)** — tombol toggle baru di kartu Filter (samping CEK ▾): aktif = tampilkan HANYA baris resto yang di-highlight (set kartu Highlight Resto tab ⚙️ Config); pewarnaan sel Resto amber tetap hidup. Normalisasi strip+upper PERSIS pewarnaan → WYSIWYG. Set highlight kosong → pesan jujur + petunjuk mengatur di tab ⚙️ Config.
+- Popup ⧩ nilai kolom LAIN mencerminkan kedua filter baru (`_filtered_pivot_st` parity `_prepare_rows`); ✕ Reset Filter melepas keduanya. Jalur Tk/test lama tak tersentuh (`st.get("resto_hl")` absen = tanpa filter; "✓" tak pernah masuk `col_sel` Tk).
+
 ## v3.23.25 — KLIK HEADER NETRAL · TOMBOL URTUT KHUSUS "⇅ Urutkan" · 🔍 CARI SEMUA TAB
 
 User: *"ketika aku klik header jangan aksi sort dong, sediakan tombol sort khusus aja dan bisa gak tombol cari diterapkan di semua tab biar konsisten"*.

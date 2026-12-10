@@ -162,3 +162,9 @@
 # Nominal Deviasi GR/PCS pra/pasca fix) — gaya sama: guard best-effort
 # (bootstrap glvnd) senyap supaya probe tetap menghasilkan bukti.
 "tools/probe_nominal_v32313.py" = ["BLE001", "S110"]
+
+# test_filter_check_hl_v32326.py (regresi filter kolom ✓ centang
+# follow-up + ★ resto highlight v3.23.26) — gaya sama dengan suite UI
+# lain: harness defensif melaporkan cek FAIL dgn detail; guard
+# best-effort (bootstrap glvnd / close window) senyap.
+"test_filter_check_hl_v32326.py" = ["BLE001", "S110"]
