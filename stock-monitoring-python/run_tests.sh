@@ -136,6 +136,11 @@ QT_QPA_PLATFORM=offscreen "$PY" test_filter_check_hl_v32326.py || _rc=$?
 # pandas — tanpa display)
 echo "[test] menjalankan: $PY test_followup_so_v32327.py"
 "$PY" test_followup_so_v32327.py || _rc=$?
+# v3.23.28 — suite master file DBS Kategori (baca SELEKSI file
+# 'DBS_KATEGORI' di folder '21. DBS Kategori' — exact/prefix/fallback
+# 'all' + self-heal; murni pandas+openpyxl — tanpa display)
+echo "[test] menjalankan: $PY test_dbs_kategori_file_v32328.py"
+"$PY" test_dbs_kategori_file_v32328.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

@@ -620,7 +620,8 @@ def fn_buka_sheet(file_path: str, sheet_name: str, header_row: int = 0,
 def fn_combine_folder(folder_path: str, sheet_name: str, header_row: int = 0,
                        raw: bool = False, add_name_col: bool = False,
                        ffill_cols: "list[str] | None" = None,
-                       stop_event=None) -> pd.DataFrame:
+                       stop_event=None,
+                       files: "list[str] | None" = None) -> pd.DataFrame:
     """
     Mirror M: fnCombineFolder(folderPath, sheetName, doPromote).
 
@@ -631,6 +632,14 @@ def fn_combine_folder(folder_path: str, sheet_name: str, header_row: int = 0,
 
     add_name_col: jika True, tambah kolom "Name" berisi nama file (basename).
                   Diperlukan untuk fnRekapMentah (NAMA RESTO dari file name).
+
+    files: v3.23.28 — list path file Excel EKSPLISIT (full path) untuk
+           DIPAKAI ALIH-ALIH listing folder — pemanggil yang sudah
+           memilih file sendiri (mis. master DBS Kategori kini hanya
+           file 'DBS_KATEGORI*' di folder '21. DBS Kategori' — file
+           lain/salinan/backup di folder sama tidak boleh ikut
+           menjumlahkan master). None (default) = listing semua Excel
+           di folder (perilaku lama).
 
     ffill_cols: v3.9.33 — AUDIT FIX (48-a): list nama kolom yang di-ffill
                 PER FILE sebelum concat. Nilai ber-pola grup header (mis.
@@ -651,7 +660,7 @@ def fn_combine_folder(folder_path: str, sheet_name: str, header_row: int = 0,
                 dari sini — cek kepala-loop sudah cukup (baca file tunggal
                 memang tak bisa dipotong di tengah).
     """
-    files = _list_excel_files(folder_path)
+    files = list(files) if files is not None else _list_excel_files(folder_path)
     if not files:
         return pd.DataFrame()
 
