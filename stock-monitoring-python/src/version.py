@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.27"  # v3.23.27 — AUTO-SELESAI FOLLOW UP ROUTE "SALDO SO BERBEDA": saldo SO (1.SO rekap Deviasi Weekly) revisi berbeda dari snapshot pada jendela H-2..H+2 → SELESAI otomatis (RADAR ikut; skip jujur ""/absen/T-2 h==1; jalur lama utuh — lihat CHANGELOG v3.23.27).
+APP_VERSION = "3.23.28"  # v3.23.28 — MASTER FILE DBS KATEGORI: folder '21. DBS Kategori' dibaca SELEKSI file 'DBS_KATEGORI' (sheet 'Sheet1') — exact → varian 'DBS_KATEGORI*' → fallback perilaku lama + self-heal; kolom STATUS → 'AKTIF/NON' kontrak lama (lihat CHANGELOG v3.23.28).
