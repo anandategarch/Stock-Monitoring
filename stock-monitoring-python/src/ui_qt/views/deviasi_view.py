@@ -48,6 +48,10 @@ from PySide6.QtWidgets import (
 )
 
 from src.business.cek_filter_base import TANPA_CEK, _cek_segments
+from src.business.deviasi_engine import (  # v3.23.26 — label ⧩ ✓
+    CHECK_FILTER_OFF,
+    CHECK_FILTER_ON,
+)
 from src.business.deviasi_engine import (
     DeviasiEngineMixin as TkDeviasi,  # v3.23.0 — engine murni (DECOUPLING P1)
 )
@@ -133,6 +137,13 @@ class DeviasiEngine:
     # v3.23.9 — varian MURNI (state eksplisit via dict) utk popup ⧩ Qt:
     # engine headless tidak punya _col_sel/_kategori_sel milik view Tk.
     _filtered_pivot_st = TkDeviasi._filtered_pivot_st
+    # v3.23.26 — filter kolom ✓ (status centang follow-up) + mask ☑:
+    # engine-adapter WAJIB me-bind kedua method mixin ini, jika tidak
+    # _prepare_rows/_filtered_pivot_st (ter-bind ke instance adapter)
+    # memanggil self._apply_check_state_filter / _followup_check_mask
+    # → AttributeError (ditemukan smoke E2E: popup ⧩ kolom ✓ crash).
+    _followup_check_mask = TkDeviasi._followup_check_mask
+    _apply_check_state_filter = TkDeviasi._apply_check_state_filter
     _default_h_from_data = TkDeviasi._default_h_from_data
     _col_display_name = TkDeviasi._col_display_name
     _legacy_fp_index = TkDeviasi._legacy_fp_index
@@ -562,6 +573,9 @@ class DeviasiViewQt(QWidget):
         self._worker = None
         self._running = False
         self._col_sel: dict[str, list | None] = {}
+        # v3.23.26 — filter ★ Resto Highlight (tombol kartu Filter):
+        # True = hanya baris ber-resto highlight (st["resto_hl"]).
+        self._hl_only: bool = False
         # v3.23.4 — cache nilai combo kategori (profil 900k: 86% waktu
         # filter refresh = string ops pandas 5,4jt elemen utk membangun
         # ulang nilai combo yang TIDAK berubah antar refresh).
@@ -678,6 +692,21 @@ class DeviasiViewQt(QWidget):
         self._cek_btn = CekFilterButton(
             self._on_cek_filter, labels_provider=self._cek_filter_labels)
         grid.addWidget(self._cek_btn)
+        # v3.23.26 — FILTER RESTO HIGHLIGHT (user: "pada fitur highlight
+        # resto itu kan hanya mewarnai resto nya nah sekarang buat jadi
+        # bisa difilter juga dong pada tab devaisi pcs dan tab deviasi
+        # gr. Filter resto Highligth"): toggle ★ = tampilkan HANYA
+        # baris ber-resto highlight (set kartu Highlight Resto tab ⚙️
+        # Config); pewarnaan sel Resto amber TETAP hidup (tak tersentuh).
+        self._btn_hl = QPushButton("★ Resto Highlight")
+        self._btn_hl.setCheckable(True)
+        self._btn_hl.setToolTip(
+            "Filter: tampilkan HANYA baris resto yang di-highlight "
+            "(set resto kartu 'Highlight Resto' tab ⚙️ Config — sel "
+            "Resto berlatar amber). Nonaktif = semua baris tampil, "
+            "highlight warna tetap hidup.")
+        self._btn_hl.toggled.connect(self._on_hl_toggle)
+        grid.addWidget(self._btn_hl)
         grid.addSpacing(10)
 
         grid.addWidget(QLabel("AMBANG ACR"))
@@ -824,8 +853,11 @@ class DeviasiViewQt(QWidget):
         self._refresh_legend()
 
     def _funnel_cols(self) -> set[str]:
-        return {c[0] for c in self.engine.COLUMNS
-                if c[0] not in ("✓",)}
+        # v3.23.26 — kolom ✓ (status centang follow-up) IKUT funnel ⧩
+        # (user: "bisa difilter mana yang udah aku centang dan mana
+        # yang aku belum centang"); auto-fit menjamin lebar kolom
+        # funnel ≥60px (dulu ✓ 34px — ikon funnel takkan muat).
+        return {c[0] for c in self.engine.COLUMNS}
 
     def _busy_on(self, text: str = "Menghitung…") -> None:
         """v3.23.7 — nyalakan indikator lokal (progress indeterminate
@@ -1337,6 +1369,10 @@ class DeviasiViewQt(QWidget):
             "kategori": self._kategori_sel,
             "aktif": self._aktif_sel,
             "cek": self._cek_sel,
+            # v3.23.26 — filter ★ Resto Highlight (tombol kartu Filter);
+            # engine membaca st.get("resto_hl") — absen/False = tanpa
+            # filter (jalur Tk/test lama tak tersentuh).
+            "resto_hl": bool(self._hl_only),
         }
 
     def _hf_values(self, col: str) -> list | None:
@@ -1358,6 +1394,23 @@ class DeviasiViewQt(QWidget):
         eng = self.engine
         if eng.data is None or eng.data.empty:
             return None
+        if col == "✓":
+            # v3.23.26 — popup ⧩ kolom ✓: DUA label status centang
+            # (bukan nilai kolom pivot — status ☑ dihitung saat render).
+            # exclude_col="✓" → kedua label dihitung TANPA filter ✓
+            # sendiri (AutoFilter Excel); filter LAIN tetap berlaku.
+            try:
+                fp = eng._filtered_pivot_st(self._filter_state(),
+                                            exclude_col="✓")
+            except Exception:
+                return None
+            if fp is None or fp.empty:
+                return []
+            _mask = eng._followup_check_mask(fp, self._filter_state())
+            n_on = int(_mask.sum())
+            n_all = len(_mask)          # ruff: len() sudah int
+            return [(CHECK_FILTER_ON, n_on),
+                    (CHECK_FILTER_OFF, n_all - n_on)]
         try:
             fp = eng._filtered_pivot_st(self._filter_state(),
                                         exclude_col=col)
@@ -1523,11 +1576,23 @@ class DeviasiViewQt(QWidget):
         self._col_sel[col] = values
         self._refresh()
 
+    def _on_hl_toggle(self, on: bool) -> None:
+        """v3.23.26 — toggle filter ★ Resto Highlight → st['resto_hl']."""
+        self._hl_only = bool(on)
+        self._refresh()
+
     def _hf_state(self, col: str):
         return self._col_sel.get(col)
 
     def _reset_filter(self) -> None:
         self._col_sel = {}
+        # v3.23.26 — reset juga filter ★ Resto Highlight (blockSignals:
+        # setChecked memicu toggled → _refresh ganda; _refresh di akhir
+        # _reset_filter yang menjalankan semuanya sekali).
+        self._hl_only = False
+        self._btn_hl.blockSignals(True)
+        self._btn_hl.setChecked(False)
+        self._btn_hl.blockSignals(False)
         self._kategori_sel = None
         self._aktif_sel = None
         self._cek_sel = None
@@ -1889,6 +1954,10 @@ class DeviasiViewQt(QWidget):
             "kategori": self._kategori_sel,
             "aktif": self._aktif_sel,
             "cek": sorted(self._cek_sel) if self._cek_sel else None,
+            # v3.23.26 — filter ★ Resto Highlight ikut snapshot
+            # (parity kolom lain); snapshot lama tanpa key → restore
+            # tak menyentuh toggle.
+            "resto_hl": bool(self._hl_only),
         }
 
     def restore_filter_state(self, state: dict) -> None:
@@ -1905,6 +1974,16 @@ class DeviasiViewQt(QWidget):
         if self._cek_sel:
             self._cek_btn._sel = set(self._cek_sel)
             self._cek_btn.setText(f"CEK ▾ ({len(self._cek_sel)})")
+        # v3.23.26 — pulihkan juga toggle ★ Resto Highlight (blockSignals:
+        # setChecked memicu toggled → _refresh ganda; pemanggil restore
+        # yang me-refresh). Snapshot lama tanpa key 'resto_hl' → toggle
+        # dibiarkan apa adanya.
+        _hl = state.get("resto_hl")
+        if _hl is not None:
+            self._hl_only = bool(_hl)
+            self._btn_hl.blockSignals(True)
+            self._btn_hl.setChecked(bool(_hl))
+            self._btn_hl.blockSignals(False)
         self._sync_controls()
         self._repopulate_kategori_combo()
 

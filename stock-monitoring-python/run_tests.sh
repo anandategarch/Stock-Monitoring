@@ -123,6 +123,13 @@ QT_QPA_PLATFORM=offscreen "$PY" test_funnel_click_all_tabs.py || _rc=$?
 # tooltip Info Config JSON penuh)
 echo "[test] menjalankan: $PY test_uiux_audit_v32311.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_uiux_audit_v32311.py || _rc=$?
+
+# v3.23.26 — suite filter ✓ follow-up + ★ highlight resto (popup ⧩
+# kolom cek dua label ☑ Sudah/☐ Belum Dicentang + WYSIWYG parity
+# engine + sort ⇅ kolom ✓ + filter ★ resto tab Deviasi GR/PCS +
+# ✕ Reset membersihkan ✓ + ★ sekaligus)
+echo "[test] menjalankan: $PY test_filter_check_hl_v32326.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_filter_check_hl_v32326.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

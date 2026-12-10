@@ -118,6 +118,7 @@ jobs:
             test_zoom_fit.py test_header_ux_perf.py \
             test_filter_column_deep.py test_funnel_click_all_tabs.py \
             test_uiux_audit_v32311.py test_filter_actions_v32312.py \
+            test_sort_find_v32325.py test_filter_check_hl_v32326.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -195,6 +196,16 @@ jobs:
         timeout-minutes: 12
         run: |
           QT_QPA_PLATFORM=offscreen .venv/bin/python test_setup_nominal_v32313.py
+
+      - name: Regression klik header netral + tombol ⇅ Urutkan + 🔍 Cari semua tab (v3.23.25 — klik header TIDAK lagi mengurutkan + menu ⇅ kolom baru ▼ Turun dulu/kolom sama balik arah/✕ Tanpa Urutan pulih urutan asli + tombol ⇅ & 🔍 di semua tab ber-tabel + popup cari multi-tabel Pivot + analisa ▲▼ tak tersentuh)
+        timeout-minutes: 12
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python test_sort_find_v32325.py
+
+      - name: Regression filter ✓ follow-up + ★ resto highlight (v3.23.26 — funnel ✓ ☑ Sudah/☐ Belum Dicentang + sort kolom ✓ + filter ★ Resto Highlight di tab Deviasi GR/PCS + kombinasi ✓+★ + ✕ Reset bersih keduanya + WYSIWYG parity engine)
+        timeout-minutes: 12
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python test_filter_check_hl_v32326.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

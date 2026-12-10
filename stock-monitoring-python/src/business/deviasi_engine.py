@@ -57,6 +57,15 @@ _LOG = logging.getLogger("stock_monitoring.deviasi")
 # (dulu import re + re.match inline per panggilan _col_display_name).
 _COL_H_RE = re.compile(r"^(.*)_H([+-]\d+)?$")
 
+# v3.23.26 — LABEL nilai filter ⧩ kolom ✓ (status centang follow-up;
+# user: "bisa difilter mana yang udah aku centang dan mana yang aku
+# belum centang ... atau bisa sort juga pada bagian itu"): ✓ BUKAN
+# kolom pivot (status ☑ dihitung per-baris saat render dari store) —
+# popup ⧩ menawarkan DUA label ini; engine mencocokkannya via
+# _apply_check_state_filter (mask _followup_check_mask).
+CHECK_FILTER_ON = "☑ Sudah Dicentang"
+CHECK_FILTER_OFF = "☐ Belum Dicentang"
+
 def _fmt_selisih_gap(v: float) -> str:
     """v3.11.7 — format selisih di atas median utk segmen "COM Tinggi":
     bertanda, ribuan '.', desimal ',' (gaya format analisa lalu→kini —
@@ -362,6 +371,78 @@ class DeviasiEngineMixin:
                     out.append(k)
         return out
 
+    # ------------------------------------------------------------------
+    # v3.23.26 — FILTER KOLOM ✓ (status centang follow-up) + RESTO
+    # HIGHLIGHT (user: "bisa difilter mana yang udah aku centang dan
+    # mana yang aku belum centang ... atau bisa sort juga pada bagian
+    # itu" + "pada fitur highlight resto itu kan hanya mewarnai resto
+    # nya nah sekarang buat jadi bisa difilter juga")
+    # ------------------------------------------------------------------
+    def _followup_check_mask(self, filtered, st) -> pd.Series:
+        """v3.23.26 — status ☑/☐ follow-up per baris pivot: True = baris
+        TAMPIL ☑ di tabel (WYSIWYG).
+
+        Kontrak PERSIS loop render ``_prepare_rows``: fingerprint stabil
+        ``_fp_stable(snap)`` + ``store.has(fp)`` + index entri lama
+        ``_legacy_fp_index`` + pencocokan PASANGAN ``_pair_matched_keys``
+        — baris yang lolos mask ini = baris ber-``CHECK_ON`` di payload
+        render. Tanpa store / store kosong → semua False (belum ada
+        yang dicentang)."""
+        store = self.store
+        n = len(filtered)
+        if store is None or n == 0:
+            return pd.Series([False] * n, index=filtered.index)
+        legacy_fp = self._legacy_fp_index()
+        pair_idx = self._pair_key_index()
+        asal = f"DEVIASI {self.satuan_mode}"
+        h = st["tanggal_h"]
+        raw = {c: filtered[c].to_numpy() for c in
+               ("Resto", "Nama Barang", "Satuan", "AKTIF/NON", "CEK")}
+        num = {c: pd.to_numeric(filtered[c], errors="coerce")
+               .fillna(0).to_numpy(dtype="float64")
+               for c in ("SO_H-2", "SO_H-1", "SO_H", "Sistem",
+                         "Deviasi", "SO_H+1", "SO_H+2", "Dev to BOM%")}
+        out = np.zeros(n, dtype=bool)
+        for i in range(n):
+            snap = {
+                "asal": asal,
+                "resto": str(raw["Resto"][i]),
+                "barang": str(raw["Nama Barang"][i]),
+                "satuan": str(raw["Satuan"][i]),
+                "aktif": str(raw["AKTIF/NON"][i]),
+                "h": h,
+                "so": float(num["SO_H"][i]),
+                "sistem": float(num["Sistem"][i]),
+                "deviasi": float(num["Deviasi"][i]),
+                "cek": _cek_segments(str(raw["CEK"][i]))[0].strip(),
+                "so_m2": float(num["SO_H-2"][i]),
+                "so_m1": float(num["SO_H-1"][i]),
+                "so_p1": float(num["SO_H+1"][i]),
+                "so_p2": float(num["SO_H+2"][i]),
+                "loss_bom": float(num["Dev to BOM%"][i]),
+            }
+            fp = self._fp_stable(snap)
+            if (store.has(fp) or fp in legacy_fp
+                    or bool(self._pair_matched_keys(snap, pair_idx))):
+                out[i] = True
+        return pd.Series(out, index=filtered.index)
+
+    def _apply_check_state_filter(self, filtered, st, sel):
+        """v3.23.26 — terapkan filter kolom ✓ (label CHECK_FILTER_ON /
+        CHECK_FILTER_OFF dari popup ⧩). Semantik parity funnel kolom
+        lain: seleksi kosong [] = 0 baris (disengaja); kedua label =
+        no-op (semua baris); label tak dikenal = 0 baris (jujur —
+        tidak ada nilai yang cocok)."""
+        want = {str(v) for v in (sel or ())}
+        want_on = CHECK_FILTER_ON in want
+        want_off = CHECK_FILTER_OFF in want
+        if want_on and want_off:
+            return filtered
+        if not (want_on or want_off):
+            return filtered.iloc[0:0]
+        mask = self._followup_check_mask(filtered, st)
+        return filtered[mask if want_on else ~mask]
+
     def _filtered_pivot(self, exclude_col: str | None = None):
         """v3.9.19 — baris pivot YANG TAMPIL SAAT INI (permintaan user:
         "isi filter harus menampilkan data yang ada aja bukan termasuk
@@ -505,6 +586,22 @@ class DeviasiEngineMixin:
             if col in filtered.columns:
                 fmt = self._format_col_series(col, filtered[col])
                 filtered = filtered[filter_disp_mask(fmt, sel)]
+        # v3.23.26 — filter resto highlight + kolom ✓ (PERSIS
+        # _prepare_rows — popup ⧩ kolom lain mencerminkan KEDUA filter;
+        # exclude_col='✓' = popup kolom ✓ menghitung nilai TANPA filter
+        # ✓ sendiri — AutoFilter Excel).
+        if st.get("resto_hl"):
+            _hl = self.resto_highlight
+            if _hl:
+                _ru = filtered["Resto"].astype(str).str.strip().str.upper()
+                filtered = filtered[_ru.isin(_hl)]
+            else:
+                filtered = filtered.iloc[0:0]
+        _chk_sel = (st.get("col_sel") or {}).get("✓")
+        if _chk_sel is not None and exclude_col != "✓" \
+                and not filtered.empty:
+            filtered = self._apply_check_state_filter(filtered, st,
+                                                      _chk_sel)
         return filtered
 
     def _cek_display_text(self, txt) -> str:
@@ -2026,6 +2123,41 @@ class DeviasiEngineMixin:
             if col in filtered.columns:
                 fmt = self._format_col_series(col, filtered[col])
                 filtered = filtered[filter_disp_mask(fmt, sel)]
+
+        # v3.23.26 — FILTER RESTO HIGHLIGHT (user: "pada fitur highlight
+        # resto itu kan hanya mewarnai resto nya nah sekarang buat jadi
+        # bisa difilter juga dong pada tab devaisi pcs dan tab deviasi
+        # gr"): st["resto_hl"] (tombol ★ Resto Highlight kartu Filter) →
+        # hanya baris ber-resto anggota self.resto_highlight (set kartu
+        # Highlight Resto tab ⚙️ Config — normalisasi strip+upper PERSIS
+        # pewarnaan sel Resto resto_khusus_cells → WYSIWYG: baris yang
+        # lolos = baris yang sel Resto-nya amber).
+        if st.get("resto_hl"):
+            _hl = self.resto_highlight
+            if not _hl:
+                return {"items": [], "kpi": (0, 0.0, 0),
+                        "status": ("Filter ★ Resto Highlight aktif — "
+                                   "belum ada resto highlight tersimpan; "
+                                   "pilih resto di tab ⚙️ Config kartu "
+                                   "'Highlight Resto' dulu.")}
+            _ru = filtered["Resto"].astype(str).str.strip().str.upper()
+            filtered = filtered[_ru.isin(_hl)]
+            if filtered.empty:
+                return {"items": [], "kpi": (0, 0.0, 0),
+                        "status": ("0 baris — tidak ada resto highlight ("
+                                   + ", ".join(sorted(_hl))
+                                   + ") pada data tab "
+                                   + ("GR" if self.satuan_mode == "GR"
+                                      else "PCS")
+                                   + " yang sedang difilter.")}
+        # v3.23.26 — FILTER KOLOM ✓ (status centang follow-up): funnel ⧩
+        # kolom ✓ → st["col_sel"]["✓"] berisi label CHECK_FILTER_ON/OFF;
+        # ✓ bukan kolom pivot (status dihitung saat render) → mask
+        # khusus; kolom lain di col_sel tetap lewat filter_disp_mask.
+        _chk_sel = (st.get("col_sel") or {}).get("✓")
+        if _chk_sel is not None:
+            filtered = self._apply_check_state_filter(filtered, st,
+                                                      _chk_sel)
 
         if filtered.empty:
             # v3.9.68 — TRI-STATE (audit eksternal T1): bila penyebab 0

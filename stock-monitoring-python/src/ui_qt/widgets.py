@@ -1819,6 +1819,9 @@ class DataTable(QTableView):
             (aktif hanya bila pernah di-sort — model.can_restore_order)
         Panah pada label action = arah yang DITERAPKAN saat diklik
         (kolom aktif menampilkan panah BERIKUTNYA = kebalik arah kini).
+        v3.23.26 — kolom ✓ (centang follow-up) kini ikut ditawarkan
+        (label '✓ Follow Up', posisi pertama) bila tabel punya kolom
+        cek yang terlihat — ▼ Turun = ☑ lebih dulu.
         """
         from PySide6.QtWidgets import QMenu
         menu = QMenu(self)
@@ -1833,11 +1836,24 @@ class DataTable(QTableView):
         title = menu.addAction("URUTKAN KOLOM")
         title.setEnabled(False)
         menu.addSeparator()
-        for name in self._menu_column_names():
+        # v3.23.26 — kolom ✓ (centang follow-up) ikut menu urut (user:
+        # "atau bisa sort juga pada bagian itu") bila model punya kolom
+        # cek yang TERLIHAT: posisi PERTAMA (parity posisi kolom ✓ di
+        # tabel), label deskriptif '✓ Follow Up' (header kolom ✓ hanya
+        # karakter '✓' — terlalu ringkas utk menu).
+        names = self._menu_column_names()
+        _chk = getattr(self._model, "_check_col", None)
+        if _chk and _chk in list(df.columns) and _chk not in names:
+            _ci = list(df.columns).index(_chk)
+            if not self.isColumnHidden(_ci):
+                names.insert(0, _chk)
+        for name in names:
             i = list(df.columns).index(name)
             disp = str(self._model.headerData(
                 i, Qt.Orientation.Horizontal,
                 Qt.ItemDataRole.DisplayRole) or name)
+            if name == _chk:
+                disp = "✓ Follow Up"
             if i == cur and cur >= 0:
                 # kolom sama → TOGGLE (panah = kebalik arah kini)
                 nxt = (Qt.SortOrder.AscendingOrder
