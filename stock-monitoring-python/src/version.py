@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.26"  # v3.23.26 — FILTER ✓ CENTANG + ★ RESTO HIGHLIGHT (tab Deviasi GR/PCS): funnel ⧩ kolom ✓ menawarkan ☑ Sudah Dicentang / ☐ Belum Dicentang (status centang = kontrak render PERSIS — fp_stable + store + entri lama + pasangan → _followup_check_mask; ✓ bukan kolom pivot); menu ⇅ Urutkan menawarkan "✓ Follow Up" (▼ Turun = ☑ lebih dulu — generik semua tabel ber-kolom ✓); tombol ★ Resto Highlight kartu Filter = hanya baris resto highlight (normalisasi PERSIS pewarnaan sel Resto amber — WYSIWYG; set kosong → pesan jujur); popup ⧩ kolom lain mencerminkan kedua filter; ✕ Reset Filter membersihkan (lihat CHANGELOG v3.23.26).
+APP_VERSION = "3.23.27"  # v3.23.27 — AUTO-SELESAI FOLLOW UP ROUTE "SALDO SO BERBEDA": saldo SO (1.SO rekap Deviasi Weekly) revisi berbeda dari snapshot pada jendela H-2..H+2 → SELESAI otomatis (RADAR ikut; skip jujur ""/absen/T-2 h==1; jalur lama utuh — lihat CHANGELOG v3.23.27).

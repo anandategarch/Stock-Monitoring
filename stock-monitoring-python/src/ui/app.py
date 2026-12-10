@@ -6178,8 +6178,11 @@ class StockMonitorApp:
         # follow-up DEVIASI GR/PCS berstatus menunggu yang deviasinya
         # tidak ada lagi di data run INI ditandai SELESAI otomatis +
         # dicatat jujur di log (sumber kebenaran: baris JENIS 3.DEVIASI
-        # append1 — pasangan hilang / Deviasi(H)=0). Gagal → [WARNING]
-        # log saja (bukan gagal pipeline — pola _load_view).
+        # append1 — pasangan hilang / Deviasi(H)=0). v3.23.27 — + ROUTE
+        # "SALDO SO BERBEDA": saldo SO (1.SO rekap Deviasi Weekly) di
+        # jendela H-2..H+2 revisi berbeda dari snapshot juga SELESAI
+        # (RADAR ikut); alasan log per baris. Gagal → [WARNING] log
+        # saja (bukan gagal pipeline — pola _load_view).
         self._auto_resolve_followup(append1_df)
         # FIX 6a-01: enable via sync helper (kriteria ketersediaan data
         # = guard _export_excel) — jalur ERROR/STOP di atas kini sync juga.
@@ -6409,10 +6412,13 @@ class StockMonitorApp:
 
         Aturan verifikasi = FollowUpStore.auto_resolve_pending (baris
         JENIS 3.DEVIASI append1: pasangan hilang / Deviasi(H)=0 /
-        seluruh deviasi 0; deviasi masih ≠ 0 → tetap menunggu). Log
-        jujur per baris (maks 10 baris detail + ringkasan) + ringkasan
-        chip status; kegagalan → [WARNING] log (bukan gagal pipeline —
-        pola _load_view: fitur pelengkap tidak boleh menjatuhkan run).
+        seluruh deviasi 0; deviasi masih ≠ 0 → tetap menunggu).
+        v3.23.27 — + ROUTE "SALDO SO BERBEDA": saldo SO (baris 1.SO
+        rekap Deviasi Weekly, jendela H-2..H+2) revisi berbeda dari
+        snapshot → SELESAI (RADAR ikut diproses). Log jujur per baris
+        (maks 10 baris detail + ringkasan) + ringkasan chip status;
+        kegagalan → [WARNING] log (bukan gagal pipeline — pola
+        _load_view: fitur pelengkap tidak boleh menjatuhkan run).
         """
         try:
             store = getattr(self, "followup_store", None)
@@ -6424,7 +6430,7 @@ class StockMonitorApp:
             n = len(done)
             self._append_log_batched(
                 f"\n[FOLLOW-UP] {fmt_int_id(n)} baris otomatis SELESAI — "
-                "deviasi tidak ada lagi di data run ini:\n")
+                "kondisi selesai terpenuhi di data run ini:\n")
             for fp, reason in done[:10]:
                 snap = store.rows.get(fp, {})
                 self._append_log_batched(
@@ -6437,7 +6443,7 @@ class StockMonitorApp:
                 self.kpi_status.set_value(
                     "SELESAI",
                     f"follow-up: {fmt_int_id(n)} baris auto-done "
-                    "(deviasi sudah tidak ada)", C_GREEN)
+                    "(terdeteksi otomatis)", C_GREEN)
         except Exception as exc:
             print(f"[WARNING] followup auto-done gagal: {exc!r}")
 

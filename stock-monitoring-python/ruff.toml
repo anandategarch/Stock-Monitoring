@@ -168,3 +168,10 @@
 # lain: harness defensif melaporkan cek FAIL dgn detail; guard
 # best-effort (bootstrap glvnd / close window) senyap.
 "test_filter_check_hl_v32326.py" = ["BLE001", "S110"]
+
+# test_followup_so_v32327.py (regresi auto-resolve follow up ROUTE
+# "SALDO SO BERBEDA" v3.23.27) — gaya sama dengan suite regresi lain:
+# guard defensif best-effort (baca balik followup_resolved.json tmp)
+# menangkap Exception lebar supaya cek tetap melaporkan FAIL dgn
+# detail, bukan crash di tengah suite.
+"test_followup_so_v32327.py" = ["BLE001"]

@@ -130,6 +130,12 @@ QT_QPA_PLATFORM=offscreen "$PY" test_uiux_audit_v32311.py || _rc=$?
 # ✕ Reset membersihkan ✓ + ★ sekaligus)
 echo "[test] menjalankan: $PY test_filter_check_hl_v32326.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_filter_check_hl_v32326.py || _rc=$?
+# v3.23.27 — suite auto-resolve follow up ROUTE "SALDO SO BERBEDA"
+# (deteksi SELESAI saat saldo SO rekap Deviasi Weekly revisi berbeda
+# dari snapshot; jendela H-2..H+2 basis 1.SO; cakupan RADAR; murni
+# pandas — tanpa display)
+echo "[test] menjalankan: $PY test_followup_so_v32327.py"
+"$PY" test_followup_so_v32327.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

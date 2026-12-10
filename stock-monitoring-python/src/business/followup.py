@@ -155,6 +155,19 @@ def fu_nominal_value(snap, harga_map, konversi_map):
 # Pergeseran kolom tanggal relatif H (T-2 → h−2 … T+2 → h+2)
 DATE_COL_OFFSETS = dict(zip(DATE_COL_IDS, (-2, -1, 0, 1, 2)))
 
+# v3.23.27 — jendela tanggal saldo SO utk ROUTE "SALDO SO BERBEDA"
+# auto_resolve_pending: (label kolom follow-up, offset dari H, field
+# snapshot) — label parity DATE_COL_IDS; field bagian SNAPSHOT_FIELDS.
+# Dipakai _so_window_changes: bandingkan SALDO SO (baris 1.SO rekap
+# Deviasi Weekly) revisi vs snapshot pada H-2..H+2.
+_SO_WINDOW_FIELDS = (
+    ("T-2", -2, "so_m2"),
+    ("T-1", -1, "so_m1"),
+    ("T", 0, "so"),
+    ("T+1", 1, "so_p1"),
+    ("T+2", 2, "so_p2"),
+)
+
 
 def _closing_so_key(df) -> int | None:
     """v3.11.59 — FIX BUG 4 (LOW): kunci PENUTUPAN bulan lalu = Tanggal
@@ -618,7 +631,12 @@ class FollowUpStore:
         NAMA RESTO / Tanggal / JENIS / NILAI — baris JENIS "3.DEVIASI"
         adalah Deviasi = SO−SA per pasangan per tanggal, persis kolom
         Deviasi tab 📦/🧩). Per baris follow-up BERSTATUS MENUNGGU dengan
-        asal DEVIASI GR/PCS:
+        asal DEVIASI GR/PCS — v3.23.27: RADAR kini ikut diproses
+        (snapshot so/so_m* RADAR dibangun radar_engine dari baris 1.SO
+        append1 — basis SAMA; nilai "" (tanggal tak tercatat) di-skip
+        _so_window_changes, bukan dihitung 0); LAPORAN-COM/KOMPARASI
+        (basis COM, bukan pasangan-tanggal 1.SO) & IMPORT tetap tak
+        diproses:
         1. pasangan (resto, barang) HILANG total dari data revisi
            → SELESAI "pasangan tidak ada lagi di data";
         2. pasangan ada tapi TANPA baris 3.DEVIASI → SELESAI "tanpa
@@ -630,6 +648,17 @@ class FollowUpStore:
         4. H tak tercakup data (rentang bergeser): SELESAI hanya bila
            SEMUA deviasi pasangan itu 0; ada yang ≠ 0 → TETAP MENUNGGU
            (konservatif — tak bisa diverifikasi, jangan salah tandai).
+        5. v3.23.27 — ROUTE "SALDO SO BERBEDA" (user: "selesai dalam
+           arti misal nilai saldo so pada folder deviasi weekly berbeda
+           itu sudah bisa dianggap selesai"): saldo SO (baris 1.SO rekap
+           Deviasi Weekly — basis SAMA kedua sisi, BUKAN Sistem yang
+           bisa ber-basis 42.17) pada tanggal jendela H-2..H+2 yang
+           tercatat di revisi BERBEDA dari snapshot → SELESAI "saldo SO
+           rekap Deviasi Weekly berbeda dari snapshot (T lama→baru; …)".
+           Skip jujur: field absen / nilai "" (RADAR tak tercatat) /
+           T-2 saat H==1 / d==0 tanpa kunci penutupan / tanggal absen
+           di revisi. Deviasi revisi masih ≠ 0 pun tetap SELESAI (sisa
+           anomali = kondisi BARU — centang ulang bila mau dipantau).
 
         v3.11.59 — FIX BUG 2 (MED): kunci pasangan kini DINORMALISASI
         kedua sisi (norm_nama_barang_key / norm_nama_resto_key dari
@@ -670,8 +699,14 @@ class FollowUpStore:
         pending = [
             (fp, s) for fp, s in self.rows.items()
             if fp not in self.resolved
-            and str(s.get("asal", "")).upper().startswith("DEVIASI")
+            and (str(s.get("asal", "")).upper().startswith("DEVIASI")
+                 or str(s.get("asal", "")).upper() == "RADAR")
         ]
+        # v3.23.27 — RADAR kini ikut diproses (snapshot so/so_m* RADAR
+        # dibangun radar_engine dari baris 1.SO append1 — basis SAMA;
+        # nilai "" (tanggal tak tercatat) di-skip _so_window_changes,
+        # bukan dihitung 0). LAPORAN-COM/KOMPARASI (basis COM bukan
+        # 1.SO) & IMPORT tetap dikecualikan.
         if not pending:
             return []
 
@@ -726,6 +761,78 @@ class FollowUpStore:
                 _basis_maps[jenis] = _agg_map(jenis)
             return _basis_maps[jenis]
 
+        # v3.23.27 — ROUTE "SALDO SO BERBEDA": helper jendela H-2..H+2.
+        _closing_cache: list = []
+
+        def _closing_so_lazy():
+            """Kunci penutupan (lazy, sekali): mirror _closing_so_key
+            (tanggal negatif TERKECIL ber-baris 1.SO) = konvensi _day_key
+            pivot Deviasi (t==0 → closing) — memetakan T-2/T-1 saat H≤2
+            ke tanggal penutupan bulan lalu."""
+            if _closing_cache:
+                return _closing_cache[0]
+            _closing_cache.append(_closing_so_key(df))
+            return _closing_cache[0]
+
+        def _so_window_changes(snap, key, h) -> list:
+            """v3.23.27 — ROUTE 'SALDO SO BERBEDA' (user: "selesai dalam
+            arti misal nilai saldo so pada folder deviasi weekly berbeda
+            itu sudah bisa dianggap selesai"): tanggal jendela H-2..H+2
+            yang SALDO SO revisi BERBEDA dari snapshot — [(label, tgl,
+            lama, baru)].
+
+            BASIS AMAN: saldo SO = baris 1.SO rekap Deviasi Weekly — sumber
+            SAMA kedua sisi (snapshot so/so_m* disalin dari kolom SO_H±
+            pivot ber-baris 1.SO; revisi = Σ 1.SO append1). Bukan Sistem
+            (bisa ber-basis 42.17 override "4217" — pelajaran Bug 1
+            v3.11.59: membandingkan sistem = tak aman).
+
+            SKIP jujur (bukan 'berbeda'): field absen (snapshot pra-
+            v3.9.6) · nilai ""/None (RADAR: tanggal tak tercatat —
+            nilai lama TIDAK DIKETAHUI) · T-2 saat H==1 (so_m2 = 0
+            artifisial engine) · d==0 tanpa kunci penutupan · tanggal
+            tak tercatat di revisi (absen ≠ berbeda; jalur lama 1/2/4
+            tetap hidup). Epsilon 1e-6 (parity BASIS KONSISTEN)."""
+            if h is None:
+                return []
+            so_map = _lazy_map("1.SO")
+            out: list = []
+            h_i = int(h)
+            for label, off, field in _SO_WINDOW_FIELDS:
+                if off == -2 and h_i == 1:
+                    continue   # engine: so_m2 h==1 = 0 artifisial (np.zeros)
+                if field not in snap:
+                    continue   # snapshot pra-v3.9.6 tanpa field tanggal
+                raw = snap.get(field)
+                if raw is None or (isinstance(raw, str)
+                                   and not str(raw).strip()):
+                    continue   # RADAR "": tanggal tak tercatat — tak diketahui
+                try:
+                    old = float(raw)
+                except (TypeError, ValueError):
+                    continue
+                if pd.isna(old):
+                    continue
+                d = h_i + off
+                if d == 0:
+                    ck = _closing_so_lazy()
+                    if ck is None:
+                        continue
+                    d = int(ck)
+                new = so_map.get(key, {}).get(float(d))
+                if new is None:
+                    continue   # tanggal tak tercatat di revisi — bukan 'berbeda'
+                new_f = float(new)
+                if abs(old - new_f) > 1e-6:
+                    out.append((label, d, old, new_f))
+            return out
+
+        def _so_change_reason(chg) -> str:
+            parts = "; ".join(f"{lab} {old:g}→{new:g}"
+                              for lab, _d, old, new in chg)
+            return ("saldo SO rekap Deviasi Weekly berbeda dari snapshot "
+                    f"({parts})")
+
         done: list = []
         now = datetime.now().isoformat(timespec="seconds")
         for fp, snap in pending:
@@ -743,7 +850,26 @@ class FollowUpStore:
                         h = int(float(snap.get("h")))
                     except (TypeError, ValueError):
                         h = None
-                    if h is not None and h in tmap:
+                    # v3.23.27 — ROUTE "SALDO SO BERBEDA" (user:
+                    # "selesai dalam arti misal nilai saldo so pada
+                    # folder deviasi weekly berbeda itu sudah bisa
+                    # dianggap selesai"): saldo SO (1.SO rekap Deviasi
+                    # Weekly) di jendela H-2..H+2 revisi BERBEDA dari
+                    # snapshot → SELESAI — data source direvisi,
+                    # tindak lanjut sudah berefek; deviasi revisi
+                    # masih ≠ 0 pun tetap SELESAI (sisa anomali =
+                    # kondisi BARU — centang ulang baris baru bila
+                    # mau dipantau lagi). Dicek SEBELUM jalur lama:
+                    # alasan lebih spesifik (lama→baru); saldo SO tak
+                    # berubah → jalur lama 1/2/3/4 APA ADANYA
+                    # (zero-regression).
+                    so_chg = _so_window_changes(snap, key, h)
+                    if so_chg:
+                        dev_now = (tmap.get(h)
+                                   if h is not None and h in tmap
+                                   else None)
+                        reason = _so_change_reason(so_chg)
+                    elif h is not None and h in tmap:
                         dev_now = tmap[h]
                         if dev_now != 0:
                             continue       # anomali MASIH ada di H → menunggu
