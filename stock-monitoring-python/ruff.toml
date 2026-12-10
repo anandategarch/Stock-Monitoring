@@ -175,3 +175,9 @@
 # menangkap Exception lebar supaya cek tetap melaporkan FAIL dgn
 # detail, bukan crash di tengah suite.
 "test_followup_so_v32327.py" = ["BLE001"]
+
+# test_deep_audit_v32329.py (regresi deep audit fix 2-c v3.23.29) —
+# gaya sama dengan suite UI lain: harness defensif (bootstrap glvnd
+# opsional + close window best-effort + akses model kolom produksi)
+# senyap; cek melaporkan FAIL dgn detail, bukan crash di tengah suite.
+"test_deep_audit_v32329.py" = ["BLE001", "S110"]

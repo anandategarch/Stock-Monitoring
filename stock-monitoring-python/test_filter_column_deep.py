@@ -832,14 +832,27 @@ def main() -> int:
     check("G4 copy sel → clipboard nilai persis",
           clip_txt == expect, f"{clip_txt!r} == {expect!r}")
 
-    # G5 — ganti dataset dengan filter aktif → filter dibersihkan jujur
+    # G5 — ganti dataset dengan filter aktif → (v3.23.29 deep audit
+    #      fix 2-c#5) filter user BERTAHAN lintas re-run pipeline
+    #      (parity Tk app.py capture/restore): kolom 'Resto' masih ada
+    #      di pivot baru → seleksi dipertahankan; nilai R-BETA stale
+    #      (dataset df2 resto segar) = 0 baris JUJUR (parity Tk
+    #      col_sel_from_json — nilai stale diterima, bukan dibuang
+    #      senyap); ✕ Reset Filter memulihkan data penuh.
     dev._on_header_filter("Resto", ["R-BETA"])
     wait_settled(dev)
     df2, _n2 = sd.make_big_append1(6, 10)
     win.ctx.set_dataset(df2, pd.DataFrame(), pd.DataFrame(), None)
     okg5 = wait_settled(dev, data=df2)
-    check("G5 dataset baru + filter aktif → state bersih + data penuh",
-          okg5 and dev._col_sel == {},
+    check("G5 dataset baru + filter aktif → filter BERTAHAN (v3.23.29) "
+          "+ nilai stale = 0 baris jujur",
+          okg5 and dev._col_sel == {"Resto": ["R-BETA"]}
+          and n_rows(dev) == 0,
+          f"col_sel={dev._col_sel} rows={n_rows(dev)}")
+    dev._reset_filter()
+    wait_settled(dev, data=df2)
+    check("G5b ✕ Reset Filter pasca dataset baru → data penuh",
+          dev._col_sel == {} and n_rows(dev) > 0,
           f"col_sel={dev._col_sel} rows={n_rows(dev)}")
     # pulihkan dataset utama utk seksi berikut
     win.ctx.set_dataset(df, pd.DataFrame(), pd.DataFrame(), None)

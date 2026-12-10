@@ -940,6 +940,17 @@ class DeviasiViewQt(QWidget):
                 eng.tanggal_h = self._shared_h.h
         finally:
             self._load_depth -= 1
+        # v3.23.29 — DEEP AUDIT FIX 2-c#5: PERTAHANKAN filter user lintas
+        # load data (parity Tk app.py capture/restore sekitar run
+        # pipeline). Dulu baris 4 reset keras di bawah memusnahkan ⧩ /
+        # KATEGORI / AKTIF / CEK di TIAP data_ready (re-run pipeline /
+        # ↻ refresh) — sementara ★ Resto Highlight justru BERTAHAN
+        # (tidak direset) = reset setengah yang tak match perilaku Tk
+        # maupun reset bersih; capture/restore_filter_state (diperluas
+        # v3.23.26 resto_hl) tak pernah dipanggil jalur produksi.
+        # Restore TERVALIDASI domain data baru (parity Tk: nilai hilang
+        # → default, bukan filter 0-baris senyap) + user bisa ✕ Reset.
+        _prev_filters = self.capture_filter_state()
         # Reset filter seleksi (kategori default = Deviasi gabungan)
         self._kategori_sel = None
         self._aktif_sel = None
@@ -947,6 +958,10 @@ class DeviasiViewQt(QWidget):
         self._col_sel = {}
         self._repopulate_kategori_combo()
         self._sync_controls()
+        # v3.23.29 — pulihkan filter pra-load (no-op saat load pertama:
+        # state default semua-None; ★ kini konsisten ikut snapshot)
+        if self.engine.data is not None and not self.engine.data.empty:
+            self.restore_filter_state(_prev_filters)
         self._show_content()
         self._refresh()
 
@@ -1294,13 +1309,18 @@ class DeviasiViewQt(QWidget):
 
     def _cek_formatter(self):
         """Formatter kolom CEK: df menyimpan teks MENTAH (sort parity
-        _cek_map); display = ringkas/lengkap sesuai mode (parity)."""
+        _cek_map); display = ringkas/lengkap sesuai mode (parity).
+
+        v3.23.29 — DEEP AUDIT FIX 2-c#7: kolom NON-CEK kini return None
+        = format DEFAULT model (None/NaN → '', numerik → fmt_id) —
+        dulu str(value) mentah: None/NaN bocor sbg teks 'None'/'nan' &
+        float tanpa format Indonesia (kontrak _cell_text models.py
+        diubah: None = default, bukan str(None))."""
         eng = self.engine
 
         def fmt(value, colname):
             if colname != "CEK":
-                return None if value is None else (
-                    value if isinstance(value, str) else str(value))
+                return None
             return eng._cek_display_text(value)
         return fmt
 
@@ -1961,16 +1981,54 @@ class DeviasiViewQt(QWidget):
         }
 
     def restore_filter_state(self, state: dict) -> None:
+        """v3.23.29 — DEEP AUDIT FIX 2-c#5 (lanjutan): VALIDASI nilai
+        terhadap domain data BARU (parity Tk restore_filter_state:
+        "nilai hilang → seleksi default tetap, tidak memasang filter
+        0-baris senyap"). Tanpa ini kategori stale (master berganti
+        pasca re-run pipeline) jatuh ke exact-match engine → tabel
+        kosong padahal combo menampilkan default = mismatch UI vs
+        filter aktif. col_sel: hanya kolom yang MASIH ada di MODEL/
+        pivot (mirror col_sel_from_json 'allowed' — kunci col_sel =
+        kolom display pivot 'Resto' dst, BUKAN kolom mentah
+        engine.data 'NAMA RESTO'); seleksi kosong [] tetap
+        dipulihkan (tri-state "0 baris disengaja" — v3.9.68)."""
         if not state:
             return
-        cs = state.get("col_sel") or {}
-        self._col_sel = {k: list(v) for k, v in cs.items()}
-        self._kategori_sel = state.get("kategori")
-        self._aktif_sel = state.get("aktif")
+        try:
+            _mdf = self._table.model_().dataframe
+        except Exception:
+            _mdf = None
+        _cols = ({str(c) for c in _mdf.columns}
+                 if _mdf is not None else set())
+        cs: dict = {}
+        for k, v in (state.get("col_sel") or {}).items():
+            k = str(k)
+            if k not in _cols or not isinstance(
+                    v, (list, tuple, set, frozenset)):
+                continue          # kolom hilang / korupsi — senyap
+            cs[k] = [x for x in v if isinstance(x, str)]
+        self._col_sel = cs
+        # kategori: pasang HANYA bila masih ada di combo data baru
+        # (findData; 'Semua' tersimpan None → lewati, default tetap)
+        _kat = state.get("kategori")
+        if isinstance(_kat, str) and self._cb_kategori.findData(_kat) >= 0:
+            self._kategori_sel = _kat
+        # aktif: domain statis — validasi murah utk korupsi snapshot
+        _akt = state.get("aktif")
+        if isinstance(_akt, str) and _akt in ("AKTIF", "NON AKTIF",
+                                              "(Kosong)"):
+            self._aktif_sel = _akt
+        # cek: validasi label terhadap domain statis (parity Tk —
+        # format LAMA string tunggal tetap dibaca)
         cek = state.get("cek")
         if isinstance(cek, str):
             cek = [cek]
-        self._cek_sel = set(cek) if cek else None
+        if cek:
+            _ok = {str(l).strip() for l in cek
+                   if str(l).strip() in CEK_FILTER_LABELS}
+            self._cek_sel = _ok or None
+        else:
+            self._cek_sel = None
         if self._cek_sel:
             self._cek_btn._sel = set(self._cek_sel)
             self._cek_btn.setText(f"CEK ▾ ({len(self._cek_sel)})")

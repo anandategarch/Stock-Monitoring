@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.28"  # v3.23.28 — MASTER FILE DBS KATEGORI: folder '21. DBS Kategori' dibaca SELEKSI file 'DBS_KATEGORI' (sheet 'Sheet1') — exact → varian 'DBS_KATEGORI*' → fallback perilaku lama + self-heal; kolom STATUS → 'AKTIF/NON' kontrak lama (lihat CHANGELOG v3.23.28).
+APP_VERSION = "3.23.29"  # v3.23.29 — DEEP AUDIT FIX 2-c: separator mapping dibangun DI DALAM reset (rowCount@modelReset tak basi) · filter user BERTAHAN lintas re-run pipeline + validasi domain parity Tk (stale tak dipasang 0-baris senyap) · kontrak formatter None = format default model (None/NaN '' bukan 'None', float fmt_id) (lihat CHANGELOG v3.23.29).
