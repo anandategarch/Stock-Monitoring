@@ -366,7 +366,22 @@ class RefreshSourcesDialog(QDialog):
         info = (f"{n} file sumber · {m} berubah sejak proses terakhir · "
                 f"cache: {_nf} file tersimpan")
         if n_missing:
-            info += f" · ⚠ {n_missing} folder hilang"
+            # v3.23.33 — AUDIT FIX (deep audit v3.23.32): teks akurat —
+            # baris 'Saldo SO · File Rekap Mentah' yang hilang adalah
+            # FILE (path belum diisi / file tidak ditemukan), bukan
+            # folder; dulu semua baris missing dilabeli "folder hilang".
+            _n_file_miss = sum(
+                1 for e in self._entries
+                if e.get("missing") and e["label"].startswith("Saldo SO"))
+            _n_fold_miss = n_missing - _n_file_miss
+            _miss_parts = []
+            if _n_fold_miss:
+                _miss_parts.append(f"{_n_fold_miss} folder hilang")
+            if _n_file_miss:
+                _miss_parts.append(
+                    f"{_n_file_miss} file Saldo SO hilang"
+                    + ("/path belum diisi" if _n_file_miss == 1 else ""))
+            info += " · ⚠ " + " + ".join(_miss_parts)
         self._info.setText(info)
         k = len(self._checked)
         self._btn_terpilih.setText(f"↻ Refresh Terpilih ({k})")

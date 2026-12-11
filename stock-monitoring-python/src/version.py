@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.32"  # v3.23.32 — SUMBER PENGAMBILAN SALDO SO: mode Folder (default, perilaku lama) XOR File Rekap Mentah (satu workbook pilihan — sheet 'REKAP MENTAH' prioritas, NAMA RESTO dari kolom; tanpa fallback senyap; log sumber aktif; baris refresh sumber + dedup) (lihat CHANGELOG v3.23.32).
+APP_VERSION = "3.23.33"  # v3.23.33 — DEEP AUDIT SUMBER SALDO SO: fix parity filter sheet 'LALU' jalur file (data bulan lalu tak lagi bisa bocor ke Saldo SO berjalan senyap) + bebaskan memori raw pasca promote + label info refresh akurat (file vs folder) (lihat CHANGELOG v3.23.33).

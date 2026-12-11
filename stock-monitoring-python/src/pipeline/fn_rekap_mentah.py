@@ -641,7 +641,11 @@ def fn_rekap_mentah_file(file_path: str, mode: str = "berjalan",
     - Prioritas sheet: 'REKAP MENTAH' (case-insensitive, strip) dulu,
       lalu sheet lain yang cocok schema rekap mentah (deteksi header
       yang sama dengan jalur combined — wajib NAMA RESTO + JENIS +
-      NAMA BARANG + ≥3 kolom hari 1..31/'Sum of N').
+      NAMA BARANG + ≥3 kolom hari 1..31/'Sum of N'). Sheet fallback
+      difilter nama LALU persis jalur folder (v3.23.33): mode
+      "berjalan" SKIP sheet ber-nama "LALU", mode "lalu" HANYA sheet
+      "LALU" — data bulan lalu tidak pernah masuk Saldo SO berjalan
+      senyap.
     - NAMA RESTO dari KOLOM workbook (bukan nama file/sheet) — struktur
       workbook user: 41 kolom (KATEGORI · SOURCE DATA · JENIS · STATUS
       · NAMA BARANG · KETERANGAN · PENYEBAB TERJADINYA WASTE · SATUAN ·
@@ -701,9 +705,34 @@ def fn_rekap_mentah_file(file_path: str, mode: str = "berjalan",
     # Prioritas: sheet 'REKAP MENTAH' persis (case-insensitive) dulu,
     # lalu sheet lain (deteksi schema — mis. workbook diberi nama sheet
     # 'REKAP MENTAH DES' atau '1  DEVIASI WEEKLY').
+    # v3.23.33 — AUDIT FIX (deep audit v3.23.32, PARITY jalur folder
+    # v3.9.42): sheet FALLBACK selain 'REKAP MENTAH' kini difilter NAMA
+    # SHEET persis seperti _read_combined_rekap — dulu TIDAK difilter:
+    # mode "berjalan" bisa membaca sheet 'SO BULAN LALU' (data bulan
+    # LALU masuk Saldo SO berjalan SENYAP — di jalur folder sheet itu
+    # di-skip). Sheet prioritas 'REKAP MENTAH' tetap kandidat apa pun
+    # namanya (parity file per-resto jalur folder: nama sheet-nya tidak
+    # pernah difilter LALU).
+    if mode == "berjalan":
+        def _sheet_ok(sn) -> bool:
+            return "LALU" not in str(sn).upper()
+    else:
+        def _sheet_ok(sn) -> bool:
+            return "LALU" in str(sn).upper()
     prio = [sn for sn in sheets
             if str(sn).strip().upper() == "REKAP MENTAH"]
-    candidates = prio + [sn for sn in sheets if sn not in prio]
+    _skipped_lalu = [sn for sn in sheets
+                     if sn not in prio and not _sheet_ok(sn)]
+    if _skipped_lalu:
+        print(f"  [INFO] fn_rekap_mentah_file: {len(_skipped_lalu)} sheet "
+              + ("'LALU' di-skip (mode berjalan — parity jalur folder): "
+                 if mode == "berjalan"
+                 else "non-'LALU' di-skip (mode lalu — parity jalur "
+                      "folder): ")
+              + ", ".join(str(s) for s in _skipped_lalu[:8])
+              + (" …" if len(_skipped_lalu) > 8 else ""))
+    candidates = prio + [sn for sn in sheets
+                         if sn not in prio and _sheet_ok(sn)]
 
     schema_hit = False      # ada sheet cocok schema (walau hasil kosong)
     tried: list[str] = []
@@ -739,6 +768,11 @@ def fn_rekap_mentah_file(file_path: str, mode: str = "berjalan",
         try:
             if single_parse and raw is not None:
                 df = _promote_at(raw, hr)
+                # v3.23.33 — AUDIT FIX (deep audit v3.23.32): bebaskan
+                # memori workbook penuh SEBELUM _combined_to_long — parity
+                # _read_combined_file (workbook 50k+ baris: raw tetap hidup
+                # sepanjang konversi = puluhan MB terpakai sia-sia).
+                raw = None
             else:
                 df = fn_buka_sheet(file_path, sn, header_row=hr)
         except Exception as e:  # noqa: BLE001 — parity jalur combined:
@@ -773,7 +807,11 @@ def fn_rekap_mentah_file(file_path: str, mode: str = "berjalan",
         f"  {file_path}\n"
         f"Sheet dicoba ({len(tried)}): {', '.join(tried[:12])}"
         + (" …" if len(tried) > 12 else "") + "\n"
-        "Schema yang dicari (baris header ≤ 6 baris pertama): kolom "
+        + (f"Sheet di-skip filter bulan ({len(_skipped_lalu)}): "
+           + ", ".join(str(s) for s in _skipped_lalu[:8])
+           + (" …" if len(_skipped_lalu) > 8 else "") + "\n"
+           if _skipped_lalu else "")
+        + "Schema yang dicari (baris header ≤ 6 baris pertama): kolom "
         "NAMA RESTO + JENIS + NAMA BARANG + minimal 3 kolom hari "
         "ber-header '1'..'31' atau 'Sum of N'. Pilih file Rekap "
         "Mentah yang benar di tab ⚙️ Config.")

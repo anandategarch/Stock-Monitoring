@@ -1,5 +1,7 @@
 """test_saldo_source_v32332.py — REGRESSION SUITE SUMBER SALDO SO
-(v3.23.32 — mode Folder XOR File Rekap Mentah).
+(v3.23.32 — mode Folder XOR File Rekap Mentah; v3.23.33 — deep-audit
+fix: filter sheet 'LALU' parity jalur folder + memori raw + label
+refresh akurat).
 
 MASTER TASK "FITUR SUMBER PENGAMBILAN SALDO SO": user dapat memilih
 sumber rekap BERJALAN (bagian 'a' query Full Rekap Mentah SO) antara:
@@ -26,7 +28,9 @@ Seksi (20 skenario task + parity):
    multi-resto, hari 1..31, SO + BARANG MASUK dibaca, SO RIIL STORE
    dieksklusi, KATEGORI + SATUAN dibawa, error jelas (path kosong /
    file hilang / schema tak cocok / ekstensi), prioritas sheet,
-   stop_event.
+   stop_event. v3.23.33: filter sheet 'LALU' parity jalur folder
+   (berjalan SKIP LALU · lalu HANYA LALU · sheet prio tak terfilter),
+   memori raw=None pasca _promote_at.
 §C query_full_rekap_mentah_so dispatch — mode folder (perilaku lama),
    mode file (XOR — folder TIDAK ikut), RekapLalu tetap folder,
    TIDAK PERNAH dua sumber sekaligus, sumber aktif tercatat di log,
@@ -62,6 +66,7 @@ import time
 import traceback
 from contextlib import redirect_stdout
 from pathlib import Path
+from typing import ClassVar
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -492,6 +497,88 @@ def main() -> int:
           and out.reset_index(drop=True).equals(
               out_2.reset_index(drop=True)))
 
+    # ------------------------------------------------------------
+    # v3.23.33 — AUDIT FIX: filter nama sheet 'LALU' (parity jalur
+    # folder v3.9.42). Dulu mode file membaca SEMUA sheet ber-schema —
+    # sheet 'SO BULAN LALU' (data bulan lalu) bisa masuk Saldo SO
+    # BERJALAN senyap, hal yang di jalur folder di-skip.
+    # ------------------------------------------------------------
+    # B20: mode berjalan + workbook HANYA ber-sheet 'LALU' ber-schema
+    # → RuntimeError JUJUR (bukan data bulan lalu bocor senyap)
+    fpath_lalu_only = str(tmpdir / "lalu_only" / "HANYA LALU.xlsx")
+    write_rekap_workbook(fpath_lalu_only, sheet_name="SO BULAN LALU")
+    buf_l = io.StringIO()
+    try:
+        with redirect_stdout(buf_l):
+            fn_rekap_mentah_file(fpath_lalu_only, "berjalan",
+                                 jenis_filter=jf)
+        check("B20/fix: mode berjalan + workbook hanya sheet 'LALU' "
+              "ber-schema → RuntimeError (data bulan lalu TIDAK bocor "
+              "senyap)",
+              False, "tidak raise")
+    except RuntimeError as e:
+        check("B20/fix: mode berjalan + workbook hanya sheet 'LALU' "
+              "ber-schema → RuntimeError (data bulan lalu TIDAK bocor "
+              "senyap; pesan menyebut sheet di-skip)",
+              "Tidak ada sheet ber-schema" in str(e)
+              and "SO BULAN LALU" in str(e)
+              and "filter bulan" in str(e))
+    # B21: prio 'REKAP MENTAH' + sheet 'LALU' ber-schema → prio tetap
+    # menang (sheet LALU tidak ikut; sheet prio tidak terfilter nama)
+    fpath_mix = str(tmpdir / "mix" / "MIX.xlsx")
+    write_rekap_workbook(fpath_mix, sheet_name="SO BULAN LALU")
+    # tambah sheet 'REKAP MENTAH' ber-schema ke workbook yang sama
+    _wb_mix = openpyxl.load_workbook(fpath_mix)
+    _ws_prio = _wb_mix.create_sheet("REKAP MENTAH")
+    for i, h in enumerate(HDR_41, 1):
+        _ws_prio.cell(row=1, column=i, value=h)
+    for r_i, row in enumerate(_rekap_rows(), 2):
+        for c_i, v in enumerate(row, 1):
+            _ws_prio.cell(row=r_i, column=c_i, value=v)
+    _wb_mix.save(fpath_mix)
+    _wb_mix.close()
+    buf_m = io.StringIO()
+    with redirect_stdout(buf_m):
+        out_mix = fn_rekap_mentah_file(fpath_mix, "berjalan",
+                                       jenis_filter=jf)
+    check("B21/fix: sheet prio 'REKAP MENTAH' + 'SO BULAN LALU' → data "
+          "dari sheet PRIO (jumlah eksak; LALU tidak dijumlah)",
+          len(out_mix) == _expected_long_rows()
+          and sorted(out_mix["NAMA RESTO"].unique()) == sorted(_RESTOS),
+          f"rows={len(out_mix)}")
+    # B22: mode lalu (panggilan langsung) → hanya sheet ber-nama 'LALU'
+    # yang dibaca (parity _read_combined_rekap: fallback lalu = HANYA
+    # 'LALU'); Attribute negatif 25..31
+    fpath_lalu = str(tmpdir / "lalu_mode" / "MODE LALU.xlsx")
+    write_rekap_workbook(fpath_lalu, sheet_name="REKAP BERJALAN X")
+    _wb_l2 = openpyxl.load_workbook(fpath_lalu)
+    _ws_l2 = _wb_l2.create_sheet("REKAP LALU")
+    for i, h in enumerate(HDR_41, 1):
+        _ws_l2.cell(row=1, column=i, value=h)
+    for r_i, row in enumerate(_rekap_rows(), 2):
+        for c_i, v in enumerate(row, 1):
+            _ws_l2.cell(row=r_i, column=c_i, value=v)
+    _wb_l2.save(fpath_lalu)
+    _wb_l2.close()
+    buf_l2 = io.StringIO()
+    with redirect_stdout(buf_l2):
+        out_lalu = fn_rekap_mentah_file(fpath_lalu, "lalu",
+                                        jenis_filter=jf)
+    _attrs = set(out_lalu["Attribute"].dropna().astype(int).tolist())
+    check("B22/fix: mode lalu → HANYA sheet 'LALU' dibaca (sheet "
+          "non-LALU di-skip; Attribute negatif 25..31)",
+          len(out_lalu) > 0
+          and _attrs and all(-31 <= a <= -25 for a in _attrs)
+          and "non-'LALU' di-skip" in buf_l2.getvalue(),
+          f"rows={len(out_lalu)} attrs={sorted(_attrs)[:3]}…")
+    # B23: raw=None pasca _promote_at (calamine) — tanpa exception +
+    # hasil identik jalur openpyxl (regresi memori v3.23.33)
+    out_3 = fn_rekap_mentah_file(fpath, "berjalan", jenis_filter=jf)
+    check("B23/fix: baca ulang pasca-fix memori (raw=None) → hasil "
+          "identik",
+          out.reset_index(drop=True).equals(
+              out_3.reset_index(drop=True)))
+
     # ================================================================
     print("\n[§C] query_full_rekap_mentah_so — dispatch folder XOR file")
     # ================================================================
@@ -660,6 +747,31 @@ def main() -> int:
           "entry cache-nya (Refresh Terpilih bekerja)",
           n_before >= 1 and n_drop >= 1 and n_after == n_before - n_drop,
           f"before={n_before} drop={n_drop} after={n_after}")
+    # D8 (v3.23.33 AUDIT FIX): info bar dialog membedakan FILE Saldo SO
+    # hilang vs FOLDER hilang (dulu semua baris missing dilabeli "folder
+    # hilang" — menyesatkan utk baris file).
+    from PySide6.QtWidgets import QApplication as _QApp
+    if _QApp.instance() is None:
+        _QApp(sys.argv[:1])
+    from src.ui_qt.refresh_sources import RefreshSourcesDialog
+
+    class _CfgD8:
+        RootPath = str(tmpdir / "root_d8_tidak_ada")   # folder hilang
+        Folders: ClassVar[dict] = {
+            "RekapBerjalan": "1. DEVIASI WEEKLY"}
+        SaldoSOSourceMode = "file"
+        SaldoSORekapFile = str(tmpdir / "hilang_d8.xlsx")  # file hilang
+
+    _dlg = RefreshSourcesDialog(None, _CfgD8, None)
+    _txt_d8 = _dlg._info.text()
+    check("D8/fix: info bar akurat — 'folder hilang' + 'file Saldo SO "
+          "hilang' dibedakan (bukan semua 'folder hilang')",
+          "folder hilang" in _txt_d8
+          and "file Saldo SO hilang" in _txt_d8
+          and _txt_d8.count("hilang") >= 2,
+          f"info={_txt_d8!r}")
+    _dlg.close()
+    _dlg.deleteLater()
 
     # ================================================================
     print("\n[§E] UI — kartu Sumber Pengambilan Saldo SO (offscreen)")
