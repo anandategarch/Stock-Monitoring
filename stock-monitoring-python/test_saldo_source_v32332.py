@@ -241,7 +241,7 @@ def _expected_long_rows(mode_jenis=("SO", "BARANG MASUK")) -> int:
 def main() -> int:
     t_start = time.monotonic()
     print("=" * 64)
-    print("  TEST SUMBER SALDO SO — FOLDER XOR FILE (v3.23.32)")
+    print("  TEST SUMBER SALDO SO — FOLDER XOR FILE (v3.23.35)")
     print("=" * 64)
 
     tmpdir = Path(tempfile.mkdtemp(prefix="saldo_src_v32332_"))
@@ -1155,7 +1155,10 @@ def main() -> int:
     check(
         "G2: label hasil normalisasi konsisten untuk resto yang sudah "
         "berupa kode polos",
-        all(label == label[-6:] for label in alias_labels.tolist()),
+        all(
+            len(label) == 6 and label.isalpha() and label.isupper()
+            for label in alias_labels.tolist()
+        ),
         f"label={alias_labels.tolist()}",
     )
     null_key = norm_nama_resto_key_series(pd.Series([None])).iloc[0]
