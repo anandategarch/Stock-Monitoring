@@ -14,6 +14,7 @@ Audit lanjutan berdasarkan log aplikasi pengguna. Mode File sebelumnya telah mem
 - **UI lebih jujur**: tanda File ditemukan kini menjelaskan bahwa struktur, identitas, dan kecocokan periode diperiksa ketika Proses dijalankan; bukan mengesankan bahwa isi workbook sudah diverifikasi saat memilih path.
 - **Urutan query**: IN dibaca lebih awal hanya untuk mendapatkan periode transaksi; urutan penggabungan sumber, prioritas data, dan rumus perhitungan tidak diubah.
 - **Tes tambahan**: periode nama file cocok/tidak cocok/tidak tersedia, hasil kosong pasca-filter, dan sheet prioritas kosong dengan backup berisi. Fixture tetap sintetis; workbook produksi pengguna belum tersedia untuk regression test nyata.
+- **FIX CI TIMEOUT — teardown UI offscreen** (`test_ui_layout.py`): setelah seluruh pemeriksaan §J, tes kini menunggu worker yang masih hidup, melaporkan worker yang belum selesai, dan otomatis menjawab konfirmasi close hanya selama teardown offscreen. Ini mencegah `QMessageBox.question` menunggu interaksi yang tidak tersedia di runner headless; perilaku close aplikasi desktop normal tidak diubah.
 
 ## v3.23.33 — DEEP AUDIT & FIX SUMBER SALDO SO (v3.23.32): PARITY FILTER SHEET 'LALU' · MEMORI · LABEL REFRESH
 
