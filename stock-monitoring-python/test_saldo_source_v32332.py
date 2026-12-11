@@ -1,7 +1,6 @@
 """test_saldo_source_v32332.py — REGRESSION SUITE SUMBER SALDO SO
 (v3.23.32 — mode Folder XOR File Rekap Mentah; v3.23.33 — deep-audit
-fix: filter sheet 'LALU' parity jalur folder + memori raw + label
-refresh akurat).
+filter sheet 'LALU' + memori; v3.23.35 — label NAMA RESTO kanonis).
 
 MASTER TASK "FITUR SUMBER PENGAMBILAN SALDO SO": user dapat memilih
 sumber rekap BERJALAN (bagian 'a' query Full Rekap Mentah SO) antara:
@@ -80,6 +79,7 @@ except Exception:
     pass
 
 import openpyxl
+import pandas as pd
 
 _PASS = 0
 _FAIL = 0
@@ -262,7 +262,12 @@ def main() -> int:
                         / "MLGPAR.xlsx"), "MLGPAR")
 
     from src.config import Config
+    from src.pipeline.append1 import _pair_key_reps
     from src.pipeline.fn_rekap_mentah import fn_rekap_mentah_file
+    from src.pipeline.helpers import (
+        norm_nama_barang_key_series,
+        norm_nama_resto_key_series,
+    )
     from src.pipeline.queries import query_full_rekap_mentah_so
 
     # ================================================================
@@ -1105,6 +1110,80 @@ def main() -> int:
           and len(q_old) == len(q_new) == _expected_long_rows(),
           f"old={len(q_old)} new={len(q_new)} cols_eq={_cols_eq} "
           f"dtypes_eq={_dtypes_eq}")
+
+    # ================================================================
+    print("\n[§G] Label NAMA RESTO kanonis setelah pencocokan lintas sumber")
+    # ================================================================
+    # Reproduksi format sumber file pilihan dan format prefiks bertingkat:
+    # nilai mentah "B.1.003.JBGHAS" harus menjadi label "JBGHAS", sama
+    # seperti "B.1001.MLGPAR" → "MLGPAR" dan "1234.CKGPAH" → "CKGPAH".
+    from_rekap = pd.DataFrame({
+        "NAMA RESTO": [
+            "B.1.003.JBGHAS",
+            "B.1001.MLGPAR",
+            "1234.CKGPAH",
+            "B.1002.BDGSEK",
+            None,
+        ]
+    })
+    from_other_source = pd.DataFrame({
+        "NAMA RESTO": ["JBGHAS", "MLGPAR", "CKGPAH", "BDGSEK"]
+    })
+    resto_reps = _pair_key_reps(
+        [from_rekap, from_other_source],
+        "NAMA RESTO",
+        norm_nama_resto_key_series,
+        representative_series_fn=norm_nama_resto_key_series,
+    )
+    aliases = pd.Series([
+        "B.1.003.JBGHAS", "JBGHAS",
+        "B.1001.MLGPAR", "MLGPAR",
+        "1234.CKGPAH", "CKGPAH",
+        "B.1002.BDGSEK", "BDGSEK",
+    ])
+    alias_labels = norm_nama_resto_key_series(aliases).map(resto_reps)
+    expected_labels = [
+        "JBGHAS", "JBGHAS", "MLGPAR", "MLGPAR",
+        "CKGPAH", "CKGPAH", "BDGSEK", "BDGSEK",
+    ]
+    check(
+        "G1: alias resto ber-prefiks/bertingkat menjadi kode akhir "
+        "(termasuk B.1.003.JBGHAS → JBGHAS)",
+        alias_labels.tolist() == expected_labels,
+        f"hasil={alias_labels.tolist()}",
+    )
+    check(
+        "G2: label hasil normalisasi konsisten untuk resto yang sudah "
+        "berupa kode polos",
+        all(label == label[-6:] for label in alias_labels.tolist()),
+        f"label={alias_labels.tolist()}",
+    )
+    null_key = norm_nama_resto_key_series(pd.Series([None])).iloc[0]
+    null_label = pd.Series([null_key]).map(resto_reps).iloc[0]
+    check(
+        "G3: NAMA RESTO null tetap null (tidak berubah menjadi sentinel)",
+        pd.isna(null_label),
+        f"label_null={null_label!r}",
+    )
+
+    # Kontrak default _pair_key_reps untuk Nama Barang harus tetap sama:
+    # tidak diberi representative_series_fn → ejaan mentah prioritas
+    # tetap dipertahankan, agar perbaikan label resto tidak mengubah nama
+    # barang yang terlihat.
+    barang_raw = "Gula  Pasir (V.20)"
+    barang_frame = pd.DataFrame({"Nama Barang": [barang_raw]})
+    barang_reps = _pair_key_reps(
+        [barang_frame], "Nama Barang", norm_nama_barang_key_series
+    )
+    barang_key = norm_nama_barang_key_series(
+        pd.Series([barang_raw])
+    ).iloc[0]
+    check(
+        "G4: label Nama Barang tetap mempertahankan ejaan mentah (default "
+        "helper tidak berubah)",
+        barang_reps.get(barang_key) == barang_raw,
+        f"label={barang_reps.get(barang_key)!r}",
+    )
 
     # ================================================================
     print("\n" + "=" * 64)
