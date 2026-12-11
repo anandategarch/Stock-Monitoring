@@ -1089,7 +1089,9 @@ def main() -> int:
                    "SaldoSORekapFile": par_file}, f)
     with redirect_stdout(io.StringIO()):
         q_old = query_full_rekap_mentah_so(Config(pq_old))
-        q_new = query_full_rekap_mentah_so(Config(pq_new))
+        q_new = query_full_rekap_mentah_so(
+            Config(pq_new), expected_period=(2026, 12)
+        )
     # URUTAN BARIS antar-jalur memang berbeda BY DESIGN (folder urut
     # nama file per-resto; file urut baris workbook) — paritas DIUKUR
     # pada SEMANTIK: kolom + dtype + multiset baris + jumlah.
