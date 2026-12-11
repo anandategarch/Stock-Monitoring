@@ -324,7 +324,9 @@ def main() -> int:
     print("\n[§B] fn_rekap_mentah_file — workbook terpilih")
     # ================================================================
     jf = ["BARANG MASUK", "SO"]
-    out = fn_rekap_mentah_file(fpath, "berjalan", jenis_filter=jf)
+    out = fn_rekap_mentah_file(
+        fpath, "berjalan", jenis_filter=jf, expected_period=(2026, 12)
+    )
     # Skenario ⑥ — sheet 'REKAP MENTAH' terbaca
     check("B1/⑥: sheet 'REKAP MENTAH' workbook terpilih terbaca "
           f"({len(out)} baris long)",
@@ -491,11 +493,86 @@ def main() -> int:
     # bacaan lewat cache fn_buka_sheet (2× baca = cache hit, hasil
     # identik — Refresh Terpilih bekerja atas file terpilih)
     out_2 = fn_rekap_mentah_file(fpath, "berjalan", jenis_filter=jf)
-    check("B19: baca ulang file sama → hasil identik (jalur cache "
-          "fn_buka_sheet)",
+    check("B19: baca ulang file sama → hasil identik",
           out.shape == out_2.shape
           and out.reset_index(drop=True).equals(
               out_2.reset_index(drop=True)))
+
+    # B24: periode nama file dikenali dan cocok dengan periode IN.
+    from src.pipeline.fn_rekap_mentah import _rekap_period_from_filename
+    check("B24: periode '01-07 DESEMBER 2026' dikenali sebagai 2026-12",
+          _rekap_period_from_filename(fpath) == (2026, 12))
+    try:
+        fn_rekap_mentah_file(
+            fpath, "berjalan", jenis_filter=jf,
+            expected_period=(2026, 11),
+        )
+        check("B25: periode file berbeda dari periode IN → RuntimeError",
+              False, "tidak raise")
+    except RuntimeError as e:
+        check("B25: periode file berbeda dari periode IN → ditolak jelas",
+              "2026-12" in str(e) and "2026-11" in str(e))
+    # B26: nama file tanpa metadata bulan/tahun tetap didukung, tetapi
+    # log memberi peringatan bahwa periode tidak dapat dicocokkan.
+    fpath_no_period = str(tmpdir / "no_period" / "REKAP_MENTAH.xlsx")
+    write_rekap_workbook(fpath_no_period)
+    buf_np = io.StringIO()
+    with redirect_stdout(buf_np):
+        out_np = fn_rekap_mentah_file(
+            fpath_no_period, "berjalan", jenis_filter=jf,
+            expected_period=(2026, 12),
+        )
+    check("B26: nama file tanpa periode → tetap terbaca + WARNING jujur",
+          len(out_np) == _expected_long_rows()
+          and "tidak memuat bulan/tahun" in buf_np.getvalue())
+    # B27: workbook schema valid tetapi seluruh baris hanya SO RIIL STORE
+    # (dieksklusi) tidak boleh menghasilkan frame kosong yang diteruskan.
+    fpath_empty = str(tmpdir / "empty" / "REKAP_MENTAH_2026-12.xlsx")
+    write_rekap_workbook(
+        fpath_empty, rows=_rekap_rows(jenis_all=["SO RIIL STORE"])
+    )
+    try:
+        fn_rekap_mentah_file(fpath_empty, "berjalan", jenis_filter=jf)
+        check("B27: hasil kosong setelah filter JENIS → RuntimeError",
+              False, "tidak raise")
+    except RuntimeError as e:
+        check("B27: hasil kosong setelah filter JENIS → dihentikan jelas",
+              "tidak menghasilkan baris" in str(e))
+    # B28: sheet prioritas REKAP MENTAH valid tetapi kosong setelah filter;
+    # sheet backup yang ada data TIDAK boleh diambil otomatis.
+    fpath_priority_empty = str(
+        tmpdir / "priority_empty" / "PRIORITY_EMPTY.xlsx"
+    )
+    os.makedirs(os.path.dirname(fpath_priority_empty), exist_ok=True)
+    _wb_pe = openpyxl.Workbook()
+    _ws_pe = _wb_pe.active
+    _ws_pe.title = "REKAP MENTAH"
+    for i, h in enumerate(HDR_41, 1):
+        _ws_pe.cell(row=1, column=i, value=h)
+    for r_i, row in enumerate(
+        _rekap_rows(jenis_all=["SO RIIL STORE"]), 2
+    ):
+        for c_i, value in enumerate(row, 1):
+            _ws_pe.cell(row=r_i, column=c_i, value=value)
+    _ws_backup = _wb_pe.create_sheet("BACKUP BERJALAN")
+    for i, h in enumerate(HDR_41, 1):
+        _ws_backup.cell(row=1, column=i, value=h)
+    for r_i, row in enumerate(_rekap_rows(), 2):
+        for c_i, value in enumerate(row, 1):
+            _ws_backup.cell(row=r_i, column=c_i, value=value)
+    _wb_pe.save(fpath_priority_empty)
+    _wb_pe.close()
+    try:
+        fn_rekap_mentah_file(
+            fpath_priority_empty, "berjalan", jenis_filter=jf
+        )
+        check("B28: sheet prioritas kosong + backup berisi → RuntimeError "
+              "(tidak fallback ke backup ambigu)", False, "tidak raise")
+    except RuntimeError as e:
+        check("B28: sheet prioritas kosong + backup berisi → dihentikan "
+              "tanpa fallback diam-diam",
+              "Sheet 'REKAP MENTAH'" in str(e)
+              and "tidak menghasilkan baris" in str(e))
 
     # ------------------------------------------------------------
     # v3.23.33 — AUDIT FIX: filter nama sheet 'LALU' (parity jalur
@@ -835,7 +912,8 @@ def main() -> int:
         check("E3: path file VALID → label ✓ (nama file + folder + "
               "ukuran)",
               cv._lbl_saldo_file.text().startswith("✓")
-              and nama_file_user in cv._lbl_saldo_file.text())
+              and nama_file_user in cv._lbl_saldo_file.text()
+              and "divalidasi saat Proses" in cv._lbl_saldo_file.text())
         # path file hilang → label ✗ jelas
         cv._ed_saldo_file.setText(str(tmpdir / "hilang.xlsx"))
         _spin(30)
@@ -1011,7 +1089,9 @@ def main() -> int:
                    "SaldoSORekapFile": par_file}, f)
     with redirect_stdout(io.StringIO()):
         q_old = query_full_rekap_mentah_so(Config(pq_old))
-        q_new = query_full_rekap_mentah_so(Config(pq_new))
+        q_new = query_full_rekap_mentah_so(
+            Config(pq_new), expected_period=(2026, 12)
+        )
     # URUTAN BARIS antar-jalur memang berbeda BY DESIGN (folder urut
     # nama file per-resto; file urut baris workbook) — paritas DIUKUR
     # pada SEMANTIK: kolom + dtype + multiset baris + jumlah.

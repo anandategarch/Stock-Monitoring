@@ -387,8 +387,10 @@ class ConfigViewQt(QWidget):
         except OSError:
             size_s = "?"
         self._lbl_saldo_file.setText(
-            f"✓ {os.path.basename(path)} — {os.path.dirname(path)} "
-            f"({size_s})")
+            f"✓ File ditemukan: {os.path.basename(path)} — "
+            f"{os.path.dirname(path)} ({size_s}). "
+            "Struktur, identitas resto/barang, dan kecocokan periode "
+            "divalidasi saat Proses dijalankan.")
 
     # ============================================================
     # Card: Identifikasi Kategori Manual
