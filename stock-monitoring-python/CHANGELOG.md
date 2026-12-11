@@ -3,6 +3,14 @@
 Versi kanonik: `APP_VERSION` di `src/version.py` — sumber tunggal netral yang dibaca UI Qt, banner pipeline, dan version-stamping EXE (dipindah dari `src/ui/app.py` pada v3.22.0; riwayat pemindahan: entri v3.22.0 di bawah).
 Riwayat lengkap per-commit: `git log --oneline`.
 
+## v3.23.35 — NORMALISASI LABEL NAMA RESTO: KODE SETELAH TITIK TERAKHIR
+
+Audit regresi dari workbook Rekap Mentah pilihan menemukan satu format resto bertingkat, misalnya `B.1.003.JBGHAS`, tetap tampil dengan prefiks sementara resto lain tampil sebagai kode enam huruf. Penyebabnya: kunci pencocokan sudah dinormalisasi ke segmen terakhir, tetapi peta nama perwakilan menyimpan nilai mentah dari sumber prioritas.
+
+- **FIX label NAMA RESTO** (`src/pipeline/append1.py`): `_pair_key_reps` kini menerima normalizer label perwakilan secara opsional. Peta `NAMA RESTO` memakai `norm_nama_resto_key_series` untuk nilai label sekaligus kunci, sehingga `B.1.003.JBGHAS` → `JBGHAS`, `B.1001.MLGPAR` → `MLGPAR`, dan `1234.CKGPAH` → `CKGPAH`.
+- **Batas perubahan**: prioritas frame pertama tetap dipertahankan; nilai null tetap null; normalisasi kunci tidak berubah; pemanggilan peta Nama Barang tidak memberi normalizer label sehingga ejaan nama barang tetap seperti sebelumnya. Tidak ada perubahan rumus running stock, penggabungan data, atau dispatch Folder/File.
+- **Tes regresi**: `test_saldo_source_v32332.py` menambahkan pemeriksaan alias prefiks/bertingkat, kode resto polos, preservasi null, dan kontrak label Nama Barang yang tidak berubah.
+
 ## v3.23.34 — HARDEN MODE FILE SALDO SO: VALIDASI PERIODE · EMPTY GUARD · SHEET PRIORITAS
 
 Audit lanjutan berdasarkan log aplikasi pengguna. Mode File sebelumnya telah membaca workbook pilihan, tetapi belum memastikan periode nama file cocok dengan periode transaksi IN dan hasil kosong masih dapat diteruskan. Perbaikan ini mempertahankan perilaku default Folder serta rumus running stock.
