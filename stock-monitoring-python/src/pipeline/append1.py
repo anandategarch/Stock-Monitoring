@@ -270,25 +270,34 @@ def _collect_protected_barangs(dfs: list) -> set:
     return prot
 
 
-def _pair_key_reps(frames: list, col: str, norm_series_fn) -> dict:
-    """v3.11.10 — FIX (audit 3-b, bug #6): peta {kunci-norm → ejaan RAW
-    perwakilan} dari daftar frame berurutan PRIORITAS (frames[0] menang;
-    dipanggil build_append1 dgn [full_rekap_so, q4217, out_df, keluar_df,
-    in_df] → ejaan REKAP MENTAH diprioritaskan — file milik user, ejaan
-    yang user kenali; jatuh ke sumber lain bila pasangan tanpa baris
-    rekap). Ejaan perwakilan = nilai mentah PERTAMA per kunci
-    (drop_duplicates keep='first' level C). Satu pasangan fisik lalu
-    tampil KONSISTEN satu ejaan di seluruh output — ejaan yang masih
-    per-tanggal akan memecah lagi groupby downstream (running stock,
-    deviasi_view)."""
+def _pair_key_reps(
+    frames: list,
+    col: str,
+    norm_series_fn,
+    *,
+    representative_series_fn=None,
+) -> dict:
+    """Bangun peta {kunci-normal → label perwakilan} dari frame berprioritas.
+
+    Default tetap mempertahankan nilai mentah pertama seperti perilaku lama.
+    Untuk NAMA RESTO, pemanggil dapat memberi representative_series_fn agar
+    label tampil ikut dikanonisasi (kode setelah titik terakhir), bukan hanya
+    kunci pencocokannya. Nilai null tetap null dan prioritas frame pertama
+    tidak berubah.
+    """
     rep: dict = {}
     for df in frames:
         if df is None or getattr(df, "empty", True) \
                 or col not in getattr(df, "columns", []):
             continue
         keys = norm_series_fn(df[col])
+        representatives = df[col]
+        if representative_series_fn is not None:
+            representatives = representative_series_fn(df[col]).where(
+                df[col].notna(), df[col]
+            )
         kk = pd.DataFrame(
-            {"k": keys.to_numpy(), "raw": df[col].to_numpy()}
+            {"k": keys.to_numpy(), "raw": representatives.to_numpy()}
         ).drop_duplicates(subset=["k"], keep="first")
         # setdefault (BUKAN update — update menimpa prioritas frames[0])
         for _k, _raw in zip(kk["k"].tolist(), kk["raw"].tolist()):
@@ -575,8 +584,10 @@ def build_append1(config, stop_event=None, in_detail_out: dict | None = None,
     _parts_prio = [full_rekap_so, q4217, out_df, keluar_df, in_df]
     _rep_barang = _pair_key_reps(_parts_prio, "Nama Barang",
                                  norm_nama_barang_key_series)
-    _rep_resto = _pair_key_reps(_parts_prio, "NAMA RESTO",
-                                norm_nama_resto_key_series)
+    _rep_resto = _pair_key_reps(
+        _parts_prio, "NAMA RESTO", norm_nama_resto_key_series,
+        representative_series_fn=norm_nama_resto_key_series,
+    )
 
     # v3.9.29 — peta klasifikasi SOURCE KIRIMAN per pasangan (dipakai
     # LANGKAH 5b; mengganti nilai master DBS Kategori) — nama pasangan
