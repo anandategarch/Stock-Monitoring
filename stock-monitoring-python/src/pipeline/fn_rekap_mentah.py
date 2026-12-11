@@ -82,6 +82,101 @@ def _parse_day_header(h: str):
     return d if 1 <= d <= 31 else None
 
 
+_INDONESIAN_MONTHS = {
+    "JANUARI": 1, "JAN": 1, "FEBRUARI": 2, "FEB": 2,
+    "MARET": 3, "MAR": 3, "APRIL": 4, "APR": 4,
+    "MEI": 5, "JUNI": 6, "JUN": 6, "JULI": 7, "JUL": 7,
+    "AGUSTUS": 8, "AGU": 8, "AGT": 8, "AUG": 8,
+    "SEPTEMBER": 9, "SEPT": 9, "SEP": 9,
+    "OKTOBER": 10, "OKT": 10, "OCT": 10,
+    "NOVEMBER": 11, "NOV": 11,
+    "DESEMBER": 12, "DES": 12, "DEC": 12,
+}
+
+
+def _rekap_period_from_filename(file_path: str) -> tuple[int, int] | None:
+    """Ambil periode dari nama file jika ditulis eksplisit.
+
+    Mendukung nama bulan Indonesia/Inggris + tahun (mis. '01-07 DESEMBER
+    2026') dan format numerik YYYY-MM. Nama tanpa periode tidak ditebak.
+    """
+    name = os.path.splitext(os.path.basename(str(file_path)))[0].upper()
+    month_names = "|".join(
+        re.escape(m) for m in sorted(_INDONESIAN_MONTHS, key=len, reverse=True)
+    )
+    found: set[tuple[int, int]] = set()
+    for match in re.finditer(
+        rf"(?<![A-Z])({month_names})(?![A-Z])[^A-Z0-9]*(20\d{{2}})(?!\d)",
+        name,
+    ):
+        found.add((int(match.group(2)), _INDONESIAN_MONTHS[match.group(1)]))
+    for match in re.finditer(
+        rf"(?<!\d)(20\d{{2}})[^A-Z0-9]*({month_names})(?![A-Z])",
+        name,
+    ):
+        found.add((int(match.group(1)), _INDONESIAN_MONTHS[match.group(2)]))
+    for match in re.finditer(
+        r"(?<!\d)(20\d{2})[._/-](0?[1-9]|1[0-2])(?!\d)",
+        name,
+    ):
+        found.add((int(match.group(1)), int(match.group(2))))
+    if len(found) > 1:
+        labels = ", ".join(f"{y:04d}-{m:02d}" for y, m in sorted(found))
+        raise RuntimeError(
+            f"Nama file Rekap Mentah memuat lebih dari satu periode "
+            f"({labels}): {os.path.basename(file_path)}. "
+            "Gunakan nama file dengan satu periode yang jelas."
+        )
+    return next(iter(found)) if found else None
+
+
+def _validate_rekap_file_period(
+    file_path: str, expected_period: tuple[int, int] | None
+) -> None:
+    """Cocokkan periode eksplisit nama file dengan periode transaksi IN.
+
+    Jika nama file atau periode IN tidak dapat dikenali, lanjut dengan
+    peringatan jujur; jangan menebak periode dari jam sistem.
+    """
+    file_period = _rekap_period_from_filename(file_path)
+    if expected_period is None:
+        print(
+            "  [WARNING] fn_rekap_mentah_file: periode IN tidak dapat "
+            "ditentukan; kecocokan bulan/tahun file tidak bisa diverifikasi."
+        )
+        return
+    try:
+        expected = (int(expected_period[0]), int(expected_period[1]))
+        if not (1 <= expected[1] <= 12):
+            raise ValueError
+    except (TypeError, ValueError, IndexError):
+        print(
+            "  [WARNING] fn_rekap_mentah_file: periode IN tidak valid; "
+            "kecocokan bulan/tahun file tidak bisa diverifikasi."
+        )
+        return
+    if file_period is None:
+        print(
+            f"  [WARNING] fn_rekap_mentah_file: nama file "
+            f"{os.path.basename(file_path)!r} tidak memuat bulan/tahun "
+            f"yang dikenali; periode data IN {expected[0]:04d}-{expected[1]:02d} "
+            "tidak dapat dicocokkan otomatis."
+        )
+        return
+    if file_period != expected:
+        raise RuntimeError(
+            "Periode Rekap Mentah tidak cocok dengan periode transaksi IN. "
+            f"Nama file menunjukkan {file_period[0]:04d}-{file_period[1]:02d}, "
+            f"sedangkan data IN menunjukkan {expected[0]:04d}-{expected[1]:02d}. "
+            "Pilih file Rekap Mentah untuk bulan yang sama sebelum menjalankan "
+            "pipeline."
+        )
+    print(
+        f"  [INFO] fn_rekap_mentah_file: periode file terverifikasi "
+        f"{file_period[0]:04d}-{file_period[1]:02d} (sesuai periode IN)."
+    )
+
+
 def _detect_rekap_header(peek: pd.DataFrame):
     """Deteksi baris header ber-schema rekap-mentah dalam peek (raw,
     header=None, ≤6 baris pertama). Format combined: kolom NAMA RESTO +
@@ -629,7 +724,9 @@ def fn_rekap_mentah(folder_path: str, mode: str, jenis_filter: list[str] | None 
 
 def fn_rekap_mentah_file(file_path: str, mode: str = "berjalan",
                          jenis_filter: list[str] | None = None,
-                         stop_event=None) -> pd.DataFrame:
+                         stop_event=None,
+                         expected_period: tuple[int, int] | None = None
+                         ) -> pd.DataFrame:
     """v3.23.32 — Baca SATU workbook Rekap Mentah pilihan user (mode
     'File Rekap Mentah' kartu Sumber Pengambilan Saldo SO tab ⚙️ Config).
 
@@ -689,6 +786,9 @@ def fn_rekap_mentah_file(file_path: str, mode: str = "berjalan",
             "Instal salah satu (pip install python-calamine) lalu "
             "jalankan ulang pipeline.")
 
+    # Cocokkan periode eksplisit nama file dengan periode transaksi IN.
+    _validate_rekap_file_period(file_path, expected_period)
+
     sheets = _list_sheet_names(file_path)
     if not sheets:
         raise RuntimeError(
@@ -734,8 +834,9 @@ def fn_rekap_mentah_file(file_path: str, mode: str = "berjalan",
     candidates = prio + [sn for sn in sheets
                          if sn not in prio and _sheet_ok(sn)]
 
-    schema_hit = False      # ada sheet cocok schema (walau hasil kosong)
+    schema_hit = False
     tried: list[str] = []
+    empty_schema_sheets: list[str] = []
     for sn in candidates:
         # checkpoint ⏹ antar sheet (workbook besar bisa 50k+ baris —
         # tiap baca bisa detik-an; stop harus responsif)
@@ -785,23 +886,58 @@ def fn_rekap_mentah_file(file_path: str, mode: str = "berjalan",
             continue
         out = _combined_to_long(df, mode, jenis_filter)
         if out is not None and not out.empty:
+            # Baris berkuantitas wajib memiliki identitas barang dan resto.
+            # Nilai tanpa key tidak boleh masuk ke running stock sebagai
+            # pasangan NULL/phantom.
+            invalid_resto = (
+                out["NAMA RESTO"].isna()
+                | out["NAMA RESTO"].astype(str).str.strip().str.lower().isin(
+                    ("", "nan", "none")
+                )
+            )
+            invalid_barang = (
+                out["NAMA BARANG"].isna()
+                | out["NAMA BARANG"].astype(str).str.strip().str.lower().isin(
+                    ("", "nan", "none")
+                )
+            )
+            if invalid_resto.any() or invalid_barang.any():
+                raise RuntimeError(
+                    f"Sheet '{sn}' pada file {os.path.basename(file_path)} "
+                    "memiliki baris berkuantitas tanpa identitas yang valid: "
+                    f"{int(invalid_resto.sum())} baris tanpa NAMA RESTO dan "
+                    f"{int(invalid_barang.sum())} baris tanpa NAMA BARANG. "
+                    "Perbaiki data sumber sebelum menjalankan pipeline."
+                )
             print(f"  [fn_rekap_mentah_file] Workbook terpilih: "
                   f"{os.path.basename(file_path)} » sheet '{sn}' "
                   f"(header baris {hr + 1}) → {len(out)} baris "
                   f"(NAMA RESTO dari kolom)")
             return out
-        # schema cocok tetapi 0 baris pasca-filter (JENIS tak ada yang
-        # cocok / semua hari kosong) → hasil JUJUR kosong, bukan error
-        print(f"  [fn_rekap_mentah_file] Workbook terpilih: "
-              f"{os.path.basename(file_path)} » sheet '{sn}' cocok "
-              "schema tetapi 0 baris setelah filter JENIS / nilai hari "
-              "kosong — hasil kosong (jujur, bukan error)")
-        return pd.DataFrame(columns=_BASE_COLS + ["Attribute", "Value"])
+
+        # Sheet prioritas valid tetapi kosong tidak boleh digantikan otomatis
+        # oleh sheet backup/periode ambigu.
+        _empty_msg = (
+            f"Sheet '{sn}' pada file {os.path.basename(file_path)} cocok "
+            "dengan schema Rekap Mentah tetapi tidak menghasilkan baris "
+            "bernilai untuk JENIS SO/BARANG MASUK pada mode "
+            f"{mode!r}. Periksa periode, isi kolom hari, dan filter JENIS. "
+            "Pipeline dihentikan agar data bulan lalu/backup tidak "
+            "dianggap sebagai pengganti data berjalan."
+        )
+        if sn in prio:
+            raise RuntimeError(_empty_msg)
+        empty_schema_sheets.append(str(sn))
+        print(f"  [WARNING] fn_rekap_mentah_file: {_empty_msg} "
+              "Sheet alternatif berikutnya akan diperiksa.")
 
     if schema_hit:
-        # tak tercapai saat ini (_combined_to_long selalu return) —
-        # defensive utk perubahan masa depan
-        return pd.DataFrame(columns=_BASE_COLS + ["Attribute", "Value"])
+        raise RuntimeError(
+            "Workbook Rekap Mentah memiliki sheet dengan schema yang cocok, "
+            "tetapi tidak ada sheet yang menghasilkan data SO/BARANG MASUK "
+            f"valid. Sheet kosong: {', '.join(empty_schema_sheets)}. "
+            "Periksa isi workbook dan pemisahan sheet berjalan/lalu."
+        )
     raise RuntimeError(
         "Tidak ada sheet ber-schema Rekap Mentah di workbook:\n"
         f"  {file_path}\n"
