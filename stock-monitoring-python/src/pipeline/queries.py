@@ -429,7 +429,10 @@ IN_DETAIL_COLUMNS = [
 # Full Rekap Mentah SO
 # =============================================================================
 
-def query_full_rekap_mentah_so(config, stop_event=None) -> pd.DataFrame:
+def query_full_rekap_mentah_so(
+    config, stop_event=None,
+    expected_period: tuple[int, int] | None = None,
+) -> pd.DataFrame:
     """
     Mirror M: shared #"Full Rekap Mentah SO" = let
         a = fnRekapMentah(RekapBerjalan, "berjalan", {"BARANG MASUK", "SO"}),
@@ -457,6 +460,8 @@ def query_full_rekap_mentah_so(config, stop_event=None) -> pd.DataFrame:
       ke user (app.py on_error) — TANPA fallback senyap ke folder.
     Sumber 'b' (RekapLalu) SELALU folder (tidak tersentuh mode ini).
     Sumber aktif DII-LOG (log proses menunjukkan asal data Saldo SO).
+    expected_period (opsional): periode (tahun, bulan) dari detail IN,
+    dipakai untuk memverifikasi bulan/tahun eksplisit pada nama file.
     """
     jenis_filter = ["BARANG MASUK", "SO"]
 
@@ -468,9 +473,10 @@ def query_full_rekap_mentah_so(config, stop_event=None) -> pd.DataFrame:
         _file = str(getattr(config, "SaldoSORekapFile", "") or "").strip()
         print(f"    Saldo SO (berjalan): SUMBER = FILE Rekap Mentah "
               f"» {_file or '(path belum diisi!)'}")
-        a = fn_rekap_mentah_file(_file, "berjalan",
-                                 jenis_filter=jenis_filter,
-                                 stop_event=stop_event)
+        a = fn_rekap_mentah_file(
+            _file, "berjalan", jenis_filter=jenis_filter,
+            stop_event=stop_event, expected_period=expected_period,
+        )
     else:
         print(f"    Saldo SO (berjalan): SUMBER = FOLDER "
               f"» {config.folder('RekapBerjalan')}")
