@@ -22,6 +22,13 @@ Aturan saat ini:
 - Dua kolom ter-parse ke hari sama: satu agregat 'Sum of N' → dipakai; selain itu di-SUM.
 - Output: NAMA RESTO, SOURCE DATA, JENIS, STATUS, NAMA BARANG, SATUAN
   (+ KATEGORI bila ada), Attribute, Value.
+
+v3.23.32 — MODE FILE (fn_rekap_mentah_file): satu workbook Rekap Mentah
+pilihan user (kartu Sumber Pengambilan Saldo SO tab ⚙️ Config) — baca
+HANYA file itu (tanpa scan folder/induk), prioritas sheet 'REKAP
+MENTAH', NAMA RESTO dari kolom, error jelas (tanpa fallback senyap).
+Dipakai query_full_rekap_mentah_so saat config SaldoSOSourceMode ==
+"file" (XOR — tidak pernah digabung folder).
 """
 import os
 import re
@@ -614,3 +621,159 @@ def fn_rekap_mentah(folder_path: str, mode: str, jenis_filter: list[str] | None 
     up = up.dropna(subset=["Value"]).reset_index(drop=True)
 
     return up
+
+
+# =============================================================================
+# v3.23.32 — MODE FILE: satu workbook Rekap Mentah pilihan user
+# =============================================================================
+
+def fn_rekap_mentah_file(file_path: str, mode: str = "berjalan",
+                         jenis_filter: list[str] | None = None,
+                         stop_event=None) -> pd.DataFrame:
+    """v3.23.32 — Baca SATU workbook Rekap Mentah pilihan user (mode
+    'File Rekap Mentah' kartu Sumber Pengambilan Saldo SO tab ⚙️ Config).
+
+    Perbedaan vs fn_rekap_mentah (folder):
+    - HANYA file ini yang dibaca — TIDAK scan folder, TIDAK scan folder
+      induk/RootPath, TIDAK digabung dengan folder RekapBerjalan
+      (XOR: satu pipeline memakai folder ATAU file, tidak pernah
+      keduanya).
+    - Prioritas sheet: 'REKAP MENTAH' (case-insensitive, strip) dulu,
+      lalu sheet lain yang cocok schema rekap mentah (deteksi header
+      yang sama dengan jalur combined — wajib NAMA RESTO + JENIS +
+      NAMA BARANG + ≥3 kolom hari 1..31/'Sum of N').
+    - NAMA RESTO dari KOLOM workbook (bukan nama file/sheet) — struktur
+      workbook user: 41 kolom (KATEGORI · SOURCE DATA · JENIS · STATUS
+      · NAMA BARANG · KETERANGAN · PENYEBAB TERJADINYA WASTE · SATUAN ·
+      1..31 · NAMA RESTO · PIC) — posisi kolom bebas (pencarian
+      berdasar NAMA).
+    - Filter JENIS + unpivot hari 1..31 + konversi numerik + negasi
+      hari utk mode "lalu" = SEMANTIK IDENTIK _combined_to_long (output
+      kolom sama: NAMA RESTO, SOURCE DATA, JENIS, STATUS, NAMA BARANG,
+      SATUAN (+ KATEGORI bila ada), Attribute, Value).
+    - stop_event diteruskan (checkpoint ⏹ antar sheet — audit 1-d).
+
+    ERROR JELAS (RuntimeError pesan Indonesia — TANPA fallback senyap
+    ke folder; app.py on_error menampilkan dialog ramah):
+    - path kosong / file tidak ada / tak terbaca
+    - .xlsb tanpa engine (pyxlsb/python-calamine)
+    - tidak ada sheet yang cocok schema rekap mentah
+    """
+    file_path = str(file_path or "").strip().strip('"').strip("'")
+    if not file_path:
+        raise RuntimeError(
+            "Mode 'File Rekap Mentah' aktif tetapi path file belum "
+            "diisi — pilih file di tab ⚙️ Config (kartu Sumber "
+            "Pengambilan Saldo SO) atau kembalikan ke mode Folder. "
+            "TIDAK ada fallback otomatis ke folder (sumber sengaja "
+            "eksklusif).")
+    if not os.path.isfile(file_path):
+        raise RuntimeError(
+            f"File Rekap Mentah tidak ditemukan: {file_path}\n"
+            "Cek path di tab ⚙️ Config (kartu Sumber Pengambilan Saldo "
+            "SO) — file mungkin dipindah/diubah nama. TIDAK ada "
+            "fallback otomatis ke folder (sumber sengaja eksklusif).")
+    _ext = os.path.splitext(file_path)[1].lower()
+    if _ext not in (".xlsx", ".xls", ".xlsm", ".xlsb"):
+        raise RuntimeError(
+            f"File Rekap Mentah bukan workbook Excel: {file_path}\n"
+            "Yang didukung: .xlsx / .xls / .xlsm / .xlsb.")
+    if _ext == ".xlsb" and _xlsb_engine() is None:
+        raise RuntimeError(
+            f"File .xlsb butuh package pyxlsb atau python-calamine "
+            f"terpasang: {file_path}\n"
+            "Instal salah satu (pip install python-calamine) lalu "
+            "jalankan ulang pipeline.")
+
+    sheets = _list_sheet_names(file_path)
+    if not sheets:
+        raise RuntimeError(
+            f"Workbook Rekap Mentah tidak punya sheet yang bisa dibaca "
+            f"(rusak/terkunci?): {file_path}")
+
+    if _ext == ".xlsb":
+        engine = _xlsb_engine()
+    else:
+        engine = _EXCEL_ENGINE
+    engine_kwargs = {"engine": engine} if engine else {}
+    single_parse = engine == "calamine"
+
+    # Prioritas: sheet 'REKAP MENTAH' persis (case-insensitive) dulu,
+    # lalu sheet lain (deteksi schema — mis. workbook diberi nama sheet
+    # 'REKAP MENTAH DES' atau '1  DEVIASI WEEKLY').
+    prio = [sn for sn in sheets
+            if str(sn).strip().upper() == "REKAP MENTAH"]
+    candidates = prio + [sn for sn in sheets if sn not in prio]
+
+    schema_hit = False      # ada sheet cocok schema (walau hasil kosong)
+    tried: list[str] = []
+    for sn in candidates:
+        # checkpoint ⏹ antar sheet (workbook besar bisa 50k+ baris —
+        # tiap baca bisa detik-an; stop harus responsif)
+        stop_check(stop_event,
+                   f"baca rekap mentah (file) {os.path.basename(file_path)!r}:{sn}")
+        tried.append(str(sn))
+        raw = None
+        try:
+            if single_parse:
+                # rute fn_buka_sheet = cache bacaan file sumber
+                # (Refresh Terpilih tak membaca ulang file yang sama).
+                raw = fn_buka_sheet(file_path, sn, raw=True)
+                peek = raw.iloc[:8]
+            else:
+                peek = pd.read_excel(file_path, sheet_name=sn,
+                                     header=None, nrows=8, dtype=object,
+                                     **engine_kwargs)
+        except Exception as e:  # noqa: BLE001 — parity jalur combined:
+            # peek gagal (sheet rusak/terkunci) TIDAK boleh menjatuhkan
+            # seluruh pipeline — log + lanjut sheet berikutnya (pola
+            # v3.16.0 FIX audit V3 E-6).
+            print(f"  [INFO] fn_rekap_mentah_file: peek sheet '{sn}' "
+                  f"{os.path.basename(file_path)} gagal: {e!r}")
+            continue
+        det = _detect_rekap_header(peek)
+        if det is None:
+            continue
+        hr, _day_pos = det
+        schema_hit = True
+        try:
+            if single_parse and raw is not None:
+                df = _promote_at(raw, hr)
+            else:
+                df = fn_buka_sheet(file_path, sn, header_row=hr)
+        except Exception as e:  # noqa: BLE001 — parity jalur combined:
+            # baca penuh gagal → sheet ini di-skip dgn log (bukan crash
+            # pipeline — file user tak terduga tidak boleh mematikan
+            # proses; bila SEMUA sheet gagal → RuntimeError jelas di
+            # bawah).
+            print(f"  [INFO] fn_rekap_mentah_file: gagal baca sheet "
+                  f"'{sn}' {os.path.basename(file_path)}: {e!r}")
+            continue
+        out = _combined_to_long(df, mode, jenis_filter)
+        if out is not None and not out.empty:
+            print(f"  [fn_rekap_mentah_file] Workbook terpilih: "
+                  f"{os.path.basename(file_path)} » sheet '{sn}' "
+                  f"(header baris {hr + 1}) → {len(out)} baris "
+                  f"(NAMA RESTO dari kolom)")
+            return out
+        # schema cocok tetapi 0 baris pasca-filter (JENIS tak ada yang
+        # cocok / semua hari kosong) → hasil JUJUR kosong, bukan error
+        print(f"  [fn_rekap_mentah_file] Workbook terpilih: "
+              f"{os.path.basename(file_path)} » sheet '{sn}' cocok "
+              "schema tetapi 0 baris setelah filter JENIS / nilai hari "
+              "kosong — hasil kosong (jujur, bukan error)")
+        return pd.DataFrame(columns=_BASE_COLS + ["Attribute", "Value"])
+
+    if schema_hit:
+        # tak tercapai saat ini (_combined_to_long selalu return) —
+        # defensive utk perubahan masa depan
+        return pd.DataFrame(columns=_BASE_COLS + ["Attribute", "Value"])
+    raise RuntimeError(
+        "Tidak ada sheet ber-schema Rekap Mentah di workbook:\n"
+        f"  {file_path}\n"
+        f"Sheet dicoba ({len(tried)}): {', '.join(tried[:12])}"
+        + (" …" if len(tried) > 12 else "") + "\n"
+        "Schema yang dicari (baris header ≤ 6 baris pertama): kolom "
+        "NAMA RESTO + JENIS + NAMA BARANG + minimal 3 kolom hari "
+        "ber-header '1'..'31' atau 'Sum of N'. Pilih file Rekap "
+        "Mentah yang benar di tab ⚙️ Config.")

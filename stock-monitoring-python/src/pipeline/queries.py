@@ -22,7 +22,7 @@ from .fn_4215 import SHEET_4215, fn_4215
 from .fn_4217 import SHEET_4217, fn_4217
 from .fn_9901 import fn_9901
 from .fn_dbs_kategori import SHEET_DBS_KATEGORI, fn_dbs_kategori
-from .fn_rekap_mentah import fn_rekap_mentah
+from .fn_rekap_mentah import fn_rekap_mentah, fn_rekap_mentah_file
 from .helpers import _list_excel_files, _list_sheet_names, to_datetime_robust
 
 # =============================================================================
@@ -444,11 +444,39 @@ def query_full_rekap_mentah_so(config, stop_event=None) -> pd.DataFrame:
     audit 1-d). Default None = perilaku lama.
 
     (v3.5: LightMode dihapus — RekapLalu SELALU dibaca.)
+
+    v3.23.32 — SUMBER 'a' (rekap BERJALAN) dipilih via config (kartu
+    "Sumber Pengambilan Saldo SO" tab ⚙️ Config), key SaldoSOSourceMode:
+    - "folder" (DEFAULT; key hilang = perilaku lama 100%): seluruh
+      folder Folders['RekapBerjalan'] diproses fn_rekap_mentah.
+    - "file": SATU workbook Rekap Mentah terpilih (key SaldoSORekapFile)
+      dibaca fn_rekap_mentah_file — prioritas sheet 'REKAP MENTAH',
+      NAMA RESTO dari kolom. XOR: folder TIDAK ikut dibaca (tidak pernah
+      digabung/dijumlahkan dua sumber). Error file (path kosong / file
+      hilang / schema tak cocok) = RuntimeError JELAS yang diteruskan
+      ke user (app.py on_error) — TANPA fallback senyap ke folder.
+    Sumber 'b' (RekapLalu) SELALU folder (tidak tersentuh mode ini).
+    Sumber aktif DII-LOG (log proses menunjukkan asal data Saldo SO).
     """
     jenis_filter = ["BARANG MASUK", "SO"]
 
-    a = fn_rekap_mentah(config.folder("RekapBerjalan"), "berjalan", jenis_filter=jenis_filter,
-                        stop_event=stop_event)
+    # v3.23.32 — dispatch sumber 'a' berdasarkan mode config (defensif:
+    # getattr default "folder" utk config/mock tanpa atribut baru).
+    _mode = str(getattr(config, "SaldoSOSourceMode", "folder")
+                or "folder").strip().lower()
+    if _mode == "file":
+        _file = str(getattr(config, "SaldoSORekapFile", "") or "").strip()
+        print(f"    Saldo SO (berjalan): SUMBER = FILE Rekap Mentah "
+              f"» {_file or '(path belum diisi!)'}")
+        a = fn_rekap_mentah_file(_file, "berjalan",
+                                 jenis_filter=jenis_filter,
+                                 stop_event=stop_event)
+    else:
+        print(f"    Saldo SO (berjalan): SUMBER = FOLDER "
+              f"» {config.folder('RekapBerjalan')}")
+        a = fn_rekap_mentah(config.folder("RekapBerjalan"), "berjalan",
+                            jenis_filter=jenis_filter,
+                            stop_event=stop_event)
     b = fn_rekap_mentah(config.folder("RekapLalu"), "lalu", jenis_filter=jenis_filter,
                         stop_event=stop_event)   # v3.5: selalu
 

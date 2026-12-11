@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 
 import pandas as pd
 from PySide6.QtCore import Qt
@@ -179,6 +180,13 @@ class ConfigViewQt(QWidget):
         l1.addLayout(row)
         root_v.addWidget(c1)
 
+        # --- Sumber Pengambilan Saldo SO (v3.23.32) ------------------
+        # user: saldo SO (bagian 'berjalan' query Full Rekap Mentah SO)
+        # bisa diambil dari SATU file Rekap Mentah pilihan, bukan folder
+        # '1. DEVIASI WEEKLY'. Default TETAP folder (perilaku lama);
+        # mode File XOR — tidak pernah digabung dua sumber.
+        root_v.addWidget(self._build_saldo_source_card())
+
         # --- Auto File Dev Bulanan -------------------------------------------
         c2 = Card()
         l2 = c2._lay
@@ -228,6 +236,159 @@ class ConfigViewQt(QWidget):
         # Data pipeline baru → refresh card kategori (parity Tk
         # _on_pipeline_done → _refresh_kategori_manual_card).
         ctx.data_ready.connect(self._refresh_kategori_manual_card)
+
+    # ============================================================
+    # Card: Sumber Pengambilan Saldo SO (v3.23.32)
+    # ============================================================
+    def _build_saldo_source_card(self) -> QWidget:
+        """Radio Folder (default, perilaku lama) vs File Rekap Mentah
+        (satu workbook pilihan). Persist config.json keys
+        'SaldoSOSourceMode' + 'SaldoSORekapFile' (via 💾 Simpan Config —
+        path file TIDAK dihapus saat kembali ke mode Folder, supaya
+        bisa dipakai lagi saat beralih kembali)."""
+        from PySide6.QtWidgets import QRadioButton
+
+        c = Card()
+        lay = c._lay
+        lay.addWidget(icon_header(
+            "Sumber Pengambilan Saldo SO", "file",
+            tooltip="Sumber rekap BERJALAN untuk Saldo SO (bagian "
+                    "'berjalan' query Full Rekap Mentah SO) — folder "
+                    "'1. DEVIASI WEEKLY' (default) atau satu file "
+                    "Rekap Mentah pilihan"))
+        desc = QLabel(
+            "Saldo SO (SO + BARANG MASUK berjalan) bisa diambil dari "
+            "satu file Rekap Mentah pilihan (mis. 'REKAP MENTAH_01-07 "
+            "DESEMBER 2026_TEGAR.xlsx' — sheet 'REKAP MENTAH', NAMA "
+            "RESTO dibaca dari kolom). Default = Folder Deviasi Weekly "
+            "(semua file diproses — perilaku lama). Kedua sumber "
+            "EKSKLUSIF: mode File tidak menjumlahkan isi folder. "
+            "Rekap bulan lalu ('1.12 Rekap Mentah Bulan Lalu') selalu "
+            "dari folder. Tersimpan di config.json keys "
+            "'SaldoSOSourceMode' + 'SaldoSORekapFile'.")
+        desc.setObjectName("hint")
+        desc.setWordWrap(True)
+        lay.addWidget(desc)
+
+        self._rb_saldo_folder = QRadioButton(
+            "Folder Deviasi Weekly (default — seluruh folder diproses)")
+        self._rb_saldo_folder.setToolTip(
+            "Perilaku lama: folder RootPath + '1. DEVIASI WEEKLY' "
+            "diproses fn_rekap_mentah (file per-resto + workbook "
+            "gabungan fallback).")
+        self._rb_saldo_file = QRadioButton(
+            "File Rekap Mentah (satu workbook pilihan)")
+        self._rb_saldo_file.setToolTip(
+            "HANYA workbook terpilih yang dibaca (sheet 'REKAP MENTAH' "
+            "prioritas; NAMA RESTO dari kolom). Folder Deviasi Weekly "
+            "TIDAK ikut dibaca.")
+        lay.addWidget(self._rb_saldo_folder)
+        lay.addWidget(self._rb_saldo_file)
+
+        row = QHBoxLayout()
+        self._ed_saldo_file = QLineEdit()
+        self._ed_saldo_file.setPlaceholderText(
+            "Path file Rekap Mentah (.xlsx / .xls / .xlsm / .xlsb)…")
+        self._ed_saldo_file.textChanged.connect(
+            self._saldo_file_validate)
+        row.addWidget(self._ed_saldo_file, 1)
+        self._btn_saldo_browse = QPushButton("📂 Browse…")
+        self._btn_saldo_browse.clicked.connect(self._saldo_file_browse)
+        row.addWidget(self._btn_saldo_browse)
+        lay.addLayout(row)
+
+        self._lbl_saldo_file = QLabel("")
+        self._lbl_saldo_file.setObjectName("hint")
+        self._lbl_saldo_file.setWordWrap(True)
+        lay.addWidget(self._lbl_saldo_file)
+        self._lbl_saldo_folder = QLabel("")
+        self._lbl_saldo_folder.setObjectName("hint")
+        self._lbl_saldo_folder.setWordWrap(True)
+        lay.addWidget(self._lbl_saldo_folder)
+
+        # toggle: kontrol file hanya aktif di mode File; label folder
+        # selalu tampil (info). Path TIDAK pernah dibersihkan otomatis.
+        self._rb_saldo_folder.toggled.connect(
+            self._saldo_source_mode_changed)
+        self._saldo_source_mode_changed()
+        return c
+
+    def _saldo_source_mode(self) -> str:
+        return "file" if self._rb_saldo_file.isChecked() else "folder"
+
+    def _saldo_source_mode_changed(self) -> None:
+        is_file = self._rb_saldo_file.isChecked()
+        self._ed_saldo_file.setEnabled(is_file)
+        self._btn_saldo_browse.setEnabled(is_file)
+        # label folder aktif: alamat folder yang akan dipakai (mode
+        # Folder) / alamat file terpilih (mode File)
+        try:
+            with open(config_path(), encoding="utf-8") as f:
+                _cfg = json.load(f)
+        except Exception:
+            _cfg = {}
+        _root = str(_cfg.get("RootPath", "") or "")
+        _sub = str((_cfg.get("Folders") or {}).get(
+            "RekapBerjalan", "1. DEVIASI WEEKLY"))
+        _folder = os.path.join(_root, _sub) if _root else _sub
+        if is_file:
+            self._lbl_saldo_folder.setText(
+                f"Mode aktif: FILE (folder '{_sub}' TIDAK dibaca utk "
+                "Saldo SO berjalan; rekap bulan lalu tetap folder).")
+        else:
+            self._lbl_saldo_folder.setText(
+                f"Mode aktif: FOLDER » {_folder}")
+        self._saldo_file_validate()
+
+    def _saldo_file_browse(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Pilih File Rekap Mentah (Saldo SO)",
+            self._ed_saldo_file.text().strip() or "",
+            "Workbook Excel (*.xlsx *.xls *.xlsm *.xlsb);;Semua File (*)")
+        if path:
+            self._ed_saldo_file.setText(path)
+
+    def _saldo_file_validate(self) -> None:
+        """Validasi live file terpilih: ada/tidak + nama + lokasi +
+        status (✓ / ✗ jelas). Kosong → arahan isi path."""
+        path = self._ed_saldo_file.text().strip()
+        if not self._rb_saldo_file.isChecked():
+            if path:
+                self._lbl_saldo_file.setText(
+                    f"Path tersimpan (tidak aktif di mode Folder): "
+                    f"{os.path.basename(path)}")
+            else:
+                self._lbl_saldo_file.setText("")
+            return
+        if not path:
+            self._lbl_saldo_file.setText(
+                "✗ Path file belum diisi — pilih lewat 📂 Browse… "
+                "(pipeline akan BERHENTI dengan pesan jelas bila path "
+                "kosong saat mode File aktif — tidak ada fallback ke "
+                "folder).")
+            return
+        if not os.path.isfile(path):
+            self._lbl_saldo_file.setText(
+                f"✗ File TIDAK ditemukan: {path} — pipeline akan "
+                "BERHENTI dengan pesan jelas (tidak ada fallback ke "
+                "folder). Cek path/ubah nama kembali.")
+            return
+        _ext = os.path.splitext(path)[1].lower()
+        if _ext not in (".xlsx", ".xls", ".xlsm", ".xlsb"):
+            self._lbl_saldo_file.setText(
+                f"✗ Bukan workbook Excel (.{_ext}) — yang didukung: "
+                ".xlsx / .xls / .xlsm / .xlsb.")
+            return
+        try:
+            size = os.path.getsize(path)
+            size_s = (f"{size / 1024 / 1024:.1f} MB" if size >= 1024 * 1024
+                      else f"{size / 1024:.0f} KB")
+        except OSError:
+            size_s = "?"
+        self._lbl_saldo_file.setText(
+            f"✓ {os.path.basename(path)} — {os.path.dirname(path)} "
+            f"({size_s})")
 
     # ============================================================
     # Card: Identifikasi Kategori Manual
@@ -927,6 +1088,20 @@ class ConfigViewQt(QWidget):
             self._ed_dev.setText(str(cfg.get("DeviasiBulananFolder", "")))
             self._spin_n.setValue(
                 int(cfg.get("DeviasiBulananJumlah", 1) or 1))
+            # v3.23.32 — kartu Sumber Pengambilan Saldo SO: radio mode
+            # + path file (defensif: key hilang → folder; tipe salah →
+            # default — validasi penuh di src/config.py).
+            _ssm = cfg.get("SaldoSOSourceMode", "folder")
+            _ssm = _ssm.strip().lower() if isinstance(_ssm, str) \
+                else "folder"
+            if _ssm not in ("folder", "file"):
+                _ssm = "folder"
+            self._rb_saldo_file.setChecked(_ssm == "file")
+            self._rb_saldo_folder.setChecked(_ssm != "file")
+            _srf = cfg.get("SaldoSORekapFile", "")
+            self._ed_saldo_file.setText(
+                _srf if isinstance(_srf, str) else "")
+            self._saldo_source_mode_changed()
             # v3.23.19 — kartu Highlight Resto: isi kolom teks dari
             # config.json 'RestoHighlight' + LIVE-APPLY ke singleton
             # (parity instant-apply KategoriManual): user yang mengedit
@@ -1008,6 +1183,37 @@ class ConfigViewQt(QWidget):
             cfg["RootPath"] = self._ed_root.text().strip()
             cfg["DeviasiBulananFolder"] = self._ed_dev.text().strip()
             cfg["DeviasiBulananJumlah"] = int(self._spin_n.value())
+            # v3.23.32 — Sumber Pengambilan Saldo SO: persist mode +
+            # path file. Mode File + path KOSONG → tolak simpan (state
+            # rusak; pipeline pasti berhenti). Mode File + file hilang
+            # → konfirmasi jujur (boleh simpan — file bisa muncul lagi
+            # di mesin lain / drive tertunda; pipeline akan berhenti
+            # dgn pesan jelas bila tetap hilang). Mode Folder → path
+            # file TETAP disimpan (tidak dihapus — bisa dipakai lagi
+            # saat beralih kembali).
+            _saldo_mode = self._saldo_source_mode()
+            _saldo_file = self._ed_saldo_file.text().strip()
+            if _saldo_mode == "file" and not _saldo_file:
+                warn_box(
+                    self, "Config",
+                    "Mode 'File Rekap Mentah' aktif tetapi path file "
+                    "belum diisi.\n\nPilih file lewat 📂 Browse… atau "
+                    "kembalikan ke mode 'Folder Deviasi Weekly' dulu — "
+                    "config TIDAK disimpan.")
+                return
+            if _saldo_mode == "file" and not os.path.isfile(_saldo_file):
+                _lanjut = ask_yes_no(
+                    self, "Config",
+                    "File Rekap Mentah tidak ditemukan:\n"
+                    f"{_saldo_file}\n\n"
+                    "Simpan config tetap dengan path ini?\n"
+                    "(Pipeline akan BERHENTI dengan pesan jelas "
+                    "selama file tidak ada — tidak ada fallback ke "
+                    "folder.)")
+                if not _lanjut:
+                    return
+            cfg["SaldoSOSourceMode"] = _saldo_mode
+            cfg["SaldoSORekapFile"] = _saldo_file
             tmp = config_path().with_suffix(".json.tmp")
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(cfg, f, ensure_ascii=False, indent=2)

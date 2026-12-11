@@ -73,7 +73,17 @@ def scan_source_entries(config, last_run_at) -> list:
     identik, murni, tanpa widget): tiap folder Folders[key] + RootPath
     (workbook gabungan rekap). Return list dict {label, path, mtime,
     size, changed, missing} urut (folder, nama file). missing=True =
-    folder konfigurasi TIDAK ADA → baris placeholder (2f-06)."""
+    folder konfigurasi TIDAK ADA → baris placeholder (2f-06).
+
+    v3.23.32 — MODE FILE Saldo SO: saat config SaldoSOSourceMode ==
+    'file', workbook terpilih (SaldoSORekapFile) ditambahkan sebagai
+    sumber 'Saldo SO · File Rekap Mentah' (refresh terpilih bisa
+    meng-invalidasi cache-nya; read_cache_invalidate cocok berdasar
+    path). File yang SUDAH terdaftar lewat folder (mis. disimpan di
+    dalam RootPath) TIDAK diduplikasi (dedup normcase-normpath — baris
+    folder-nya tetap bisa diceklis utk refresh file yang sama). File
+    hilang / path kosong → baris placeholder merah 'missing' (parity
+    2f-06). Mode folder → baris ini tidak muncul (perilaku lama)."""
     entries: list = []
     seen: set = set()
     root_path = ""
@@ -120,6 +130,42 @@ def scan_source_entries(config, last_run_at) -> list:
         _add(f"{key} · {sub}", folder)
     if root_path:
         _add("RootPath · workbook gabungan", root_path)
+
+    # v3.23.32 — sumber FILE Saldo SO (mode 'file' saja; dedup vs
+    # semua file folder di atas — file di dalam RootPath/folder sumber
+    # lain tidak diduplikasi).
+    _ssm = str(getattr(config, "SaldoSOSourceMode", "folder")
+               or "folder").strip().lower()
+    if _ssm == "file":
+        _sf = str(getattr(config, "SaldoSORekapFile", "") or "").strip()
+        _lbl = "Saldo SO · File Rekap Mentah"
+        if not _sf:
+            entries.append({"label": _lbl, "path": "",
+                            "mtime": 0.0, "size": 0.0,
+                            "changed": False, "missing": True})
+        else:
+            _key = os.path.normcase(os.path.normpath(_sf))
+            if _key in seen:
+                pass   # sudah terdaftar lewat folder — jangan duplikat
+            elif not os.path.isfile(_sf):
+                entries.append({"label": _lbl, "path": "",
+                                "mtime": 0.0, "size": 0.0,
+                                "changed": False, "missing": True})
+            else:
+                seen.add(_key)
+                try:
+                    st = os.stat(_sf)
+                    _mtime, _size = st.st_mtime, st.st_size
+                except OSError:
+                    _mtime, _size = 0.0, 0.0
+                entries.append({
+                    "label": _lbl,
+                    "path": _sf,
+                    "mtime": _mtime,
+                    "size": _size,
+                    "changed": (last_run_at is not None
+                                and _mtime > last_run_at),
+                })
 
     entries.sort(key=lambda e: (e["label"],
                                 os.path.basename(e["path"]).lower()))
@@ -229,9 +275,14 @@ class RefreshSourcesDialog(QDialog):
         self._table.setRowCount(len(self._entries))
         for i, e in enumerate(self._entries):
             if e.get("missing"):
-                # baris folder HILANG — merah, tak bisa diceklis (2f-06)
-                items = ["", e["label"], "(folder tidak ditemukan)",
-                         "Hilang", ""]
+                # baris sumber HILANG — merah, tak bisa diceklis (2f-06)
+                # v3.23.32: sumber FILE (Saldo SO) punya teks missing
+                # sendiri (file/path, bukan folder).
+                _is_file_row = e["label"].startswith("Saldo SO")
+                _miss_txt = ("(file tidak ditemukan / path belum diisi)"
+                             if _is_file_row
+                             else "(folder tidak ditemukan)")
+                items = ["", e["label"], _miss_txt, "Hilang", ""]
                 for c, txt in enumerate(items):
                     it = QTableWidgetItem(txt)
                     if c == 0:

@@ -195,3 +195,10 @@
 # menangkap Exception lebar supaya cek melaporkan FAIL dgn detail, bukan
 # crash di tengah suite.
 "test_find_v32331.py" = ["BLE001", "S110"]
+
+# test_saldo_source_v32332.py (regression sumber Saldo SO v3.23.32 —
+# mode Folder XOR File Rekap Mentah) — gaya sama dengan suite UI
+# lain: harness defensif melaporkan cek FAIL dgn detail; guard
+# best-effort (bootstrap glvnd opsional / cleanup patch modul)
+# senyap.
+"test_saldo_source_v32332.py" = ["BLE001", "S110"]

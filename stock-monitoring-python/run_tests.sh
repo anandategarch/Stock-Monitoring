@@ -161,6 +161,14 @@ QT_QPA_PLATFORM=offscreen "$PY" test_filter_order_v32330.py || _rc=$?
 # tabel besar terukur)
 echo "[test] menjalankan: $PY test_find_v32331.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_find_v32331.py || _rc=$?
+# v3.23.32 — suite SUMBER SALDO SO (mode Folder XOR File Rekap Mentah:
+# config keys defensif · fn_rekap_mentah_file prioritas sheet REKAP
+# MENTAH + NAMA RESTO dari kolom + SO RIIL STORE tetap eksklusi ·
+# dispatch XOR tanpa fallback senyap + log sumber aktif · baris refresh
+# sumber + dedup · UI kartu radio/Browse/validasi/persist · PARITY
+# folder vs file; offscreen utk seksi UI)
+echo "[test] menjalankan: $PY test_saldo_source_v32332.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_saldo_source_v32332.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

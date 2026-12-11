@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.31"  # v3.23.31 — AUDIT & PERBAIKAN FIND/CARI: FIX KRITIS pencarian tabel ber-separator (scan kini display rows rowCount() — dulu len(df) memotong data akhir) + Enter/Shift+Enter wrap + Esc/✕ + Ctrl+F global + stale-match rebuild (anchor stabil) + batas 5000 transparan & bisa dilanjutkan + debounce 160ms scan chunked + highlight semua hasil (lihat CHANGELOG v3.23.31).
+APP_VERSION = "3.23.32"  # v3.23.32 — SUMBER PENGAMBILAN SALDO SO: mode Folder (default, perilaku lama) XOR File Rekap Mentah (satu workbook pilihan — sheet 'REKAP MENTAH' prioritas, NAMA RESTO dari kolom; tanpa fallback senyap; log sumber aktif; baris refresh sumber + dedup) (lihat CHANGELOG v3.23.32).

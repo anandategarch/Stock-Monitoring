@@ -199,6 +199,42 @@ class Config:
             _resto_hl = []
         self.RestoHighlight = _resto_hl
 
+        # v3.23.32 — SUMBER PENGAMBILAN SALDO SO (tab ⚙️ Config, kartu
+        # "Sumber Pengambilan Saldo SO"): sumber rekap BERJALAN bagian
+        # 'a' query_full_rekap_mentah_so —
+        #   "SaldoSOSourceMode": "folder" (DEFAULT = perilaku lama:
+        #       seluruh folder Folders['RekapBerjalan'] diproses
+        #       fn_rekap_mentah — '1. DEVIASI WEEKLY')
+        #   "SaldoSOSourceMode": "file"   (satu workbook Rekap Mentah
+        #       pilihan user, mis. 'REKAP MENTAH_01-07 DESEMBER
+        #       2026_TEGAR.xlsx' — sheet 'REKAP MENTAH', NAMA RESTO dari
+        #       kolom; TIDAK digabung dengan folder — XOR).
+        #   "SaldoSORekapFile": path workbook itu (string; dipertahankan
+        #       walau mode kembali 'folder' — bisa dipakai lagi saat
+        #       beralih kembali).
+        # Key hilang → "folder" senyap (config lama pra-v3.23.32 tetap
+        # jalan — perilaku default TIDAK berubah). Tipe salah →
+        # PERINGATAN + default (pola KategoriBarang4217 audit 61-a F1 /
+        # RestoHighlight v3.23.19).
+        _ssm = data.get("SaldoSOSourceMode", "folder")
+        if isinstance(_ssm, str) \
+                and _ssm.strip().lower() in ("folder", "file"):
+            _ssm = _ssm.strip().lower()
+        else:
+            if _ssm not in (None, ""):
+                print("[PERINGATAN] config 'SaldoSOSourceMode' harus "
+                      "\"folder\" atau \"file\" — memakai default "
+                      "\"folder\" (perilaku lama)")
+            _ssm = "folder"
+        self.SaldoSOSourceMode = _ssm
+        _srf = data.get("SaldoSORekapFile", "")
+        if not isinstance(_srf, str):
+            print("[PERINGATAN] config 'SaldoSORekapFile' harus string "
+                  "path file Excel — diabaikan (isi lewat tab ⚙️ Config "
+                  "kartu Sumber Pengambilan Saldo SO)")
+            _srf = ""
+        self.SaldoSORekapFile = _srf.strip()
+
         # v3.11.9 — AUTO FILE DEVIASI BULAN LALU (user: "auto ambil file
         # deviasi bulan lalu dari folder C:\\KERJA\\1. RESTO\\99.TOOLS\\
         # DATA BASE DEVIASI\\DEVIASI_BULANAN, format nama file seperti
