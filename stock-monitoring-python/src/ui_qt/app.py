@@ -45,6 +45,7 @@ from .views.nominal_view import NominalViewQt
 from .views.pivot_view import PivotViewQt
 from .views.process_view import ProcessViewQt
 from .views.rincian_po_view import RincianPoViewQt
+from .widgets import DataTable, open_table_find
 from .zoom import DEFAULT_PCT, MAX_PCT, MIN_PCT, ZoomManager
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt")
@@ -113,6 +114,15 @@ class MainWindow(QMainWindow):
                         ("Ctrl+0", self._zoom_reset)):
             sc = QShortcut(QKeySequence(seq), self)
             sc.activated.connect(fn)
+        # v3.23.31 — SHORTCUT GLOBAL Ctrl+F: buka popup Cari utk tabel
+        # tab AKTIF (pivot dua-pane = kedua pane; nominal = sub-tab
+        # aktif). Dibuat SEKALI di sini (bukan per-view/per-tombol) —
+        # tak ada koneksi ganda; tak bentrok Ctrl+E/Ctrl±/Ctrl+0/
+        # Ctrl+1..9/0 yang sudah ada. Dokumentasi fitur sudah lama
+        # menyebut Ctrl+F (parity Tk TreeFindPopup) — kini benar-benar
+        # terpasang di UI produksi Qt.
+        sc_find = QShortcut(QKeySequence("Ctrl+F"), self)
+        sc_find.activated.connect(self._open_find_active_tab)
 
     # ------------------------------------------------------------
     # v3.23.6 — AUDIT DPI/window: area kerja layar aktual
@@ -292,6 +302,49 @@ class MainWindow(QMainWindow):
         idx = self.sender().property("tab_index")
         if isinstance(idx, int):
             self._tabs.setCurrentIndex(idx)
+
+    # ------------------------------------------------------------
+    # v3.23.31 — Ctrl+F: popup Cari tabel tab aktif
+    # ------------------------------------------------------------
+    def _find_tables_active_tab(self) -> list:
+        """Tabel target Find utk TAB AKTIF (Ctrl+F).
+
+        Pivot dua-pane → KEDUA pane (nama + matriks — pencarian
+        gabungan, mekanisme sama dgn tombol 🔍 Cari pivot). Nominal →
+        tabel sub-tab AKTIF. Tab lain → tabel utama view. Tab tanpa
+        tabel data (🚀 Proses) → []."""
+        w = (self._tabs.currentWidget()
+             if getattr(self, "_tabs", None) is not None else None)
+        if w is None:
+            return []
+        # pivot dua-pane: kedua pane relevan
+        tn = getattr(w, "_tbl_name", None)
+        tm = getattr(w, "_tbl_main", None)
+        if tn is not None and tm is not None:
+            return [tn, tm]
+        # nominal: sub-tab aktif (tiap halaman memuat satu tabel)
+        sub = getattr(w, "_tabs", None)
+        if sub is not None:
+            page = sub.currentWidget()
+            if page is not None:
+                tbls = page.findChildren(DataTable)
+                if tbls:
+                    return tbls[:1]
+        for attr in ("_table", "_kat_tbl", "_tbl1", "_tbl2", "_tbl3"):
+            t = getattr(w, attr, None)
+            if t is not None:
+                return [t]
+        return []
+
+    def _open_find_active_tab(self) -> None:
+        """Slot shortcut Ctrl+F — buka popup Find (mekanisme sama
+        dgn tombol 🔍 Cari: open_table_find; single-active global)."""
+        tables = self._find_tables_active_tab()
+        if not tables:
+            self.ctx.set_status(
+                "Tab ini tidak memiliki tabel untuk dicari", "error")
+            return
+        open_table_find(tables)
 
     def _on_status(self, text: str, kind: str) -> None:
         colors = {"done": "#16a34a", "error": "#dc2626"}

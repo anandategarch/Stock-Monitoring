@@ -30,7 +30,15 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
 from PySide6.QtGui import QColor, QFont
 
 from .shared import fmt_id, parse_num_id
-from .theme import ACTIVE_ROW_BG, HIGHLIGHT_BG, NEG_FG, SEPARATOR_BG, ZEBRA_EVEN
+from .theme import (
+    ACTIVE_ROW_BG,
+    FIND_CUR_BG,
+    FIND_HIT_BG,
+    HIGHLIGHT_BG,
+    NEG_FG,
+    SEPARATOR_BG,
+    ZEBRA_EVEN,
+)
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt")
 
@@ -196,6 +204,15 @@ class StockDataFrameModel(QAbstractTableModel):
         self._record_cache: dict[int, dict] = {}
         self._rowcolors_cache: dict[int, object] = {}
         self._rowcolors_miss = object()   # penanda cache-miss (None valid)
+        # v3.23.31 — HIGHLIGHT PENCARIAN (popup Find): overlay TRANSIEN
+        # di atas rantai BackgroundRole. _find_hits = SEMUA sel cocok
+        # (display_row, col); _find_cur = sel AKTIF navigasi. Koordinat
+        # DISPLAY ROW (bukan baris sumber) — konsisten dgn index() /
+        # text_at / separator. Dikelola TableFindPopup via
+        # set_find_highlight(); DIBERSIHKAN saat reset model
+        # (set_dataframe/sort) — popup re-apply pasca rebuild hasil.
+        self._find_hits: set[tuple[int, int]] = set()
+        self._find_cur: tuple[int, int] | None = None
 
     # ============================================================
     # v3.23.8 — API separator grup + zebra per-grup
@@ -585,7 +602,51 @@ class StockDataFrameModel(QAbstractTableModel):
         self._rebuild_separators()
         self._record_cache = {}
         self._rowcolors_cache = {}
+        # v3.23.31 — reset model = identitas baris lama tak berlaku:
+        # highlight pencarian (koordinat display lama) dibersihkan DI
+        # DALAM reset; TableFindPopup mendengar modelReset lalu
+        # membangun ulang hasil + re-apply highlight dari data baru.
+        self._find_hits = set()
+        self._find_cur = None
         self.endResetModel()
+
+    def set_find_highlight(self, hits: Iterable[tuple[int, int]] | None,
+                           cur: tuple[int, int] | None = None) -> None:
+        """v3.23.31 — pasang highlight pencarian (overlay TRANSIEN).
+
+        ``hits`` = iterable (display_row, col) SEMUA sel cocok;
+        ``cur`` = sel AKTIF (dilukis dgn warna lebih kuat). Sel AKTIF
+        otomatis bagian hits bila ikut daftar. No-op bila state tak
+        berubah (mencegah dataChanged berantai ↔ rescan popup).
+        Repaint via dataChanged SATU blok (bounding box sel lama+baru)
+        — hanya sel terlihat yang benar-benar dilukis ulang oleh view.
+        """
+        new_hits = {(int(r), int(c)) for r, c in (hits or ())}
+        new_cur = (int(cur[0]), int(cur[1])) if cur else None
+        if new_hits == self._find_hits and new_cur == self._find_cur:
+            return
+        # bounding box sel lama + baru utk satu dataChanged
+        rows: set[int] = {r for r, _ in self._find_hits | new_hits}
+        for cell in (self._find_cur, new_cur):
+            if cell:
+                rows.add(cell[0])
+        self._find_hits = new_hits
+        self._find_cur = new_cur
+        n_rows = self.rowCount()
+        n_cols = max(1, len(self._df.columns))
+        rows = {r for r in rows if 0 <= r < n_rows}
+        if not rows and not new_hits and not (self._find_hits or self._find_cur):
+            return
+        top = min(rows) if rows else 0
+        bot = max(rows) if rows else max(0, n_rows - 1)
+        self.dataChanged.emit(self.index(top, 0),
+                              self.index(bot, n_cols - 1))
+
+    def find_highlight(self) -> tuple[set[tuple[int, int]],
+                                      tuple[int, int] | None]:
+        """v3.23.31 — baca balik state highlight pencarian (test/
+        verifikasi cleanup)."""
+        return set(self._find_hits), self._find_cur
 
     def apply_default_order(self) -> None:
         """Kembalikan urutan default (pola apply_default_order Waste)."""
@@ -756,6 +817,21 @@ class StockDataFrameModel(QAbstractTableModel):
             return int(Qt.AlignmentFlag.AlignLeft
                        | Qt.AlignmentFlag.AlignVCenter)
         if role == Qt.ItemDataRole.BackgroundRole:
+            # 0) v3.23.31 — HIGHLIGHT PENCARIAN (popup Find): overlay
+            #    TRANSIEN paling atas (parity tag FIND_HIT/FIND_CUR Tk —
+            #    tag find menang atas tag baris). Sel AKTIF > sel cocok;
+            #    keduanya DI ATAS hl/active/heat/zebra supaya hasil
+            #    pencarian SELALU terlihat di tabel ber-warna (deviasi:
+            #    amber hl + heat + zebra; pivot: heat growth). Warna
+            #    status (ForegroundRole minus-merah/zero-abu/CEK) TIDAK
+            #    tersentuh — overlay hanya BackgroundRole dan pulih
+            #    penuh saat popup ditutup / query dikosongkan / model
+            #    di-reset (dibersihkan DI DALAM reset).
+            if self._find_cur is not None \
+                    and (index.row(), col) == self._find_cur:
+                return _qcolor(FIND_CUR_BG)
+            if self._find_hits and (index.row(), col) in self._find_hits:
+                return _qcolor(FIND_HIT_BG)
             # 1) highlight sel (rowkey, kolom)
             if hl is not None:
                 return _qcolor(hl[0])
@@ -963,6 +1039,10 @@ class StockDataFrameModel(QAbstractTableModel):
                 self._rebuild_separators()
                 self._record_cache = {}
                 self._rowcolors_cache = {}
+                # v3.23.31 — sort = urutan display berubah total:
+                # koordinat highlight lama tak bermakna (parity reset).
+                self._find_hits = set()
+                self._find_cur = None
             finally:
                 self.endResetModel()
         except Exception:

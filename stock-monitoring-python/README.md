@@ -4,7 +4,7 @@ Aplikasi desktop untuk monitoring stok resto. Porting pipeline Power Query M (1.
 
 > **UI PRODUKSI = PySide6** (sejak v3.22.0): `MULAI.bat` → `pythonw -m src.ui_qt`; build EXE PyInstaller entry Qt. **UI Tkinter lama tetap hidup HANYA sebagai referensi pengujian regresi** (`python -m src.ui`) — bukan jalur produksi.
 >
-> **Versi terkini: v3.23.30** — riwayat lengkap: [CHANGELOG.md](CHANGELOG.md)
+> **Versi terkini: v3.23.31** — riwayat lengkap: [CHANGELOG.md](CHANGELOG.md)
 
 ## Fitur Utama
 
@@ -65,7 +65,7 @@ Aplikasi desktop untuk monitoring stok resto. Porting pipeline Power Query M (1.
 
 ## Interaksi Tabel (semua tab)
 
-- **Klik header = NETRAL** (v3.23.25 — tidak lagi mengurutkan) · urut lewat tombol **⇅ Urutkan** (pilih kolom: baru = ▼ Turun dulu, kolom sama = balik arah; ✕ Tanpa Urutan = urutan asli) · **ikon ⧩** = filter (daftar nilai = hanya data yang ada) · **🔍 Cari** = cari teks di tabel (pivot: gabungan pane nama + matriks)
+- **Klik header = NETRAL** (v3.23.25 — tidak lagi mengurutkan) · urut lewat tombol **⇅ Urutkan** (pilih kolom: baru = ▼ Turun dulu, kolom sama = balik arah; ✕ Tanpa Urutan = urutan asli) · **ikon ⧩** = filter (daftar nilai = hanya data yang ada) · **🔍 Cari / Ctrl+F** = popup cari teks di tabel (pivot: gabungan pane nama + matriks; Enter = berikutnya, Shift+Enter = sebelumnya, Esc = tutup; semua hasil disorot; tabel ber-separator discan penuh — v3.23.31)
 - **Multi-select**: Ctrl+Klik / Shift+Klik / Ctrl+A · **Ctrl+C** salin (tab-separated → paste ke Excel)
 - **Seleksi sel ala Excel**: klik → jangkar, drag/Shift+klik → blok; Ctrl+C menyalin sel ter-highlight
 - **Klik-kanan judul** = sembunyikan/auto-fit kolom; tombol Layar Penuh · Perbesar Tabel · Kolom · Auto-Fit

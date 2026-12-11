@@ -188,3 +188,10 @@
 # rincian) menangkap Exception lebar supaya cek melaporkan FAIL dgn detail,
 # bukan crash di tengah suite.
 "test_filter_order_v32330.py" = ["BLE001", "S110"]
+
+# test_find_v32331.py (regresi AUDIT & PERBAIKAN FIND/CARI v3.23.31) —
+# gaya sama dengan suite regresi lain: harness defensif (bootstrap glvnd
+# opsional + simulasi keyboard best-effort + close window best-effort)
+# menangkap Exception lebar supaya cek melaporkan FAIL dgn detail, bukan
+# crash di tengah suite.
+"test_find_v32331.py" = ["BLE001", "S110"]

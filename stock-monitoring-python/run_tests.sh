@@ -153,6 +153,14 @@ QT_QPA_PLATFORM=offscreen "$PY" test_deep_audit_v32329.py || _rc=$?
 # fallback + semua tab ber-tabel)
 echo "[test] menjalankan: $PY test_filter_order_v32330.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_filter_order_v32330.py || _rc=$?
+# v3.23.31 — suite AUDIT & PERBAIKAN FIND/CARI (bug kritis separator
+# display-row: data akhir tabel tak pernah discan; navigasi
+# Enter/Shift+Enter wrap; Ctrl+F global; Esc/✕; stale-match rebuild
+# anchor stabil; batas 5000 per-tabel transparan + muat-lanjut;
+# debounce 160ms + scan chunked; highlight semua hasil; performa
+# tabel besar terukur)
+echo "[test] menjalankan: $PY test_find_v32331.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_find_v32331.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

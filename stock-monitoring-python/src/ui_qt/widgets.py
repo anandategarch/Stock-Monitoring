@@ -25,7 +25,16 @@ from collections.abc import Callable
 from typing import Any
 
 import pandas as pd
-from PySide6.QtCore import QEvent, QModelIndex, QPoint, QRect, QSize, Qt, Signal
+from PySide6.QtCore import (
+    QEvent,
+    QModelIndex,
+    QPoint,
+    QRect,
+    QSize,
+    Qt,
+    QTimer,
+    Signal,
+)
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -2506,8 +2515,9 @@ def make_find_button(
     yang mengembalikan salah satu bentuk itu."""
     btn = QPushButton(text, parent)
     btn.setToolTip(
-        "Cari teks di tabel (Enter = loncat ke cocok berikutnya). "
-        "Pencarian mengabaikan kolom yang disembunyikan")
+        "Cari teks di tabel (Ctrl+F) — Enter = loncat ke cocok "
+        "berikutnya, Shift+Enter = sebelumnya, Esc = tutup. Semua "
+        "hasil disorot; pencarian mengabaikan kolom yang disembunyikan")
     getter = table if callable(table) else (lambda: table)
 
     def _open():
@@ -2566,12 +2576,60 @@ def make_log_console(parent=None) -> LogConsole:
 
 
 class TableFindPopup(QWidget):
-    """Cari dalam tabel (Ctrl+F) — non-modal, anchored (parity Tk
-    TreeFindPopup: highlight + Enter/Shift+Enter navigasi).
+    """Cari dalam tabel (Ctrl+F / tombol 🔍 Cari) — non-modal, anchored
+    (parity Tk TreeFindPopup: highlight + Enter/Shift+Enter navigasi).
 
     v3.23.25 — mendukung BANYAK tabel sekaligus (list): match
     dikumpulkan dari semua tabel terlihat (pivot: pane nama + pane
-    matriks); navigasi berpindah antar tabel otomatis."""
+    matriks); navigasi berpindah antar tabel otomatis.
+
+    v3.23.31 — REWRITE AUDIT FIND (bug kritis + navigasi + stale):
+    - **BUG KRITIS FIXED**: scan kini iterasi DISPLAY ROWS
+      ``model.rowCount()`` (bukan ``len(df)`` baris sumber) — tabel
+      ber-separator virtual (Deviasi GR/PCS) dulu MEMOTONG pencarian:
+      ``len(df)`` < jumlah baris tampilan → data SETELAH separator
+      paling akhir (bagian AKHIR tabel) tak pernah diperiksa. Index
+      hasil = ``model.index(display_row, col)`` → sel yang BENAR.
+    - **Navigasi**: Enter = berikutnya · Shift+Enter = sebelumnya
+      (eventFilter — returnPressed tak membedakan Shift) · wrap-around
+      dua arah · status "i/N cocok" · tombol ‹ ›.
+    - **Popup**: tombol ✕ + Escape menutup (highlight dibersihkan,
+      fokus kembali ke tabel); SATU popup aktif di seluruh app
+      (``_ACTIVE`` — parity Tk v3.9.64 F-07: pindah tabel/tab menutup
+      popup lama); non-modal — tabel tetap bisa di-scroll/klik.
+    - **Stale matches**: terhubung ke modelReset/dataChanged SEMUA
+      tabel target → hasil dibangun ulang (debounce 250 ms) dgn
+      ANCHOR stabil (id tabel + row_key + kolom) supaya posisi user
+      bertahan lintas sort/reset/filter; indeks model lama TIDAK
+      PERNAH dipakai pasca perubahan (rebuild penuh, bukan sekadar
+      QPersistentModelIndex — reset membuatnya invalid).
+    - **Batas hasil**: maks ``_MAX_PER_TABLE`` per tabel/pane demi
+      stabilitas — TAPI transparan ("N+ cocok — dibatasi") dan bisa
+      DILANJUTKAN (Enter di akhir = muat batch berikutnya dari
+      checkpoint per tabel); tabel ke-2 TETAP discan (batas per-tabel,
+      bukan global).
+    - **Performa**: debounce 160 ms (parity Tk — bukan tiap ketukan)
+      + scan CHUNKED (``_SCAN_BUDGET_ROWS`` baris per tick event
+      loop → GUI tetap responsif pada tabel besar) + generation
+      counter (hasil scan LAMA tak pernah menimpa query baru) + skip
+      separator & kolom tersembunyi + snapshot kolom terlihat sekali
+      per scan. Semua di MAIN THREAD — tanpa menyentuh Qt model dari
+      thread lain (aman: text_at berbasis cache model sendiri).
+    - **Highlight**: SEMUA sel cocok = FIND_HIT_BG (orange lembut),
+      sel AKTIF = FIND_CUR_BG (lebih kuat) — overlay TRANSIEN via
+      ``model.set_find_highlight`` (BackgroundRole paling atas,
+      ForegroundRole status tak tersentuh); dibersihkan saat query
+      kosong / popup ditutup / model reset (di DALAM reset model).
+    """
+
+    _DEBOUNCE_MS = 160          # parity Tk TreeFindPopup._DEBOUNCE_MS
+    _RESCAN_MS = 250            # debounce rebuild pasca model berubah
+    _MAX_PER_TABLE = 5000       # batas stabilitas PER tabel/pane
+    _SCAN_BUDGET_ROWS = 2000    # display rows per tick event loop
+    # v3.23.31 — single-active global (parity Tk v3.9.64 F-07): hanya
+    # SATU popup Find aktif di seluruh app — buka utk tabel/tab lain
+    # menutup popup lama (dulu popup per-tabel bisa KOEKSISTEN).
+    _ACTIVE: TableFindPopup | None = None
 
     def __init__(self, tables, parent=None) -> None:
         # tables: DataTable ATAU list[DataTable] (backward-compat).
@@ -2580,79 +2638,567 @@ class TableFindPopup(QWidget):
         self._tables = (list(tables) if isinstance(tables, (list, tuple))
                         else [tables])
         self._table = self._tables[0]   # attr lama (anchor popup)
-        self.setFixedWidth(320)
+        self.setFixedWidth(380)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 8, 8, 8)
         lay.setSpacing(4)
+        row = QHBoxLayout()
+        row.setSpacing(2)
         self._edit = QLineEdit()
-        self._edit.setPlaceholderText("Cari di tabel… (Enter = berikutnya)")
-        lay.addWidget(self._edit)
-        self._lbl = QLabel("")
+        self._edit.setPlaceholderText(
+            "Cari di tabel… (Enter = berikutnya · Shift+Enter = "
+            "sebelumnya)")
+        # Shift+Enter HARUS ditangkap di eventFilter — returnPressed
+        # Qt TIDAK membedakan modifier (audit: navigasi mundur tak
+        # pernah jalan). Enter biasa tetap lewat returnPressed → _next.
+        self._edit.installEventFilter(self)
+        row.addWidget(self._edit, 1)
+        self._btn_prev = QPushButton("‹")
+        self._btn_prev.setFixedWidth(30)
+        self._btn_prev.setToolTip("Hasil sebelumnya (Shift+Enter)")
+        self._btn_prev.clicked.connect(self._prev)
+        row.addWidget(self._btn_prev)
+        self._btn_next = QPushButton("›")
+        self._btn_next.setFixedWidth(30)
+        self._btn_next.setToolTip("Hasil berikutnya (Enter)")
+        self._btn_next.clicked.connect(self._next)
+        row.addWidget(self._btn_next)
+        self._btn_close = QPushButton("✕")
+        self._btn_close.setFixedWidth(30)
+        self._btn_close.setToolTip("Tutup pencarian (Esc) — bersihkan "
+                                   "highlight")
+        self._btn_close.clicked.connect(self.close)
+        row.addWidget(self._btn_close)
+        lay.addLayout(row)
+        self._lbl = QLabel("Ketik untuk mencari — Enter = berikutnya · "
+                           "Shift+Enter = sebelumnya · Esc = tutup")
         self._lbl.setObjectName("hint")
+        self._lbl.setWordWrap(True)
         lay.addWidget(self._lbl)
-        self._edit.textChanged.connect(self._search)
-        self._edit.returnPressed.connect(self._next)
+
+        # --- state pencarian -------------------------------------
         self._matches: list[tuple[DataTable, QModelIndex]] = []
+        self._anchors: list[tuple] = []       # anchor stabil per match
         self._pos = -1
+        self._query = ""
+        self._anchor: tuple | None = None     # anchor match aktif
+        self._gen = 0                # generation query (naik tiap ketik)
+        self._scan_gen = -1          # generation scan yang berjalan
+        self._scan_ti = 0            # indeks tabel scan berjalan
+        self._scan_r = 0             # display row scan berjalan
+        self._preserve = False       # rescan: pertahankan posisi anchor
+        # v3.23.31 — checkpoint resume per tabel (batas 5000): ti →
+        # (display_row berikutnya, 0). Kosong = semua tabel selesai.
+        self._checkpoints: dict[int, tuple[int, int]] = {}
+        self._truncated_any = False
+        self._internal = False   # guard: navigasi/apply-highlight sendiri
+        self._wired: set[int] = set()   # id(model) yang sudah ter-wire
 
-    def start(self) -> None:
-        self.show()
-        self.raise_()
-        self._edit.setFocus()
-        self._edit.selectAll()
+        # --- timer (semua single-shot; aman re-start) -------------
+        self._debounce = QTimer(self)
+        self._debounce.setSingleShot(True)
+        self._debounce.setInterval(self._DEBOUNCE_MS)
+        self._debounce.timeout.connect(
+            lambda: self._start_scan(preserve=False))
+        self._chunk = QTimer(self)
+        self._chunk.setSingleShot(True)
+        self._chunk.setInterval(0)
+        self._chunk.timeout.connect(self._scan_chunk)
+        self._rescan = QTimer(self)
+        self._rescan.setSingleShot(True)
+        self._rescan.setInterval(self._RESCAN_MS)
+        self._rescan.timeout.connect(self._rescan_now)
 
-    def _search(self) -> None:
-        q = self._edit.text().strip().lower()
-        self._matches = []
-        self._pos = -1
-        if not q:
-            self._lbl.setText("")
+        self._edit.textChanged.connect(self._on_text_changed)
+        # Enter biasa → hasil berikutnya (returnPressed Qt tidak membawa
+        # modifier — Shift+Enter di-intercept eventFilter di atas).
+        self._edit.returnPressed.connect(self._next)
+        self._update_nav_enabled()
+        self._wire_models()
+
+    # ------------------------------------------------------------
+    # Wiring model target (deteksi stale — reset/sort/data change)
+    # ------------------------------------------------------------
+    def _wire_models(self) -> None:
+        """Pasang listener SEMUA model tabel target (sekali per model —
+        idempoten; popup reuse lintas open_table_find tak menumpuk
+        koneksi ganda)."""
+        for t in self._tables:
+            try:
+                m = t.model_()
+            except RuntimeError:
+                continue
+            if id(m) in self._wired:
+                continue
+            m.modelReset.connect(self._on_model_reset)
+            m.layoutChanged.connect(self._on_model_reset)
+            m.dataChanged.connect(self._on_data_changed)
+            self._wired.add(id(m))
+
+    def _is_target_model(self, m) -> bool:
+        for t in self._tables:
+            try:
+                if t.model_() is m:
+                    return True
+            except RuntimeError:
+                continue
+        return False
+
+    def _on_model_reset(self) -> None:
+        m = self.sender()
+        if m is None or not self._is_target_model(m):
             return
-        for table in self._tables:
-            model = table.model_()
-            df = model.dataframe
-            for r in range(len(df)):
-                for c in range(len(df.columns)):
-                    if table.isColumnHidden(c):
-                        continue
-                    if q in model.text_at(r, c).lower():
-                        self._matches.append((table, model.index(r, c)))
-                        if len(self._matches) >= 5000:
-                            break
-                if len(self._matches) >= 5000:
-                    break
-            if len(self._matches) >= 5000:
-                break
-        self._lbl.setText(f"{len(self._matches)} cocok")
-        if self._matches:
-            self._next()
+        if self._internal or not self.isVisible():
+            return
+        # model reset = SEMUA indeks hasil lama invalid — jangan pakai;
+        # debounce rebuild dari data terbaru (anchor dipertahankan).
+        self._rescan.start()
 
+    def _on_data_changed(self, *_args) -> None:
+        m = self.sender()
+        if m is None or not self._is_target_model(m):
+            return
+        if self._internal or not self.isVisible():
+            return
+        # data berubah (edit H / ✓ / notify_column_changed / refresh):
+        # validasi ulang hasil — murah (cache teks model hangat).
+        self._rescan.start()
+
+    def _rescan_now(self) -> None:
+        if not self.isVisible() or not self._query:
+            return
+        if self._internal:
+            self._rescan.start()
+            return
+        self._start_scan(preserve=True)
+
+    # ------------------------------------------------------------
+    # Input handling
+    # ------------------------------------------------------------
+    def _on_text_changed(self, text: str) -> None:
+        q = text.strip().lower()
+        self._gen += 1                    # scan berjalan dgn gen lama → abort
+        self._chunk.stop()
+        if not q:
+            # query dikosongkan → SEMUA status & penanda dibersihkan
+            self._query = ""
+            self._matches = []
+            self._anchors = []
+            self._pos = -1
+            self._anchor = None
+            self._checkpoints = {}
+            self._truncated_any = False
+            self._apply_highlight()
+            self._lbl.setText("")
+            self._update_nav_enabled()
+            return
+        self._query = q
+        self._debounce.start()            # restart (paritas Tk 160 ms)
+
+    def eventFilter(self, obj, event) -> bool:
+        # Shift+Enter = SEBELUMNYA — ditangkap di sini karena
+        # returnPressed TIDAK membawa modifier.
+        if obj is self._edit and \
+                event.type() == QEvent.Type.KeyPress and \
+                event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) \
+                and event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            self._prev()
+            return True
+        return super().eventFilter(obj, event)
+
+    def keyPressEvent(self, event) -> None:
+        # Escape di mana pun dalam popup → tutup (audit: belum ada
+        # penanganan Escape). Ctrl+F saat popup fokus → fokus ke input.
+        if event.key() == Qt.Key.Key_Escape:
+            self.close()
+            return
+        if event.matches(QKeySequence.StandardKey.Find):
+            self._edit.setFocus()
+            self._edit.selectAll()
+            return
+        super().keyPressEvent(event)
+
+    # ------------------------------------------------------------
+    # Mesin scan (chunked, display-row correct, per-table cap)
+    # ------------------------------------------------------------
+    def _start_scan(self, preserve: bool = False) -> None:
+        if not self._query:
+            return
+        self._preserve = bool(preserve)
+        self._scan_gen = self._gen
+        self._matches = []
+        self._anchors = []
+        self._pos = -1 if not preserve else self._pos
+        self._checkpoints = {}
+        self._truncated_any = False
+        self._scan_ti = 0
+        self._scan_r = 0
+        if not preserve:
+            self._anchor = None
+            self._apply_highlight()
+            self._lbl.setText("mencari…")
+        self._scan_chunk()
+
+    def _scan_chunk(self) -> None:
+        # generation guard: query sudah berubah / dibatalkan → buang
+        # hasil scan LAMA (tak pernah menimpa hasil termutakhir).
+        if self._scan_gen != self._gen or not self._query:
+            return
+        budget = self._SCAN_BUDGET_ROWS
+        q = self._query
+        while self._scan_ti < len(self._tables) and budget > 0:
+            table = self._tables[self._scan_ti]
+            try:
+                model = table.model_()
+                # FIX KRITIS v3.23.31: jumlah baris TAMPILAN (display)
+                # — separator virtual menambah baris; len(df) MEMOTONG
+                # data akhir. rowCount() = kontrak model.
+                n_rows = model.rowCount()
+                n_cols = model.columnCount()
+            except RuntimeError:
+                self._scan_ti += 1
+                self._scan_r = 0
+                continue
+            # snapshot kolom TERLIHAT sekali per tabel (kolom tersembunyi
+            # memang tak boleh ikut dicari — audit §7)
+            try:
+                vis_cols = [c for c in range(n_cols)
+                            if not table.isColumnHidden(c)]
+            except RuntimeError:
+                vis_cols = list(range(n_cols))
+            base = len(self._matches)
+            capped = False
+            while self._scan_r < n_rows and budget > 0:
+                r = self._scan_r
+                self._scan_r += 1
+                budget -= 1
+                # separator virtual = sel kosong (is_separator jauh
+                # lebih murah daripada format teks per kolom)
+                if not model.is_separator(r):
+                    for c in vis_cols:
+                        if q in model.text_at(r, c).lower():
+                            idx = model.index(r, c)
+                            self._matches.append((table, idx))
+                            self._anchors.append(
+                                self._anchor_of(table, idx))
+                # batas PER TABEL (tabel berikutnya TETAP discan —
+                # audit: hasil tabel-1 tak boleh mematikan tabel-2)
+                if len(self._matches) - base >= self._MAX_PER_TABLE:
+                    self._checkpoints[self._scan_ti] = (self._scan_r, 0)
+                    capped = True
+                    break
+            if capped or self._scan_r >= n_rows:
+                # tabel selesai (habis / kena batas) → tabel berikutnya
+                self._scan_ti += 1
+                self._scan_r = 0
+            else:
+                break   # budget tick habis di tengah tabel — lanjut tick
+        if self._scan_ti < len(self._tables):
+            self._chunk.start(0)   # tick berikutnya (GUI tetap responsif)
+        else:
+            self._scan_done()
+
+    def _scan_done(self) -> None:
+        self._truncated_any = bool(self._checkpoints)
+        self._update_nav_enabled()
+        if not self._matches:
+            self._pos = -1
+            self._anchor = None
+            self._apply_highlight()
+            # status informatif: bedakan "tidak ketemu" vs "tabel kosong"
+            empty = True
+            for t in self._tables:
+                try:
+                    if t.model_().rowCount() > 0:
+                        empty = False
+                        break
+                except RuntimeError:
+                    pass
+            self._lbl.setText(
+                "tabel kosong — tidak ada data" if empty
+                else "0 cocok — tidak ditemukan")
+            return
+        if self._preserve:
+            # pasca reset/sort/data-change: pertahankan posisi user via
+            # anchor stabil (id tabel + row_key + kolom) — bukan indeks
+            # model lama (invalid pasca reset).
+            self._pos = -1
+            if self._anchor is not None:
+                try:
+                    self._pos = self._anchors.index(self._anchor)
+                except ValueError:
+                    self._pos = -1
+            if self._pos >= 0:
+                self._show_current()
+                return
+        if self._pos < 0:
+            # pencarian baru (atau anchor hilang) → mendarat di hasil
+            # pertama; user yang SUDAH menavigasi hasil parsial tak
+            # dilompetkan kembali ke awal.
+            self._apply_highlight()
+            self._next()
+        else:
+            self._pos = min(self._pos, len(self._matches) - 1)
+            self._apply_highlight()
+            self._update_label()
+
+    def _anchor_of(self, table, idx) -> tuple:
+        """Anchor STABEL match: (id tabel, row_key, nama kolom) —
+        bertahan lintas sort/reset (indeks model tidak)."""
+        try:
+            m = table.model_()
+            key = m.row_key(idx.row())
+            col = m.column_name(idx.column())
+        except RuntimeError:
+            key, col = None, idx.column()
+        if key is None:
+            key = ("pos", idx.row())
+        return (id(table), key, col)
+
+    def _extend(self) -> bool:
+        """Muat LANJUTAN hasil utk tabel yang terpotong batas (Enter di
+        hasil terakhir). Resume dari checkpoint +_MAX_PER_TABLE per
+        tabel. Return True bila match baru termuat."""
+        if not self._checkpoints or not self._query:
+            return False
+        q = self._query
+        got = 0
+        for ti in list(self._checkpoints):
+            table = self._tables[ti]
+            try:
+                model = table.model_()
+                n_rows = model.rowCount()
+                n_cols = model.columnCount()
+                vis_cols = [c for c in range(n_cols)
+                            if not table.isColumnHidden(c)]
+            except RuntimeError:
+                self._checkpoints.pop(ti, None)
+                continue
+            r = self._checkpoints[ti][0]
+            base = len(self._matches)
+            while r < n_rows and len(self._matches) - base \
+                    < self._MAX_PER_TABLE:
+                if not model.is_separator(r):
+                    for c in vis_cols:
+                        if q in model.text_at(r, c).lower():
+                            idx = model.index(r, c)
+                            self._matches.append((table, idx))
+                            self._anchors.append(
+                                self._anchor_of(table, idx))
+                r += 1
+            got += len(self._matches) - base
+            if r >= n_rows:
+                self._checkpoints.pop(ti, None)
+            else:
+                self._checkpoints[ti] = (r, 0)
+        self._truncated_any = bool(self._checkpoints)
+        self._update_nav_enabled()
+        return got > 0
+
+    # ------------------------------------------------------------
+    # Navigasi
+    # ------------------------------------------------------------
     def _next(self) -> None:
         if not self._matches:
             return
-        self._pos = (self._pos + 1) % len(self._matches)
+        if self._pos >= len(self._matches) - 1:
+            # di hasil TERAKHIR: bila hasil dibatasi → MUAT LANJUTAN
+            # dulu (bukan wrap diam-diam); bila tak ada lagi → wrap.
+            if self._truncated_any and self._extend():
+                pass   # match baru termuat — posisi berlanjut natural
+            else:
+                self._pos = -1   # wrap ke hasil pertama
+        self._pos += 1
+        self._show_current()
+
+    def _prev(self) -> None:
+        if not self._matches:
+            return
+        cur = max(self._pos, 0)
+        self._pos = (cur - 1) % len(self._matches)   # wrap dua arah
+        self._show_current()
+
+    def _show_current(self) -> None:
+        if not (0 <= self._pos < len(self._matches)):
+            return
         table, idx = self._matches[self._pos]
-        table.setCurrentIndex(idx)
-        table.scrollTo(idx)
-        self._lbl.setText(f"{self._pos + 1}/{len(self._matches)}")
+        self._anchor = self._anchors[self._pos]
+        # guard: navigasi kita sendiri memicu currentChanged →
+        # set_active_row → dataChanged (loop tanpa guard).
+        self._internal = True
+        try:
+            if idx.isValid():
+                table.setCurrentIndex(idx)
+                table.scrollTo(
+                    idx, QAbstractItemView.ScrollHint.PositionAtCenter)
+        except RuntimeError:
+            pass
+        finally:
+            self._internal = False
+        self._apply_highlight()
+        self._update_label()
+
+    # ------------------------------------------------------------
+    # Highlight (overlay transien di semua tabel target)
+    # ------------------------------------------------------------
+    def _apply_highlight(self) -> None:
+        cur_cell = None
+        per_table: dict[int, tuple[DataTable, set[tuple[int, int]]]] = {}
+        for i, (table, idx) in enumerate(self._matches):
+            tid = id(table)
+            ent = per_table.get(tid)
+            if ent is None:
+                ent = (table, set())
+                per_table[tid] = ent
+            ent[1].add((idx.row(), idx.column()))
+            if i == self._pos:
+                cur_cell = (table, idx)
+        self._internal = True
+        try:
+            for table in self._tables:
+                try:
+                    model = table.model_()
+                except RuntimeError:
+                    continue
+                ent = per_table.get(id(table))
+                cur = None
+                if cur_cell is not None and cur_cell[0] is table:
+                    cur = (cur_cell[1].row(), cur_cell[1].column())
+                if ent is not None:
+                    model.set_find_highlight(ent[1], cur)
+                else:
+                    # tabel tanpa match → pastikan highlight lama bersih
+                    model.set_find_highlight(None, None)
+        finally:
+            self._internal = False
+
+    # ------------------------------------------------------------
+    # Status UI
+    # ------------------------------------------------------------
+    def _update_label(self) -> None:
+        n = len(self._matches)
+        if not self._query or n == 0:
+            return
+        pos = self._pos + 1 if self._pos >= 0 else 0
+        if self._truncated_any:
+            # TRANSPARAN: hasil terpotong diberi tahu eksplisit +
+            # cara melanjutkan (audit: dulu "5000 cocok" tampak utuh).
+            self._lbl.setText(
+                f"{pos}/{n}+ cocok — hasil dibatasi "
+                f"(Enter di akhir: muat lagi)")
+        else:
+            self._lbl.setText(f"{pos}/{n} cocok")
+
+    def _update_nav_enabled(self) -> None:
+        on = bool(self._matches)
+        self._btn_prev.setEnabled(on)
+        self._btn_next.setEnabled(on)
+
+    # ------------------------------------------------------------
+    # Lifecycle
+    # ------------------------------------------------------------
+    def set_tables(self, tables) -> None:
+        """Refresh target (mis. view di-recreate / pindah pane) —
+        rewire model listener + rebuild hasil bila sedang aktif."""
+        tables = [t for t in (tables or []) if t is not None]
+        if not tables:
+            return
+        self._tables = tables
+        self._table = tables[0]
+        self._wire_models()
+        if self.isVisible() and self._query:
+            self._start_scan(preserve=False)
+
+    def start(self) -> None:
+        self._place()
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        self._edit.setFocus()
+        self._edit.selectAll()
+
+    def _place(self) -> None:
+        """Anchor kanan-atas jendela pemilik (parity Tk _place — tak
+        menutupi area kiri tabel; jangan menutupi header tabel)."""
+        try:
+            host = self._table.window()
+            geo = host.frameGeometry() if host.isVisible() \
+                else host.geometry()
+            x = geo.right() - self.width() - 24
+            y = geo.top() + 56
+            self.move(max(x, geo.left() + 8), max(y, geo.top() + 8))
+        except RuntimeError:
+            pass
+
+    def _clear_all(self) -> None:
+        """Bersihkan SELURUH state + highlight di semua tabel target
+        (query dihapus, status dikosongkan — audit §3/§9)."""
+        self._gen += 1
+        self._debounce.stop()
+        self._chunk.stop()
+        self._rescan.stop()
+        self._query = ""
+        self._matches = []
+        self._anchors = []
+        self._pos = -1
+        self._anchor = None
+        self._checkpoints = {}
+        self._truncated_any = False
+        self._apply_highlight()
+        self._lbl.setText("")
+        self._update_nav_enabled()
+        # query dihapus via kode TANPA memicu textChanged ganda
+        if self._edit.text():
+            self._edit.blockSignals(True)
+            self._edit.clear()
+            self._edit.blockSignals(False)
+
+    def closeEvent(self, event) -> None:
+        # tutup (✕ / Esc / close()) → highlight & status dibersihkan;
+        # popup tetap HIDUP (cache reuse — objek sama di tabel anchor),
+        # hanya disembunyikan; fokus + AKTIVASI window kembali ke owner
+        # (popup Tool window tanpa parent tidak otomatis memulangkan
+        # aktivasi — tanpa ini shortcut MainWindow (Ctrl+F dst.)
+        # tetap mati setelah popup ditutup).
+        self._clear_all()
+        if TableFindPopup._ACTIVE is self:
+            TableFindPopup._ACTIVE = None
+        super().closeEvent(event)
+        try:
+            host = self._table.window()
+            host.activateWindow()
+            self._table.setFocus()
+        except RuntimeError:
+            pass
 
 
-def open_table_find(table) -> TableFindPopup:
+def open_table_find(table) -> TableFindPopup | None:
     """Buka popup cari utk tabel (buat bila belum ada).
 
     v3.23.25 — ``table`` boleh DataTable ATAU list[DataTable]
     (pencarian gabungan multi-pane, mis. pivot). Popup di-anchor &
-    di-reuse di tabel PERTAMA list."""
+    di-reuse di tabel PERTAMA list.
+
+    v3.23.31 — SINGLE-ACTIVE GLOBAL: hanya SATU popup Find aktif di
+    seluruh app — buka utk tabel/tab lain menutup popup lama (parity
+    Tk v3.9.64 F-07; dulu popup per-tabel bisa koeksisten & menempel
+    pada tabel tak terlihat)."""
     tables = (list(table) if isinstance(table, (list, tuple))
               else [table])
+    tables = [t for t in tables if t is not None]
+    if not tables:
+        return None
     popup = getattr(tables[0], "_find_popup", None)
     if popup is None:
         popup = TableFindPopup(tables)
         tables[0]._find_popup = popup
     else:
         # refresh target (mis. view di-recreate); anchor tetap tabel 0
-        popup._tables = tables
-        popup._table = tables[0]
+        popup.set_tables(tables)
+    prev = TableFindPopup._ACTIVE
+    if prev is not None and prev is not popup:
+        prev.close()
+    TableFindPopup._ACTIVE = popup
     popup.start()
     return popup
 

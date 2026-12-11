@@ -57,6 +57,14 @@ SEPARATOR_BG = "#e2e8f0"
 # parity tag hl_cells deviasi_view.py)
 HIGHLIGHT_BG = "#fef3c7"
 
+# v3.23.31 — popup Cari (parity token Tk FIND_HIT_BG/FIND_CUR_BG):
+# SEMUA sel cocok = orange-100 lembut; sel AKTIF (posisi navigasi) =
+# orange-300 lebih kuat. Overlay TRANSIEN — hanya hidup selama popup
+# Find terbuka; warna status (minus-merah/heat/amber) pulih penuh
+# saat popup ditutup/query dikosongkan.
+FIND_HIT_BG = "#ffedd5"   # orange-100 — semua sel cocok
+FIND_CUR_BG = "#fdba74"   # orange-300 — sel AKTIF (lebih kuat)
+
 # Sel minus merah (per-cell — parity neg_cells)
 NEG_FG = "#dc2626"
 # Sel deviasi nol abu (parity zero_cells)

@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.30"  # v3.23.30 — URUTAN DAFTAR FILTER ⧩ ALFABETIS A–Z: opsi popup kini casefold A–Z (jumlah tak memengaruhi posisi) di KEDUA jalur provider+fallback — dulu (-jumlah, nama) terbanyak-duluan (JAKARTA 200 di atas BALI 150, tampak acak); tie casefold → mentah ascending; '' (kosong) paling awal (lihat CHANGELOG v3.23.30).
+APP_VERSION = "3.23.31"  # v3.23.31 — AUDIT & PERBAIKAN FIND/CARI: FIX KRITIS pencarian tabel ber-separator (scan kini display rows rowCount() — dulu len(df) memotong data akhir) + Enter/Shift+Enter wrap + Esc/✕ + Ctrl+F global + stale-match rebuild (anchor stabil) + batas 5000 transparan & bisa dilanjutkan + debounce 160ms scan chunked + highlight semua hasil (lihat CHANGELOG v3.23.31).

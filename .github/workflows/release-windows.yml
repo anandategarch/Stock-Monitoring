@@ -121,6 +121,7 @@ jobs:
             test_sort_find_v32325.py test_filter_check_hl_v32326.py \
             test_followup_so_v32327.py test_dbs_kategori_file_v32328.py \
             test_deep_audit_v32329.py test_filter_order_v32330.py \
+            test_find_v32331.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -228,6 +229,11 @@ jobs:
         timeout-minutes: 10
         run: |
           QT_QPA_PLATFORM=offscreen .venv/bin/python test_filter_order_v32330.py
+
+      - name: 'Regression AUDIT & PERBAIKAN FIND/CARI (v3.23.31 — FIX KRITIS tabel ber-separator: scan display rows rowCount() bukan len(df) yang memotong data akhir; Enter/Shift+Enter wrap; Esc/✕; Ctrl+F global; stale-match rebuild anchor stabil pasca reset/sort; batas 5000 PER-TABEL transparan + muat-lanjut; debounce 160ms + scan chunked; highlight semua hasil; performa tabel besar)'
+        timeout-minutes: 12
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python test_find_v32331.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15
