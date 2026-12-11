@@ -3,6 +3,18 @@
 Versi kanonik: `APP_VERSION` di `src/version.py` — sumber tunggal netral yang dibaca UI Qt, banner pipeline, dan version-stamping EXE (dipindah dari `src/ui/app.py` pada v3.22.0; riwayat pemindahan: entri v3.22.0 di bawah).
 Riwayat lengkap per-commit: `git log --oneline`.
 
+## v3.23.34 — HARDEN MODE FILE SALDO SO: VALIDASI PERIODE · EMPTY GUARD · SHEET PRIORITAS
+
+Audit lanjutan berdasarkan log aplikasi pengguna. Mode File sebelumnya telah membaca workbook pilihan, tetapi belum memastikan periode nama file cocok dengan periode transaksi IN dan hasil kosong masih dapat diteruskan. Perbaikan ini mempertahankan perilaku default Folder serta rumus running stock.
+
+- **Validasi periode file terhadap periode transaksi IN**: build_append1 memuat data IN lebih awal, memperoleh periode melalui detect_data_period, lalu meneruskannya ke query_full_rekap_mentah_so dan fn_rekap_mentah_file. Bila nama file secara eksplisit memuat bulan/tahun Indonesia/Inggris atau format YYYY-MM dan berbeda dari periode IN, pipeline berhenti dengan pesan yang menyebut kedua periode. Nama file tanpa periode yang dikenali tetap didukung, tetapi log memberi WARNING; periode tidak ditebak dari jam sistem.
+- **Empty guard**: sheet Rekap Mentah yang cocok schema tetapi tidak menghasilkan baris SO/BARANG MASUK bernilai kini menyebabkan RuntimeError, bukan DataFrame kosong yang kemudian bisa terlihat seperti proses berhasil dengan hanya data bulan lalu.
+- **Sheet prioritas**: sheet REKAP MENTAH yang valid tetapi kosong setelah filter tidak digantikan otomatis oleh sheet backup. Ini mencegah backup/periode ambigu masuk diam-diam. Sheet alternatif tetap dapat dipakai ketika sheet prioritas tidak ada atau tidak cocok schema.
+- **Validasi identitas**: baris yang memiliki kuantitas tetapi tanpa NAMA RESTO atau NAMA BARANG yang valid ditolak sebelum running stock.
+- **UI lebih jujur**: tanda File ditemukan kini menjelaskan bahwa struktur, identitas, dan kecocokan periode diperiksa ketika Proses dijalankan; bukan mengesankan bahwa isi workbook sudah diverifikasi saat memilih path.
+- **Urutan query**: IN dibaca lebih awal hanya untuk mendapatkan periode transaksi; urutan penggabungan sumber, prioritas data, dan rumus perhitungan tidak diubah.
+- **Tes tambahan**: periode nama file cocok/tidak cocok/tidak tersedia, hasil kosong pasca-filter, dan sheet prioritas kosong dengan backup berisi. Fixture tetap sintetis; workbook produksi pengguna belum tersedia untuk regression test nyata.
+
 ## v3.23.33 — DEEP AUDIT & FIX SUMBER SALDO SO (v3.23.32): PARITY FILTER SHEET 'LALU' · MEMORI · LABEL REFRESH
 
 Permintaan user: "deep audit dan fix ya atas fitur baru ini dan audit yang lain juga dan fix, push to git hub repo stock monitoring". Audit menyeluruh fitur Sumber Pengambilan Saldo SO (v3.23.32) + verifikasi penuh semua fitur lain (seluruh suite).
