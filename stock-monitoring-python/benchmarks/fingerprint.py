@@ -78,8 +78,6 @@ def main():
     ap.add_argument("--tag", default="custom")
     a = ap.parse_args()
 
-    import pandas as pd
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     import benchmark_pipeline as bp
     from src.business import anomali_shift, com_analisa, radar_engine
     from src.business import doc_codes as dc

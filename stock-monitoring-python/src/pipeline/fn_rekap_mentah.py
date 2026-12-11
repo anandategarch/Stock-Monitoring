@@ -98,7 +98,8 @@ def _rekap_period_from_filename(file_path: str) -> tuple[int, int] | None:
     """Ambil periode dari nama file jika ditulis eksplisit.
 
     Mendukung nama bulan Indonesia/Inggris + tahun (mis. '01-07 DESEMBER
-    2026') dan format numerik YYYY-MM. Nama tanpa periode tidak ditebak.
+    2026') dan format numerik YYYY-MM / MM-YYYY. Nama tanpa periode tidak
+    ditebak.
     """
     name = os.path.splitext(os.path.basename(str(file_path)))[0].upper()
     month_names = "|".join(
@@ -120,6 +121,15 @@ def _rekap_period_from_filename(file_path: str) -> tuple[int, int] | None:
         name,
     ):
         found.add((int(match.group(1)), int(match.group(2))))
+    # audit: dukung MM-YYYY (mis. 'rekap 10-2026.xlsx') — mirror pola
+    # _period_key_4109 (fn_4109: '10-2026'): bulan 1-2 digit di depan
+    # separator, tahun 4 digit di belakang; bulan di-validasi 1..12.
+    for match in re.finditer(
+        r"(?<!\d)(\d{1,2})[\s\-/.](20\d{2})(?!\d)",
+        name,
+    ):
+        if 1 <= int(match.group(1)) <= 12:
+            found.add((int(match.group(2)), int(match.group(1))))
     if len(found) > 1:
         labels = ", ".join(f"{y:04d}-{m:02d}" for y, m in sorted(found))
         raise RuntimeError(

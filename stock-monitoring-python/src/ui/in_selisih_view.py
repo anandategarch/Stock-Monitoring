@@ -263,10 +263,16 @@ class InDetailPopup(tk.Toplevel):
         self.minsize(700, 340)
         self.configure(bg=C_BG)
         self.transient(parent)
-        self.grab_set()
+        # audit: grab di-guard TclError — jendela belum viewable di
+        # Windows/Tk8.6 membatalkan konstruksi popup bila grab_set telanjang
+        with contextlib.suppress(tk.TclError):
+            self.grab_set()
 
         self.detail_df = detail_df
         self._flash_after = None
+        # audit: root interp — pemilik clipboard (popup umur-pendek
+        # kehilangan isi clipboard X11 saat ditutup).
+        self._root_win = self.nametowidget(".")
         self._base_status = ""
         self._render_df: pd.DataFrame = detail_df
         # v3.9.2: minus merah PER CELL (kolom Qty) — fallback Tk 8 per baris
@@ -548,8 +554,10 @@ class InDetailPopup(tk.Toplevel):
         if not text:
             self._flash_status("⚠ Tidak ada yang bisa di-copy (nilai kosong).")
             return
-        self.clipboard_clear()
-        self.clipboard_append(text)
+        # audit: operasi clipboard di ROOT, bukan popup — X11 menjaga isi
+        # tetap ada setelah popup (pemilik lama) ditutup.
+        self._root_win.clipboard_clear()
+        self._root_win.clipboard_append(text)
         shown = text if len(text) <= 60 else text[:60] + "…"
         self._flash_status(f"{label} TERSALIN: {shown}")
 

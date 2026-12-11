@@ -24,7 +24,6 @@ from src.business.followup import (
     DATE_COL_OFFSETS,
     EXPORT_COLS,
     SNAPSHOT_FIELDS,
-    FollowUpStore,
     _atomic_save,
     _backup_corrupt,
     _cek_display_text,

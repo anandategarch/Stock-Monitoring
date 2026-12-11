@@ -103,7 +103,13 @@ def fn_9901(folder_path: str, stop_event=None) -> pd.DataFrame:
     """
     # The 9901 file may have varying sheet names. Try common ones.
     # First, attempt to list files and find a sheet name.
-    from .helpers import _list_excel_files, _list_sheet_names, fn_buka_sheet, stop_check
+    from .helpers import (
+        _list_excel_files,
+        _list_sheet_names,
+        _xlsb_engine,
+        fn_buka_sheet,
+        stop_check,
+    )
     files = _list_excel_files(folder_path)
     if not files:
         print(f"  [fn_9901] No Excel files found in: {folder_path}")
@@ -112,21 +118,19 @@ def fn_9901(folder_path: str, stop_event=None) -> pd.DataFrame:
     dfs = []
     for f in files:
         # v3.9.72 — checkpoint ⏹ ANTAR file (di luar try: Stop ≠ skip-file)
-        stop_check(stop_event, f"baca 9901 {os.path.basename(f)!r}")
-        try:
-            # v3.16.0 — FIX (audit V3 E-5): daftar sheet via helpers
-            # _list_sheet_names (calamine/pyxlsb — MENDUKUNG .xlsb;
-            # openpyxl inline dulu GAGAL utk .xlsb → except senyap
-            # memangkas ke sheet PERTAMA saja: sheet 2..N workbook 9901
-            # .xlsb tak pernah terbaca tanpa jejak; sekaligus menghapus
-            # double-I/O per file — struktur-pass + data-pass).
-            sheet_names = _list_sheet_names(f)
-            if not sheet_names:
-                print(f"  [WARNING] fn_9901: daftar sheet {os.path.basename(f)} "
-                      f"tak terbaca — fallback sheet pertama")
-                sheet_names = [0]
-        except Exception:
-            sheet_names = [0]  # fallback to first sheet
+        # v3.16.0 — FIX (audit V3 E-5): daftar sheet via helpers
+        # _list_sheet_names (calamine/pyxlsb — MENDUKUNG .xlsb;
+        # openpyxl inline dulu GAGAL utk .xlsb → except senyap
+        # memangkas ke sheet PERTAMA saja: sheet 2..N workbook 9901
+        # .xlsb tak pernah terbaca tanpa jejak; sekaligus menghapus
+        # double-I/O per file — struktur-pass + data-pass).
+        # audit: except dead dihapus — _list_sheet_names menelan semua
+        # error internalnya (return []) → jalur ini tak mungkin raise.
+        sheet_names = _list_sheet_names(f)
+        if not sheet_names:
+            print(f"  [WARNING] fn_9901: daftar sheet {os.path.basename(f)} "
+                  f"tak terbaca — fallback sheet pertama")
+            sheet_names = [0]
 
         for sn in sheet_names:
             # v3.9.72 — checkpoint ⏹ ANTAR sheet (di luar try: Stop ≠
@@ -134,12 +138,24 @@ def fn_9901(folder_path: str, stop_event=None) -> pd.DataFrame:
             stop_check(stop_event, f"baca sheet 9901 {os.path.basename(f)!r}:{sn}")
             try:
                 df = fn_buka_sheet(f, sn, header_row=0)
-            except Exception:
+            except Exception as e:
                 # Fallback: read with default openpyxl
+                # audit: .xlsb butuh engine eksplisit (openpyxl tak dukung
+                # .xlsb — read polos ValueError pasti & menimpa error ASLI
+                # calamine/pyxlsb); pakai _xlsb_engine() bila tersedia,
+                # tanpa engine → skip sheet dgn error ASLI.
+                _eng = {}
+                if f.lower().endswith(".xlsb"):
+                    _xlsb = _xlsb_engine()
+                    if _xlsb is None:
+                        print(f"  [fn_9901] Skip sheet '{sn}' in {f}: {e}")
+                        continue
+                    _eng = {"engine": _xlsb}
                 try:
-                    df = pd.read_excel(f, sheet_name=sn, header=0, dtype=object)
-                except Exception as e:
-                    print(f"  [fn_9901] Skip sheet '{sn}' in {f}: {e}")
+                    df = pd.read_excel(f, sheet_name=sn, header=0,
+                                       dtype=object, **_eng)
+                except Exception as e2:
+                    print(f"  [fn_9901] Skip sheet '{sn}' in {f}: {e2}")
                     continue
             if df is not None and len(df) > 0:
                 # FIX S-4 (audit 1-e): VALIDASI SCHEMA MINIMAL — sheet tanpa

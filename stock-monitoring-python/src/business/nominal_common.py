@@ -31,12 +31,15 @@ import re
 import numpy as np
 import pandas as pd
 
-from src.pipeline.helpers import (
+# AUDIT FIX 4c-6 (import style): relatif `..pipeline` — konsisten dgn
+# modul business lain; absolute `src.` patah di PyInstaller/alternate
+# package root.
+from ..pipeline.helpers import (
     map_unique,
     norm_nama_barang_key,
     norm_nama_resto_key,
 )
-from src.pipeline.konversi_satuan import lookup_rasio
+from ..pipeline.konversi_satuan import lookup_rasio
 
 
 # ---------------------------------------------------------------------------

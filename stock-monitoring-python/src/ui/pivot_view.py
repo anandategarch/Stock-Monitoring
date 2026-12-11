@@ -165,12 +165,29 @@ class PivotTableView(PivotEngineMixin, tk.Frame):
         # entry → id() tak bisa reuse selama cache hidup) → hit = hasil
         # identik matematis; reset di load_data; dibatasi 32 entri).
         self._combo_vals_cache: dict = {}
+        # audit: id after(60) kaskade refresh combo — dicatat supaya bisa
+        # dibatalkan saat view di-destroy (after() melewati widget mati).
+        self._combo_refresh_after = None
         self._build_ui()
         self._setup_tags()
+        # audit: teardown — batalkan timer kaskade saat view dibongkar.
+        self.bind("<Destroy>", self._on_view_destroy, add="+")
         if data is not None and not data.empty:
             self.load_data(data)
         else:
             self._show_empty()
+
+    def _on_view_destroy(self, event):
+        """audit — batalkan timer kaskade combo yang tertunda saat view
+        di-destroy (after() tetap hidup melewati widget; jadwal pendek
+        _refresh_pivot mendarat di tree yang sudah mati → TclError)."""
+        if event.widget is not self:
+            return
+        _id = self._combo_refresh_after
+        if _id is not None:
+            with contextlib.suppress(tk.TclError):
+                self.after_cancel(_id)
+            self._combo_refresh_after = None
 
     # =========================================================================
     # UI BUILD
@@ -1226,7 +1243,13 @@ class PivotTableView(PivotEngineMixin, tk.Frame):
             # dijadwalkan SATU refresh ulang (guard _pending/_busy aman).
             try:
                 if self._repopulate_filter_combos():
-                    self.after(60, self._refresh_pivot)
+                    # audit: koales jadwal lama + catat id — dibatalkan
+                    # di <Destroy> (lihat _on_view_destroy).
+                    if self._combo_refresh_after is not None:
+                        with contextlib.suppress(tk.TclError):
+                            self.after_cancel(self._combo_refresh_after)
+                    self._combo_refresh_after = self.after(
+                        60, self._refresh_pivot)
             except Exception:
                 _LOG.debug("pivot: refresh combo kascade gagal", exc_info=True)
             if self._pending:

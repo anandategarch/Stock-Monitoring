@@ -524,8 +524,9 @@ _SETTINGS_BASE = _app_base_dir()
 #    drastis/manual/h_preset);
 #  - tmp UNIK per panggilan + cleanup saat gagal (dulu .tmp tetap
 #    ter-orphan bila replace gagal);
-#  - kunci module: dua thread save bersamaan tak saling menelan
-#    read-modify-write.
+#  - kunci module: read-modify-write PENUH di dalam kunci (AUDIT FIX
+#    4c-1: dulu baca DI LUAR kunci — dua thread save key BERBEDA
+#    bersamaan saling menelan key satu sama lain, senyap).
 _SETTINGS_LOCK = threading.Lock()
 
 
@@ -578,12 +579,15 @@ def save_acr_threshold(pct: float, p=None) -> None:
     if p is None:
         p = acr_settings_path()
     # v3.23.5 — AUDIT FIX 1-h#2: baca gagal → ABORT (bukan old={})
-    old = _settings_read_old(p)
-    if old is None:
-        return
+    # AUDIT FIX 4c-1 (race lost-key): baca+mutate+tulis SATU
+    # kritikal-seksi — dulu baca DI LUAR kunci → dua thread save key
+    # BERBEDA saling menelan key (repro audit: 146/150 lost).
     try:
-        old["acr_threshold_pct"] = round(float(pct), 2)
         with _SETTINGS_LOCK:
+            old = _settings_read_old(p)
+            if old is None:
+                return
+            old["acr_threshold_pct"] = round(float(pct), 2)
             _settings_write(p, old)
     except (OSError, ValueError, TypeError):
         return
@@ -604,13 +608,14 @@ def save_com_ambang(pct: float, p=None) -> None:
     save_acr_threshold: read-modify-write, key lain utuh)."""
     if p is None:
         p = acr_settings_path()
-    # v3.23.5 — AUDIT FIX 1-h#2: baca gagal → ABORT (bukan old={})
-    old = _settings_read_old(p)
-    if old is None:
-        return
+    # AUDIT FIX 1-h#2: baca gagal → ABORT; 4c-1: baca juga di kunci
+    # (kritikal-seksi penuh — lihat save_acr_threshold).
     try:
-        old["com_ambang_pct"] = round(float(pct), 2)
         with _SETTINGS_LOCK:
+            old = _settings_read_old(p)
+            if old is None:
+                return
+            old["com_ambang_pct"] = round(float(pct), 2)
             _settings_write(p, old)
     except (OSError, ValueError, TypeError):
         return
@@ -630,13 +635,14 @@ def save_saldo_sistem_mode(mode: str, p=None) -> None:
     save_com_ambang: read-modify-write, key lain utuh)."""
     if p is None:
         p = acr_settings_path()
-    # v3.23.5 — AUDIT FIX 1-h#2: baca gagal → ABORT (bukan old={})
-    old = _settings_read_old(p)
-    if old is None:
-        return
+    # AUDIT FIX 1-h#2: baca gagal → ABORT; 4c-1: baca juga di kunci
+    # (kritikal-seksi penuh — lihat save_acr_threshold).
     try:
-        old["saldo_sistem_mode"] = str(mode)
         with _SETTINGS_LOCK:
+            old = _settings_read_old(p)
+            if old is None:
+                return
+            old["saldo_sistem_mode"] = str(mode)
             _settings_write(p, old)
     except (OSError, ValueError, TypeError):
         return
@@ -662,13 +668,14 @@ def save_cek_ringkas(on: bool, p=None) -> None:
     settings.json utuh — mirror save_com_ambang)."""
     if p is None:
         p = acr_settings_path()
-    # v3.23.5 — AUDIT FIX 1-h#2: baca gagal → ABORT (bukan old={})
-    old = _settings_read_old(p)
-    if old is None:
-        return
+    # AUDIT FIX 1-h#2: baca gagal → ABORT; 4c-1: baca juga di kunci
+    # (kritikal-seksi penuh — lihat save_acr_threshold).
     try:
-        old["cek_ringkas"] = bool(on)
         with _SETTINGS_LOCK:
+            old = _settings_read_old(p)
+            if old is None:
+                return
+            old["cek_ringkas"] = bool(on)
             _settings_write(p, old)
     except (OSError, ValueError, TypeError):
         return
@@ -688,13 +695,14 @@ def save_drastis_ambang(pct: float, p=None) -> None:
     """Simpan atomik key drastis_ambang_pct (mirror save_com_ambang)."""
     if p is None:
         p = acr_settings_path()
-    # v3.23.5 — AUDIT FIX 1-h#2: baca gagal → ABORT (bukan old={})
-    old = _settings_read_old(p)
-    if old is None:
-        return
+    # AUDIT FIX 1-h#2: baca gagal → ABORT; 4c-1: baca juga di kunci
+    # (kritikal-seksi penuh — lihat save_acr_threshold).
     try:
-        old["drastis_ambang_pct"] = round(float(pct), 2)
         with _SETTINGS_LOCK:
+            old = _settings_read_old(p)
+            if old is None:
+                return
+            old["drastis_ambang_pct"] = round(float(pct), 2)
             _settings_write(p, old)
     except (OSError, ValueError, TypeError):
         return
@@ -714,13 +722,14 @@ def save_manual_ambang(val: float, p=None) -> None:
     """Simpan atomik key manual_ambang_ratio (mirror save_com_ambang)."""
     if p is None:
         p = acr_settings_path()
-    # v3.23.5 — AUDIT FIX 1-h#2: baca gagal → ABORT (bukan old={})
-    old = _settings_read_old(p)
-    if old is None:
-        return
+    # AUDIT FIX 1-h#2: baca gagal → ABORT; 4c-1: baca juga di kunci
+    # (kritikal-seksi penuh — lihat save_acr_threshold).
     try:
-        old["manual_ambang_ratio"] = round(float(val), 2)
         with _SETTINGS_LOCK:
+            old = _settings_read_old(p)
+            if old is None:
+                return
+            old["manual_ambang_ratio"] = round(float(val), 2)
             _settings_write(p, old)
     except (OSError, ValueError, TypeError):
         return
@@ -746,16 +755,17 @@ def save_h_preset(h, p=None):
     supaya file settings bersih; mirror pola atomic)."""
     if p is None:
         p = acr_settings_path()
-    # v3.23.5 — AUDIT FIX 1-h#2: baca gagal → ABORT (bukan old={})
-    old = _settings_read_old(p)
-    if old is None:
-        return
+    # AUDIT FIX 1-h#2: baca gagal → ABORT; 4c-1: baca juga di kunci
+    # (kritikal-seksi penuh — lihat save_acr_threshold).
     try:
-        if h is None:
-            old.pop("h_preset", None)
-        else:
-            old["h_preset"] = int(h)
         with _SETTINGS_LOCK:
+            old = _settings_read_old(p)
+            if old is None:
+                return
+            if h is None:
+                old.pop("h_preset", None)
+            else:
+                old["h_preset"] = int(h)
             _settings_write(p, old)
     except (OSError, ValueError, TypeError):
         return

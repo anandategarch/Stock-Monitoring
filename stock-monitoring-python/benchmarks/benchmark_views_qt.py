@@ -184,10 +184,20 @@ def main() -> int:
     with PeakSampler() as samp:
         t0 = time.perf_counter()
         QApplication.instance() or QApplication(sys.argv[:1])
+        import src.business.followup as _fu_biz
         import src.ui.followup as _fu
         from src.ui_qt.app import MainWindow
-        _fu._BASE = Path(tempfile.gettempdir()) / "bench_qt_followup"
-        _fu._BASE.mkdir(parents=True, exist_ok=True)
+        # v-audit: store Qt (ui_qt/state.py) memakai src.business.followup
+        # LANGSUNG — followup_path()/resolved_path() membaca _BASE modul
+        # business, BUKAN atribut shim src.ui.followup. Patch business
+        # (target efektif) + shim (fallback jalur-lama) agar tulisan
+        # followup selama benchmark 10-tab terisolasi ke tmp.
+        _bench_fu_dir = Path(tempfile.gettempdir()) / "bench_qt_followup"
+        _bench_fu_dir.mkdir(parents=True, exist_ok=True)
+        _fu_biz._BASE = _bench_fu_dir
+        _fu._BASE = _bench_fu_dir
+        _fu.followup_path = lambda: _bench_fu_dir / "followup.json"
+        _fu.resolved_path = lambda: _bench_fu_dir / "followup_resolved.json"
         win = MainWindow()
         win.show()
         pump(50)

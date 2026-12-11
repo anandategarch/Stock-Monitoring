@@ -884,6 +884,21 @@ class PivotViewQt(QWidget):
                 if lw.item(i).checkState() == _Qt.CheckState.Checked]
 
     def _on_export(self) -> None:
+        # audit — cegah trigger ganda: export pivot sebelumnya masih
+        # hidup di thread → info + batal (pola config_view _worker; cek
+        # liveness — attr tak pernah dikosongkan setelah selesai,
+        # RuntimeError shiboken = "selesai").
+        _w = getattr(self, "_export_worker", None)
+        if _w is not None:
+            try:
+                _busy = bool(_w.isRunning())
+            except RuntimeError:
+                _busy = False
+            if _busy:
+                info_box(self, "Export Pivot",
+                         "Pekerjaan export sebelumnya masih berjalan — "
+                         "tunggu selesai dulu.")
+                return
         if not self._payload:
             info_box(self, "Export Pivot",
                      "Belum ada payload pivot — jalankan pipeline dulu.")

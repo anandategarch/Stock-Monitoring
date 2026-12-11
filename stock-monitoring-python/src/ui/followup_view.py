@@ -330,7 +330,9 @@ class FollowUpView(FollowUpEngineMixin, tk.Frame):
         anak)."""
         if event.widget is not self:
             return
-        for _attr in ("_save_after", "_note_after"):
+        # audit: +_render_after — debounce render after(0) ikut mati
+        # bersama view (dulu bocor → _render di widget yang sudah mati).
+        for _attr in ("_save_after", "_note_after", "_render_after"):
             _id = getattr(self, _attr, None)
             if _id is not None:
                 with contextlib.suppress(Exception):

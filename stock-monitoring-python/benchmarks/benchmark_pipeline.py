@@ -327,7 +327,10 @@ def main():
     # Simpan
     outpath = a.out or str(Path(__file__).resolve().parent / "results" /
                            f"pipeline_{a.tag}_{int(time.time())}.json")
-    os.makedirs(os.path.dirname(outpath), exist_ok=True)
+    # v-audit: --out berupa nama file polos → dirname "" membuat makedirs gagal
+    _outdir = os.path.dirname(outpath)
+    if _outdir:
+        os.makedirs(_outdir, exist_ok=True)
     with open(outpath, "w", encoding="utf-8") as f:
         json.dump(out, f, indent=1, ensure_ascii=False)
     print(f"\nJSON: {outpath}")

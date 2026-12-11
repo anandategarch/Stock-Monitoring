@@ -111,9 +111,15 @@ class SaldoMinusEngineMixin:
         h = st["tanggal_h"]
         mode_4217 = (st["saldo_sistem_mode"] == "4217")
         # cache check (identitas data + h + mode)
+        # AUDIT FIX 4c-3 (id()-reuse): id(data) bisa DAUR ULANG — frame
+        # lama di-free, frame BARU dialokasi di alamat sama → cache
+        # minus_df BASI dianggap hit. Gerbang hit kini referensi KUAT
+        # (`_minus_data_ref is data` — objek lama tak mungkin identik
+        # dgn objek baru); id() tetap fast-path informatif saja.
         data_id = id(data)
         if (self._minus_df is not None
                 and self._minus_data_id == data_id
+                and getattr(self, "_minus_data_ref", None) is data
                 and self._minus_h == h
                 and self._minus_mode == st["saldo_sistem_mode"]):
             minus_df = self._minus_df
@@ -166,6 +172,10 @@ class SaldoMinusEngineMixin:
                     **{"Nomor PO": "", "Status PO": ""})
             self._minus_df = minus_df
             self._minus_data_id = data_id
+            # AUDIT FIX 4c-3: simpan referensi KUAT — gerbang hit cache
+            # (pola SharedPivotCache._entry data_ref; view yang
+            # meng-invalidate cukup set _minus_df = None).
+            self._minus_data_ref = data
             self._minus_h = h
             self._minus_mode = st["saldo_sistem_mode"]
 

@@ -50,7 +50,7 @@ def _resto_name(val) -> str:
     v3.9.30 — logika diangkat ke pipeline helpers.resto_from_cabang_po
     (dipakai juga fn_audit PO Menunggu); wrapper ini tetap ada (app.py
     + test meng-import nama ini)."""
-    from src.pipeline.helpers import resto_from_cabang_po
+    from ..pipeline.helpers import resto_from_cabang_po
     return resto_from_cabang_po(val)
 
 

@@ -148,7 +148,10 @@ def main():
                  "(catatan keamanan & keterbatasan: lihat "
                  "AUDIT_PERFORMANCE_REPORT.md)._\n")
 
-    os.makedirs(os.path.dirname(a.out), exist_ok=True)
+    # v-audit: --out berupa nama file polos → dirname "" membuat makedirs gagal
+    _outdir = os.path.dirname(a.out)
+    if _outdir:
+        os.makedirs(_outdir, exist_ok=True)
     with open(a.out, "w", encoding="utf-8") as f:
         f.write("\n".join(parts))
     print(f"laporan: {a.out}")

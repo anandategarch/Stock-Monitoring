@@ -10,6 +10,8 @@ MENDELEGASI ke sini (staticmethod binding) supaya tetap satu definisi.
 """
 from __future__ import annotations
 
+import threading
+
 import numpy as np
 import pandas as pd
 
@@ -25,6 +27,13 @@ _JENIS_SA = "SALDO AWAL"
 _JENIS_BK = "8.BARANG KELUAR"
 _COM_JENIS = (_JENIS_SA, _JENIS_SO, _JENIS_IN, _JENIS_BK)
 _PERF_CACHE: dict = {"df": None, "codes": {}, "com_col_keys": None}
+# AUDIT FIX 4c-2 (thread-safety): _PERF_CACHE modul-level di-reset
+# (_perf_state) lalu di-isi (_col_codes/_com_col_keys) dua langkah —
+# dua thread dgn frame BERBEDA bisa saling menimpa di antara reset
+# dan isi → mask dibangun utk frame yang salah. RLock: semua akses
+# cache satu kritikal-seksi (re-entrant — _col_code_mask → _col_codes
+# → _perf_state panggilan bersarang thread yang sama aman).
+_PERF_LOCK = threading.RLock()
 
 from .nominal_common import _norm_name_lalu, _norm_resto_lalu
 from .widgets_base import fmt_int_id
@@ -148,34 +157,42 @@ def _col_code_mask(df: pd.DataFrame, name: str, value) -> np.ndarray:
     """FIX 6e-PERF — mask boolean ndarray kolom == str(value)
     (IDENTIK df[name].astype(str) == str(value), via kode factorize;
     nilai tak ada → semua-False, sama seperti == versi lama)."""
-    codes, lut = _col_codes(df, name)
-    i = lut.get(str(value))
-    if i is None:
-        return np.zeros(codes.shape, dtype=bool)
-    return codes == i
+    # AUDIT FIX 4c-2: reset+isi+pakai kode atomik antar-thread.
+    with _PERF_LOCK:
+        codes, lut = _col_codes(df, name)
+        i = lut.get(str(value))
+        if i is None:
+            return np.zeros(codes.shape, dtype=bool)
+        return codes == i
 
 
 def _col_codes(df: pd.DataFrame, name: str):
     """FIX 6e-PERF — (codes ndarray, {nilai_str: kode}) utk kolom
     astype(str) — di-cache per identitas df."""
-    st = _perf_state(df)
-    ent = st["codes"].get(name)
-    if ent is None:
-        s = df[name].astype(str)
-        codes, uniques = pd.factorize(s)
-        ent = (codes, {v: i for i, v in enumerate(uniques.tolist())})
-        st["codes"][name] = ent
-    return ent
+    # AUDIT FIX 4c-2: reset (identitas berganti) + isi cache SATU
+    # kritikal-seksi — tanpa kunci, isi thread lain tertimpa reset
+    # thread sebelah → entri codes utk frame yang salah.
+    with _PERF_LOCK:
+        st = _perf_state(df)
+        ent = st["codes"].get(name)
+        if ent is None:
+            s = df[name].astype(str)
+            codes, uniques = pd.factorize(s)
+            ent = (codes, {v: i for i, v in enumerate(uniques.tolist())})
+            st["codes"][name] = ent
+        return ent
 
 
 def _col_isin_mask(df: pd.DataFrame, name: str, values) -> np.ndarray:
     """FIX 6e-PERF — mask boolean ndarray kolom astype(str) ∈ values
     (IDENTIK df[name].astype(str).isin(values))."""
-    codes, lut = _col_codes(df, name)
-    ids = [lut[v] for v in values if v in lut]
-    if not ids:
-        return np.zeros(codes.shape, dtype=bool)
-    return np.isin(codes, ids)
+    # AUDIT FIX 4c-2: reset+isi+pakai kode atomik antar-thread.
+    with _PERF_LOCK:
+        codes, lut = _col_codes(df, name)
+        ids = [lut[v] for v in values if v in lut]
+        if not ids:
+            return np.zeros(codes.shape, dtype=bool)
+        return np.isin(codes, ids)
 
 
 def _com_acr_avg(df: pd.DataFrame, nama_barang: str, nama_resto: str,
@@ -246,13 +263,17 @@ def _com_col_keys(df: pd.DataFrame) -> list:
     col_keys _compute_com_series versi lama: sorted set to_numeric
     Tanggal baris 4 JENIS, kunci _chrono_key) — di-cache per identitas
     df (deterministik per data)."""
-    st = _perf_state(df)
-    if st["com_col_keys"] is None:
-        m = _col_isin_mask(df, "JENIS", _COM_JENIS)
-        tn = pd.to_numeric(df.loc[m, "Tanggal"], errors="coerce")
-        st["com_col_keys"] = sorted(set(tn.dropna().tolist()),
-                                     key=_chrono_key)
-    return st["com_col_keys"]
+    # AUDIT FIX 4c-2: reset+isi+simpan com_col_keys atomik — tanpa
+    # kunci thread lain bisa me-reset cache di antara cek dan simpan
+    # → kunci tanggal utk frame yang salah tersimpan sebagai "hit".
+    with _PERF_LOCK:
+        st = _perf_state(df)
+        if st["com_col_keys"] is None:
+            m = _col_isin_mask(df, "JENIS", _COM_JENIS)
+            tn = pd.to_numeric(df.loc[m, "Tanggal"], errors="coerce")
+            st["com_col_keys"] = sorted(set(tn.dropna().tolist()),
+                                         key=_chrono_key)
+        return st["com_col_keys"]
 
 
 def _com_d_median(df: pd.DataFrame, nama_barang: str, nama_resto: str,
@@ -470,11 +491,14 @@ def _pair_presence(df: pd.DataFrame, nama_barang: str, nama_resto: str,
 def _perf_state(df: pd.DataFrame) -> dict:
     """FIX 6e-PERF — state cache utk objek df ini (reset saat identitas
     berganti)."""
-    if _PERF_CACHE["df"] is not df:
-        _PERF_CACHE["df"] = df
-        _PERF_CACHE["codes"] = {}
-        _PERF_CACHE["com_col_keys"] = None
-    return _PERF_CACHE
+    # AUDIT FIX 4c-2: reset di bawah kunci (pemanggil memegang
+    # _PERF_LOCK — RLock re-entrant utk panggilan bersarang).
+    with _PERF_LOCK:
+        if _PERF_CACHE["df"] is not df:
+            _PERF_CACHE["df"] = df
+            _PERF_CACHE["codes"] = {}
+            _PERF_CACHE["com_col_keys"] = None
+        return _PERF_CACHE
 
 
 def build_popup_rows(data: pd.DataFrame, nama_barang: str,

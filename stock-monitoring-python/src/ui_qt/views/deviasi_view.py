@@ -983,6 +983,13 @@ class DeviasiViewQt(QWidget):
         self._kat_cache_df = None
         self._kat_cache_mode = None
         _KATVAL_CACHE.clear()
+        # audit — invalidasi JUGA cache pivot BERSAMA (parity Tk
+        # on_kategori_manual_changed: _shared_cache.clear()): apply_live
+        # memutasi KATEGORI append1_df IN-PLACE → kunci identitas objek
+        # tidak miss, pivot GR↔PCS basi mempertahankan kategori lama +
+        # filter KATEGORI basi sampai re-run pipeline.
+        if self._shared_cache is not None:
+            self._shared_cache.clear()
         self._repopulate_kategori_combo()
 
     def _on_data_ready(self) -> None:

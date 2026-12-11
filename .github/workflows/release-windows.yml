@@ -4,10 +4,13 @@
 # Struktur:
 #   1. job `tests` (ubuntu-latest + Xvfb 1920x1080) — gerbang kualitas
 #      SETIAP push/PR ke main:
-#      ruff (baseline maks 201, dipin 0.17.x) · py_compile seluruh file ·
+#      guard trigger (branches: [main] ×2 — anti-regresi filter) ·
+#      ruff (baseline maks 201, dipin 0.17.x; all-clean → N=0 — dulu
+#      ekstraksi kosong membingungkan) · py_compile seluruh file ·
 #      validasi config.json · test_ui_redesign.py (suite Tk penuh —
 #      referensi regresi) · test_mock.py (pipeline mock) · test_ui_qt.py
-#      (suite PySide6 OFFSCREEN — UI PRODUKSI) · guard entry produksi ·
+#      (suite PySide6 OFFSCREEN — UI PRODUKSI) · test_filter_qt.py
+#      (v3.23.36 — dulu yatim tak digerbangkan) · guard entry produksi ·
 #      smoke 3 entry (Qt×2 + Tk referensi) + thread hygiene check.
 #   2. job `build-windows` (tag v* / workflow_dispatch SAJA — needs:
 #      tests) — build EXE + VERIFY PAKET + SMOKE TEST BINARY hasil
@@ -24,7 +27,8 @@
 #   - Antivirus Windows kadang salah menandai exe PyInstaller (false
 #     positive umum): edukasi user "Allow"/SmartScreen "More info → Run".
 #   - Versi rilis = nama tag (mis. v3.23.0) — commit versi di
-#     src/version.py APP_VERSION harus sinkron dgn tag.
+#     src/version.py APP_VERSION harus sinkron dgn tag (v3.23.36 —
+#     kini DIENFORCER step guard tag↔APP_VERSION di build-windows).
 name: Gerbang Tes & Rilis Windows EXE
 
 on:
@@ -38,6 +42,14 @@ on:
 permissions:
   contents: write
 
+# v3.23.36 — FIX (audit FIX-F): concurrency — run duplikat pada ref yang
+# sama saling meniadakan (hemat menit CI begitu trigger kembali aktif);
+# build TAG tidak pernah dibatalkan (rilis tak boleh terpotong di
+# tengah jalan oleh push cabang lain).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
   tests:
     name: Gerbang tes (Qt produksi + Tk regresi + mock + ruff + smoke)
@@ -49,6 +61,21 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      # v3.23.36 — GUARD REGRESI trigger CI (audit FIX-F): filter
+      # `branches: [main]` WAJIB muncul PERSIS 2× (blok push + blok
+      # pull_request). Kesalahan penulisan pada dua baris ini (mis.
+      # salah-ketik multi-kursor) membuat GitHub memfilter branch literal
+      # yang tidak pernah ada → CI push/PR main mati SENYAP tanpa error
+      # di mana-mana. Guard murah ini gagal-keras di detik pertama
+      # supaya kelalaian serupa tak pernah lolos lagi.
+      # NOTE: working-directory job ini = stock-monitoring-python →
+      # file workflow dirujuk relatif sebagai ../.github/workflows/.
+      - name: 'Guard: filter trigger CI utama (branches: [main] ×2)'
+        run: |
+          n=$(grep -c '^    branches: \[main\]$' ../.github/workflows/release-windows.yml || true)
+          [ "$n" -eq 2 ] || { echo "Filter trigger CI rusak: ditemukan $n (harus 2)"; exit 1; }
+          echo "Guard trigger OK: branches [main] tepat 2x (push + pull_request)"
 
       # Python via uv (python-build-standalone) — BUNDLES Tcl/Tk 9.0:
       # suite Tk memakai fitur per-cell tag ("tag cell has" §21/§35/§76 —
@@ -102,8 +129,17 @@ jobs:
           echo "$OUT" | tail -2
           N=$(echo "$OUT" | grep -oE "Found [0-9]+ error" | grep -oE "[0-9]+" | head -1)
           if [ -z "$N" ]; then
-            echo "::error::ruff tidak menghasilkan ringkasan 'Found N errors'"
-            exit 1
+            # v3.23.36 — FIX (audit FIX-F): ruff BERSIH TOTAL mencetak
+            # "All checks passed!" TANPA ringkasan 'Found N error' — dulu
+            # step justru GAGAL MEMBINGUNGKAN saat kode paling bersih
+            # (N kosong ≠ error ruff). Kini kasus bersih dihitung N=0;
+            # perbandingan baseline -gt 201 di bawah tetap utuh.
+            if echo "$OUT" | grep -q "All checks passed"; then
+              N=0
+            else
+              echo "::error::ruff tidak menghasilkan ringkasan 'Found N errors'"
+              exit 1
+            fi
           fi
           echo "Ruff: $N isu (baseline maks 201)"
           if [ "$N" -gt 201 ]; then
@@ -114,7 +150,8 @@ jobs:
       - name: py_compile seluruh file Python
         run: |
           .venv/bin/python -m compileall -q src run_app.py build_exe.py \
-            test_ui_redesign.py test_mock.py test_ui_qt.py test_ui_layout.py \
+            test_ui_redesign.py test_mock.py test_ui_qt.py test_filter_qt.py \
+            test_ui_layout.py \
             test_zoom_fit.py test_header_ux_perf.py \
             test_filter_column_deep.py test_funnel_click_all_tabs.py \
             test_uiux_audit_v32311.py test_filter_actions_v32312.py \
@@ -159,6 +196,16 @@ jobs:
         timeout-minutes: 10
         run: |
           QT_QPA_PLATFORM=offscreen .venv/bin/python test_ui_qt.py
+
+      # v3.23.36 — FIX (audit FIX-F): test_filter_qt.py DULU YATIM —
+      # suite lulus (39 PASS · 2 SKIP, ±90 detik offscreen) tapi TIDAK
+      # PERNAH dijalankan CI mana pun: tak ada step yang memanggilnya,
+      # tak masuk daftar py_compile. Kini digerbangkan tepat setelah
+      # suite UI produksi (mode display sama: offscreen).
+      - name: 'Suite filter dialog Qt offscreen (test_filter_qt.py — dulu yatim: lulus tapi tak pernah dijalankan CI; kini bagian gerbang)'
+        timeout-minutes: 10
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python test_filter_qt.py
 
       - name: Regression UI layout 10 tab (v3.23.6 — geometri/clipping/DPI laptop + salin sel ala Excel + latency + lifecycle + stale + cancel + zoom)
         timeout-minutes: 10
@@ -416,6 +463,40 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      # v3.23.36 — GUARD SINKRON TAG↔VERSI (audit FIX-F): kontrak di
+      # header file ini ("nama tag v* == APP_VERSION di src/version.py")
+      # dulunya TANPA PENEGAK — tag salah versi tetap rilis diam-diam.
+      # Build tag (refs/tags/*): gagal keras bila nama tag ≠ APP_VERSION.
+      # workflow_dispatch (bukan tag): cek INFORMATIF saja — dispatch sah
+      # dari cabang mana pun, membandingkan "tag" tidak bermakna di sana.
+      - name: 'Guard sinkron tag↔versi (tag v*: nama tag HARUS == APP_VERSION src/version.py; workflow_dispatch: informatif, tidak gagal)'
+        shell: bash
+        env:
+          # Console Windows runner (cp1252) tak bisa encode unicode di
+          # output python — paksa stdio UTF-8 (lapis yang sama dgn step
+          # build di bawah).
+          PYTHONIOENCODING: utf-8
+        run: |
+          python - <<'PY'
+          import os, re, sys
+          ref = os.environ.get("GITHUB_REF", "")
+          tag = os.environ.get("GITHUB_REF_NAME", "")
+          m = re.search(r'^APP_VERSION\s*=\s*["\']([^"\']+)["\']',
+                        open("src/version.py", encoding="utf-8").read(), re.M)
+          if not m:
+              print("::error::APP_VERSION tidak ditemukan di src/version.py")
+              sys.exit(1)
+          ver = m.group(1)
+          if not ref.startswith("refs/tags/"):
+              print(f"Informatif (bukan build tag): APP_VERSION={ver} ref={ref} - cek keras dilewati")
+              sys.exit(0)
+          nver = tag[1:] if tag.startswith("v") else tag
+          if nver != ver:
+              print(f"::error::Tag '{tag}' != APP_VERSION '{ver}' (src/version.py) - sinkronkan versi sebelum rilis")
+              sys.exit(1)
+          print(f"Sinkron OK: tag '{tag}' == APP_VERSION '{ver}'")
+          PY
 
       - name: Dependensi runtime + PyInstaller
         run: |

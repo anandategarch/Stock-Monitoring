@@ -2089,7 +2089,13 @@ class DataTable(QTableView):
         num_hard: dict[int, int] = {}
         n_df = len(df)
         _mnum = getattr(self._model, "_numeric_cols", None) or set()
-        _scan_step = max(1, n_df // 800)
+        # audit — scan angka di RUANG DISPLAY (rowCount() = baris data
+        # + baris separator virtual): dulu range(len(df)) memakai baris
+        # SUMBER sebagai display → ekor tabel tak tersampel begitu
+        # separator aktif; sampel yang jatuh di separator = teks kosong
+        # (murah — tetap scan ber-stride ≤800 sampel).
+        n_scan = model.rowCount()
+        _scan_step = max(1, n_scan // 800)
         for c in visible:
             nm = str(df.columns[c])
             is_num = nm in _mnum
@@ -2107,7 +2113,7 @@ class DataTable(QTableView):
             if not is_num:
                 continue
             longest = ""
-            for r in range(0, n_df, _scan_step):
+            for r in range(0, n_scan, _scan_step):
                 t = model.text_at(r, c)
                 if t is None:
                     continue
@@ -3225,17 +3231,27 @@ def install_iid_tooltip(table: DataTable, fn: Callable[[str], str]) -> None:
                 if idx.isValid():
                     model = table.model_()
                     df = model.dataframe
-                    if "__iid" in list(df.columns) and idx.row() < len(df):
-                        iid = str(df.iat[idx.row(),
-                                         list(df.columns).index("__iid")])
-                        text = ""
-                        try:
-                            text = str(fn(iid) or "")
-                        except Exception:
+                    if "__iid" in list(df.columns):
+                        # audit — display row → baris sumber lewat
+                        # source_row (parity _install_cek_tooltip
+                        # deviasi): dulu idx.row() dipakai langsung →
+                        # tooltip salah baris begitu tabel pengguna
+                        # helper ini memakai baris separator virtual;
+                        # model tanpa source_row → fallback identitas.
+                        _src = (model.source_row(idx.row())
+                                if hasattr(model, "source_row")
+                                else idx.row())
+                        if 0 <= _src < len(df):
+                            iid = str(df.iat[_src, list(
+                                df.columns).index("__iid")])
                             text = ""
-                        if text:
-                            QToolTip.showText(event.globalPos(), text)
-                            return True
+                            try:
+                                text = str(fn(iid) or "")
+                            except Exception:
+                                text = ""
+                            if text:
+                                QToolTip.showText(event.globalPos(), text)
+                                return True
             return False
 
     old = getattr(table, "_iid_tip_filter", None)

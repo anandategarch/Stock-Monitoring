@@ -2471,8 +2471,12 @@ class StockMonitorApp:
         self._build_notebook()
 
         # Redirect stdout/stderr ke queue
-        sys.stdout = StreamToQueue(self.log_queue)
-        sys.stderr = StreamToQueue(self.log_queue)
+        # audit: simpan stream asli + objek swap — dipulihkan di
+        # _on_close_window (tanpa ini StreamToQueue dgn queue mati bocor
+        # ke stdout/stderr proses pemanggil setelah app ditutup).
+        self._stdout_orig, self._stderr_orig = sys.stdout, sys.stderr
+        sys.stdout = self._stdout_swap = StreamToQueue(self.log_queue)
+        sys.stderr = self._stderr_swap = StreamToQueue(self.log_queue)
         # v3.9.68 — OBSERVABILITAS (audit eksternal T2): warning baca
         # settings.json dari _load_filter_state (dipanggil PRA-redirect)
         # di-flush ke console log begitu StreamToQueue aktif.
@@ -4595,7 +4599,10 @@ class StockMonitorApp:
         win = tk.Toplevel(self.root)
         win.title(title)
         win.transient(self.root)
-        win.grab_set()
+        # audit: grab di-guard TclError — jendela belum viewable di
+        # Windows/Tk8.6 (pola _take_grab / in_selisih _export_options).
+        with contextlib.suppress(tk.TclError):
+            win.grab_set()
         win.resizable(False, False)
         body = tk.Frame(win, bg=C_CARD)
         body.pack(fill="both", expand=True, padx=16, pady=14)
@@ -6536,6 +6543,13 @@ class StockMonitorApp:
         with contextlib.suppress(Exception):
             if getattr(self, "append1_df", None) is not None:
                 _save_filter_state(self._capture_filter_state())
+        # audit: pulihkan stdout/stderr global SEBELUM destroy — hanya
+        # bila masih swap MILIK instance ini (guard identitas: instance
+        # lain yang swap lebih baru tidak diinjak).
+        if sys.stdout is getattr(self, "_stdout_swap", None):
+            sys.stdout = self._stdout_orig
+        if sys.stderr is getattr(self, "_stderr_swap", None):
+            sys.stderr = self._stderr_orig
         self.root.destroy()
 
     def _stop_pipeline(self):

@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.35"  # v3.23.35 — kanonisasi label NAMA RESTO ke kode setelah titik terakhir; kunci pencocokan, prioritas sumber, nilai null, dan label Nama Barang tetap terjaga (lihat CHANGELOG v3.23.35).
+APP_VERSION = "3.23.36"  # v3.23.36 — deep audit 7-area paralel: race settings.json (lock read-modify-write), abort shutdown Qt (drain kooperatif), guard worker in-flight, write-through centang pasca-sort, closure benchmark F821/B023, kontrak WARNING, guard CI (trigger/ruff-N0/suite-yatim/tag↔versi/concurrency) — seluruh suite 0 FAIL (lihat CHANGELOG v3.23.36).

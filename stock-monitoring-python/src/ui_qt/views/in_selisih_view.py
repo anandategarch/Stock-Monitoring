@@ -786,6 +786,21 @@ class InSelisihViewQt(QWidget):
     def _on_export(self) -> None:
         """Export penuh via build_selisih_export_df (dialog kolom audit
         + mode sort — parity Tk _export_options_dialog/_do_export)."""
+        # audit — cegah trigger ganda: export sebelumnya masih hidup di
+        # thread → info + batal (pola config_view _worker; cek liveness —
+        # attr tak pernah dikosongkan setelah selesai, RuntimeError
+        # shiboken = "selesai").
+        _w = getattr(self, "_export_worker", None)
+        if _w is not None:
+            try:
+                _busy = bool(_w.isRunning())
+            except RuntimeError:
+                _busy = False
+            if _busy:
+                info_box(self, "Export",
+                         "Pekerjaan export sebelumnya masih berjalan — "
+                         "tunggu selesai dulu.")
+                return
         from PySide6.QtWidgets import (
             QCheckBox as _QChk,
         )

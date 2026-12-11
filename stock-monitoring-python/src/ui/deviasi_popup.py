@@ -32,6 +32,7 @@ kolom keternagan PO juga hapus aja ya, hapus juga dead code nya".)
   tanggal di mana deviasi mulai naik stabil langsung terlihat.
 - Ctrl+C salin seleksi TSV · klik-kanan salin sel · Ctrl+F cari.
 """
+import contextlib
 import tkinter as tk
 from tkinter import ttk
 
@@ -270,7 +271,10 @@ class DeviasiPopup(tk.Toplevel):
 
         # Modal — block parent sampai ditutup (pola DetailsPopup)
         self.transient(parent)
-        self.grab_set()
+        # audit: grab di-guard TclError — jendela belum viewable di
+        # Windows/Tk8.6 membatalkan konstruksi popup bila grab_set telanjang
+        with contextlib.suppress(tk.TclError):
+            self.grab_set()
 
         self.rows = rows
         self._h_label = h_label
@@ -298,6 +302,9 @@ class DeviasiPopup(tk.Toplevel):
         # fitur copy praktis tak terdiscover di popup ini).
         self._base_status = ""
         self._flash_after = None
+        # audit: root interp — pemilik clipboard (popup umur-pendek
+        # kehilangan isi clipboard X11 saat ditutup).
+        self._root_win = self.nametowidget(".")
 
         self._build_ui(title)
 
@@ -318,6 +325,14 @@ class DeviasiPopup(tk.Toplevel):
 
         self.focus_set()
         self.bind("<Escape>", lambda e: self.destroy())
+        # audit: timer flash status dibatalkan saat popup di-destroy —
+        # restore 2,5 dtk tak mendarat di widget mati (pola in_selisih).
+        def _cancel_flash(_e):
+            if self._flash_after:
+                with contextlib.suppress(tk.TclError):
+                    self.after_cancel(self._flash_after)
+                self._flash_after = None
+        self.bind("<Destroy>", _cancel_flash, add="+")
 
     # =====================================================================
     # UI
@@ -592,8 +607,10 @@ class DeviasiPopup(tk.Toplevel):
         if not text:
             self._flash_status("⚠ Tidak ada yang bisa di-copy (nilai kosong).")
             return
-        self.clipboard_clear()
-        self.clipboard_append(text)
+        # audit: operasi clipboard di ROOT, bukan popup — X11 menjaga isi
+        # tetap ada setelah popup (pemilik lama) ditutup.
+        self._root_win.clipboard_clear()
+        self._root_win.clipboard_append(text)
         shown = text if len(text) <= 60 else text[:60] + "…"
         self._flash_status(f"{label} TERSALIN ke clipboard: {shown}")
 

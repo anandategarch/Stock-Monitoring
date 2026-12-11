@@ -142,6 +142,8 @@ def main():
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--scales", default="100k,300k,600k,900k")
     a = ap.parse_args()
+    # v-audit: reps 0/negatif → best=None di bench() → round(None) TypeError
+    a.reps = max(1, a.reps)
 
     import numpy as np
     import pandas as pd
@@ -183,7 +185,18 @@ def main():
         "scales": {},
     }
 
-    for scale in a.scales.split(","):
+    # v-audit: toleransi spasi/typo pada --scales ("100k, 300k") — tanpa
+    # strip + validasi ini pemakaian salah menabrak KeyError mentah.
+    # Validasi SEBELUM loop agar salah ketik tak menjalankan benchmark
+    # sia-sia terlebih dahulu.
+    scales = [s.strip() for s in a.scales.split(",") if s.strip()]
+    for s in scales:
+        if s not in SCALE_SHAPES:
+            print(f"[engine_bench] skala tak dikenal: '{s}' — "
+                  f"pilihan valid: {', '.join(SCALE_SHAPES)}")
+            raise SystemExit(2)
+
+    for scale in scales:
         n_restos, n_barangs = SCALE_SHAPES[scale]
         df, n_pairs = synth_data.make_big_append1(n_restos, n_barangs)
         nrows = len(df)
@@ -191,7 +204,10 @@ def main():
         rec: dict = {"rows": int(nrows), "pairs": int(n_pairs)}
 
         # 1. _pair_frames
-        t, pk, dg = bench(lambda: anomali_shift._pair_frames(df), a.reps)
+        # v-audit: bind loop var sebagai default arg agar closure tak
+        # rusak oleh `del` di akhir iterasi (F821/B023).
+        t, pk, dg = bench(lambda df=df: anomali_shift._pair_frames(df),
+                          a.reps)
         rec["pair_frames_s"] = t
         rec["pair_frames_peak_mb"] = pk
         rec["pair_frames_digest"] = dg
@@ -199,7 +215,7 @@ def main():
 
         # 2. _pair_series_maps
         t, pk, dg = bench(
-            lambda: radar_engine._pair_series_maps(df, 25), a.reps)
+            lambda df=df: radar_engine._pair_series_maps(df, 25), a.reps)
         rec["pair_series_maps_s"] = t
         rec["pair_series_maps_peak_mb"] = pk
         rec["pair_series_maps_digest"] = dg
@@ -207,14 +223,14 @@ def main():
 
         # 3. _pair_kategori_map
         t, pk, dg = bench(
-            lambda: radar_engine._pair_kategori_map(df), a.reps)
+            lambda df=df: radar_engine._pair_kategori_map(df), a.reps)
         rec["pair_kategori_map_s"] = t
         rec["pair_kategori_map_peak_mb"] = pk
         rec["pair_kategori_map_digest"] = dg
         print(f"  _pair_kategori_map {t:8.3f}s  peak+{pk:7.1f}MB  dg={dg}")
 
         # 4. radar flow penuh (memo dibersihkan tiap panggil)
-        def radar_flow():
+        def radar_flow(df=df):
             anomali_shift._MEMO.clear()
             return anomali_shift.detect_shift_anomalies(df, 25)
         t, pk, dg = bench(radar_flow, a.reps)
@@ -227,7 +243,9 @@ def main():
         n_com_pairs = max(1, int(nrows / 48))
         comdfs = [make_com_data(n_com_pairs) for _ in range(a.reps)]
         it = iter(comdfs)
-        def com_call():
+        # v-audit: bind iterator/counter loop (it, n_com_pairs) sebagai
+        # default arg — nilai tercaptur saat def, bukan saat del/iterasi baru.
+        def com_call(it=it, n_com_pairs=n_com_pairs):
             try:
                 d = next(it)
             except StopIteration:
@@ -245,12 +263,13 @@ def main():
             np.random.default_rng(7).normal(0, 500, nrows).round(2),
             name="v")
         t, pk, dg = bench(
-            lambda: num.map(DeviasiEngineMixin._fmt_num), a.reps)
+            lambda num=num: num.map(DeviasiEngineMixin._fmt_num), a.reps)
         rec["fmt_map_s"] = t
         print(f"  .map(_fmt_num)     {t:8.3f}s  peak+{pk:7.1f}MB")
         if map_unique is not None:
             t, pk, dg = bench(
-                lambda: map_unique(num, DeviasiEngineMixin._fmt_num), a.reps)
+                lambda num=num: map_unique(num, DeviasiEngineMixin._fmt_num),
+                a.reps)
             rec["fmt_map_unique_s"] = t
             print(f"  map_unique(fmt)   {t:8.3f}s  peak+{pk:7.1f}MB")
 
@@ -261,7 +280,9 @@ def main():
             + ["RS01A", "GR", "PCS", "-", "(Kosong)"], nrows),
             dtype=object, name="c")
         sel = {"BRG SYN 0007 (V.20)", "GR", "RS01A"}
-        t, pk, dg = bench(lambda: filter_disp_mask(fmt_s, sel), a.reps)
+        t, pk, dg = bench(
+            lambda fmt_s=fmt_s, sel=sel: filter_disp_mask(fmt_s, sel),
+            a.reps)
         rec["filter_disp_mask_s"] = t
         rec["filter_disp_mask_pass"] = int(
             filter_disp_mask(fmt_s, sel).sum())
@@ -273,16 +294,17 @@ def main():
                         + ["100383.0", "A  B", "C.D.E"], nrows),
             dtype=object, name="n")
         t, pk, dg = bench(
-            lambda: names.map(norm_nama_barang_key), a.reps)
+            lambda names=names: names.map(norm_nama_barang_key), a.reps)
         rec["norm_map_s"] = t
         print(f"  .map(norm_barang) {t:8.3f}s  peak+{pk:7.1f}MB")
         if norm_nama_barang_key_series is not None:
             t, pk, dg = bench(
-                lambda: norm_nama_barang_key_series(names), a.reps)
+                lambda names=names: norm_nama_barang_key_series(names),
+                a.reps)
             rec["norm_series_s"] = t
             print(f"  norm_series twin  {t:8.3f}s  peak+{pk:7.1f}MB")
         t, pk, dg = bench(
-            lambda: names.map(norm_nama_resto_key), a.reps)
+            lambda names=names: names.map(norm_nama_resto_key), a.reps)
         rec["norm_resto_map_s"] = t
         print(f"  .map(norm_resto)  {t:8.3f}s  peak+{pk:7.1f}MB")
 

@@ -191,10 +191,16 @@ class DetailsPopup(tk.Toplevel):
 
         # Modal — block parent sampai ditutup
         self.transient(parent)
-        self.grab_set()
+        # audit: grab di-guard TclError — jendela belum viewable di
+        # Windows/Tk8.6 membatalkan konstruksi popup bila grab_set telanjang
+        with contextlib.suppress(tk.TclError):
+            self.grab_set()
 
         # State
         self.df = df
+        # audit: root interp — pemilik clipboard (popup umur-pendek
+        # kehilangan isi clipboard X11 saat ditutup).
+        self._root_win = self.nametowidget(".")
         self._name_selected: set | None = None
         self._busy = False
         self._pending = False
@@ -226,6 +232,14 @@ class DetailsPopup(tk.Toplevel):
         # Focus + close on Escape
         self.focus_set()
         self.bind("<Escape>", lambda e: self.destroy())
+        # audit: timer flash status dibatalkan saat popup di-destroy —
+        # restore 2,5 dtk tak mendarat di widget mati (pola in_selisih).
+        def _cancel_flash(_e):
+            if self._flash_after:
+                with contextlib.suppress(tk.TclError):
+                    self.after_cancel(self._flash_after)
+                self._flash_after = None
+        self.bind("<Destroy>", _cancel_flash, add="+")
 
     # =====================================================================
     # UI BUILD
@@ -559,8 +573,10 @@ class DetailsPopup(tk.Toplevel):
         if not text:
             self._flash_status("⚠ Tidak ada yang bisa di-copy (nilai kosong).")
             return
-        self.clipboard_clear()
-        self.clipboard_append(text)
+        # audit: operasi clipboard di ROOT, bukan popup — X11 menjaga isi
+        # tetap ada setelah popup (pemilik lama) ditutup.
+        self._root_win.clipboard_clear()
+        self._root_win.clipboard_append(text)
         shown = text if len(text) <= 60 else text[:60] + "…"
         self._flash_status(f"{label} TERSALIN ke clipboard: {shown}")
 

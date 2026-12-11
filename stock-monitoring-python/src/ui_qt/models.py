@@ -179,6 +179,11 @@ class StockDataFrameModel(QAbstractTableModel):
         self._filter_val_ov: dict[str, object] = {}
         # Urutan asli (pra-sort) utk apply_default_order
         self._src_df: pd.DataFrame | None = None
+        # audit — permutasi baris _df (pasca-sort) → _src_df (pra-sort);
+        # None = identitas, False = tak terpetakan (index non-unique) →
+        # write-through ✓ ke snapshot dimatikan. Lihat
+        # _write_check_src_snapshot.
+        self._df_to_orig: np.ndarray | bool | None = None
         # ----------------------------------------------------------
         # v3.23.8 — SEPARATOR BARIS VIRTUAL antar grup (permintaan user:
         # "tiap grup nama barang di tab deviasi pcs dan deviasi gr diberi
@@ -584,6 +589,9 @@ class StockDataFrameModel(QAbstractTableModel):
     def set_dataframe(self, df: pd.DataFrame | None) -> None:
         self.beginResetModel()
         self._src_df = None
+        # audit — snapshot urutan asli dibuang → permutasi ikut reset
+        # (sort berikutnya membuat snapshot baru dgn identitas).
+        self._df_to_orig = None
         self._df = df if df is not None else pd.DataFrame()
         self._texts = {}
         self._check_idx = None
@@ -682,6 +690,27 @@ class StockDataFrameModel(QAbstractTableModel):
             self.dataChanged.emit(self.index(0, col),
                                   self.index(self.rowCount() - 1, col))
 
+    def _write_check_src_snapshot(self, src_row: int, idx_col: int,
+                                  checked: bool) -> None:
+        """audit — write-through ✓: tulis JUGA ke snapshot ``_src_df``
+        (urutan pra-sort). sort() melepas _df (assign→sort_values→
+        reset_index = objek baru) sehingga centang pasca-sort hanya
+        hidup di salinan terurut; apply_default_order memulihkan
+        _src_df → centang HILANG. Pemetaan _df→_src_df = permutasi
+        urutan sort (_df_to_orig; identitas saat None)."""
+        snap = self._src_df
+        if snap is None or snap is self._df or idx_col is None:
+            return
+        p = self._df_to_orig
+        if p is False:   # permutasi tak terpetakan — matikan saja
+            return
+        try:
+            r = src_row if p is None else int(p[src_row])
+            if 0 <= r < len(snap):
+                snap.iat[r, idx_col] = bool(checked)
+        except Exception:
+            pass
+
     def set_check_state(self, row: int, checked: bool) -> None:
         """Set ✓ dari luar (sinkronisasi antar-tab) — satu sel.
         ``row`` = DISPLAY row (baris tampak di tabel); baris sumber
@@ -700,6 +729,7 @@ class StockDataFrameModel(QAbstractTableModel):
             self._df.iat[src, idx_col] = bool(checked)
         except Exception:
             pass
+        self._write_check_src_snapshot(src, idx_col, checked)
         # v3.23.8 — state ✓ = bagian record → cache baris tsb basi
         self._record_cache.pop(src, None)
         self._rowcolors_cache.pop(src, None)
@@ -967,6 +997,8 @@ class StockDataFrameModel(QAbstractTableModel):
             self._df.iat[src, self._check_col_index()] = bool(checked)
         except Exception:
             return False
+        self._write_check_src_snapshot(src, self._check_col_index(),
+                                       checked)
         if self._arr is not None and self._arr.shape == self._df.shape:
             try:
                 self._arr[src, self._check_col_index()] = bool(checked)
@@ -1028,9 +1060,32 @@ class StockDataFrameModel(QAbstractTableModel):
                                       na_position="last",
                                       kind="mergesort")
                          .drop(columns="_k"))
+            # audit — permutasi pra-sort→post-sort utk write-through ✓
+            # ke _src_df (label index sort_values = posisi pra-sort;
+            # sort ke-N dikomposisi dgn permutasi lama).
+            try:
+                _perm = np.asarray(
+                    self._df.index.get_indexer(sorted_df.index),
+                    dtype=np.intp)
+                if _perm.size and int(_perm.min()) < 0:
+                    _perm = None
+            except Exception:
+                _perm = None
             self.beginResetModel()
             try:
                 self._df = sorted_df.reset_index(drop=True)
+                if _perm is None:
+                    # index non-unique/tak terpetakan — matikan
+                    # write-through (lebih jujur daripada salah baris)
+                    self._df_to_orig = False
+                elif self._df_to_orig is None:
+                    # snapshot baru dibuat sort ini → _df_to_orig identitas
+                    self._df_to_orig = _perm
+                elif isinstance(self._df_to_orig, np.ndarray):
+                    # sort ke-N: komposisi dgn permutasi lama (False
+                    # tetap False — pemetaan ke snapshot tak diketahui)
+                    self._df_to_orig = np.asarray(
+                        self._df_to_orig, dtype=np.intp)[_perm]
                 self._texts = {}
                 self._rebuild_snapshot()
                 # v3.23.8 — separator mengikuti urutan sort baru

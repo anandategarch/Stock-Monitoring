@@ -5,6 +5,10 @@ __pycache__/
 .venv/
 venv/
 
+# v3.23.36 — cache ruff (dibuat 'ruff check .' — gerbang CI & lokal;
+# sebelumnya tak ter-cover aturan mana pun)
+.ruff_cache/
+
 # IDE
 .vscode/
 .idea/
@@ -17,7 +21,10 @@ followup*.json.bad
 
 # Screenshot / hasil uji sementara
 *.png
-!docs/**/*.png
+# v3.23.36 — FIX (audit FIX-F): negasi lama "!docs/**/*.png" ANCHOR ke
+# path root repo yang tidak ada (docs ada di stock-monitoring-python/) —
+# screenshot_ui_qt.py (docs/screenshots/*.png) tak pernah bisa di-commit.
+!stock-monitoring-python/docs/**/*.png
 # v3.15 — ikon aplikasi (aset build spec, bukan screenshot)
 !stock-monitoring-python/assets/*.png
 

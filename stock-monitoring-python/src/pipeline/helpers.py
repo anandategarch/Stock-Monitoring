@@ -600,6 +600,12 @@ def fn_buka_sheet(file_path: str, sheet_name: str, header_row: int = 0,
         return df
     except Exception as e:
         # Fallback to openpyxl if calamine fails (e.g., unsupported format)
+        # audit: .xlsb TIDAK di-fallback openpyxl (openpyxl tak dukung
+        # .xlsb — re-read tanpa engine pasti gagal lagi dgn error yang
+        # lebih buruk & menimpa error calamine ASLI); error asli tetap
+        # propagate ke pemanggil.
+        if file_path.lower().endswith(".xlsb"):
+            raise e
         if _EXCEL_ENGINE:
             # v3.16.0 — FIX (audit V3 E-7): exception PERTAMA di-log sebelum
             # retry — bila retry openpyxl sukses, penyebab kegagalan engine

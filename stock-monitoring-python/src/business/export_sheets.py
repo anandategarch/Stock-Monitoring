@@ -27,6 +27,7 @@ worker; pure pandas + openpyxl — import openpyxl LAZY per-fungsi).
 """
 import math
 import os
+import tempfile
 from collections.abc import Callable
 
 import numpy as np
@@ -879,7 +880,17 @@ def write_pivot_display_sheet(filepath: str, payload: dict,
     # atomik SETELAH sukses penuh; kegagalan apa pun (finally) menghapus
     # tmp (tmp ber-ekstensi .xlsx — ekstensi .tmp polos dihindari demi
     # konsistensi dgn pola app & file manager preview).
-    tmp_path = str(filepath) + ".tmp.xlsx"
+    # AUDIT FIX 4c-5 (race nama tmp tetap): "filepath.tmp.xlsx" FIXED —
+    # dua export serentak ke path sama saling menimpa tmp yang SAMA
+    # (file korup / replace gagal). Kini tmp UNIK per panggilan
+    # (tempfile.mkstemp — pola followup._atomic_save); fd ditutup
+    # langsung, wb.save menulis sendiri ke path tmp.
+    fd, tmp_name = tempfile.mkstemp(
+        dir=os.path.dirname(os.path.abspath(str(filepath))),
+        prefix=os.path.basename(str(filepath)) + ".",
+        suffix=".tmp.xlsx")
+    os.close(fd)
+    tmp_path = tmp_name
     _ok = False
     try:
         wb.save(tmp_path)
@@ -1038,7 +1049,15 @@ def write_table_display_sheet(filepath, sheet_name, columns, rows,
                           f"{last_row}")
 
     # v3.9.59 — FIX 2f-04: tulis ATOMIK (tmp + os.replace — pola 6a-02).
-    tmp_path = str(filepath) + ".tmp.xlsx"
+    # AUDIT FIX 4c-5 (race nama tmp tetap): tmp UNIK per panggilan
+    # (tempfile.mkstemp — dulu "filepath.tmp.xlsx" FIXED, dua export
+    # serentak ke path sama saling menimpa; pola followup._atomic_save).
+    fd, tmp_name = tempfile.mkstemp(
+        dir=os.path.dirname(os.path.abspath(str(filepath))),
+        prefix=os.path.basename(str(filepath)) + ".",
+        suffix=".tmp.xlsx")
+    os.close(fd)
+    tmp_path = tmp_name
     _ok = False
     try:
         wb.save(tmp_path)

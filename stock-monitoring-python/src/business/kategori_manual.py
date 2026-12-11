@@ -33,8 +33,11 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.pipeline.fn_4217 import DEFAULT_KATEGORI_WHITELIST
-from src.pipeline.helpers import (
+# AUDIT FIX 4c-6 (import style): relatif `..pipeline` — konsisten dgn
+# modul business lain; absolute `src.` patah di PyInstaller/alternate
+# package root.
+from ..pipeline.fn_4217 import DEFAULT_KATEGORI_WHITELIST
+from ..pipeline.helpers import (
     KATEGORI_REKAP_VALUES,  # v3.11.45 — dialog kategori: rekap dulu
     norm_nama_barang_key,
     norm_nama_barang_key_series,

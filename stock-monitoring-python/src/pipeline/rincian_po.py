@@ -115,7 +115,9 @@ def build_rincian_po(config, semua_out: dict | None = None,
         if bool(_blank_nb.any()):
             print(f"  [INFO] rincian_po: {int(_blank_nb.sum())} baris tanpa "
                   f"nama barang dibuang (merge kategori)")
-            sel = sel[~_blank_nb]
+            # audit: .copy() — assignment kolom di bawah pada slice baris
+            # memicu SettingWithCopyWarning
+            sel = sel[~_blank_nb].copy()
         kat = dbs_kategori[["NAMA BARANG", "KATEGORI"]].copy()
         kat = kat.rename(columns={"NAMA BARANG": "Nama Barang", "KATEGORI": "DBS_Kategori.KATEGORI"})
         sel["Nama Barang"] = sel["Nama Barang"].astype(str)

@@ -434,6 +434,12 @@ class ProcessViewQt(QWidget):
         self._worker.done.connect(self._on_done)
         self._worker.failed.connect(self._on_failed)
         self._worker.stopped.connect(self._on_stopped)
+        # audit — _worker dikosongkan lewat sinyal finished THREAD,
+        # BUKAN di _finish: slot done/failed/stopped jalan SEBELUM
+        # thread benar2 selesai → sempat ada jendela mikro saat sapuan
+        # closeEvent tidak menemukan worker padahal QThread masih hidup.
+        # Rantai finished→deleteLater lama TETAP utuh di bawahnya.
+        self._worker.finished.connect(self._on_worker_finished)
         self._worker.finished.connect(self._worker.deleteLater)
         self._worker.start()
 
@@ -443,8 +449,15 @@ class ProcessViewQt(QWidget):
             self._lbl_status.setText("Menghentikan (di checkpoint "
                                      "berikutnya)…")
 
+    def _on_worker_finished(self) -> None:
+        """audit — kosongkan _worker saat thread QThread benar2 selesai
+        (pemetaan identitas: hanya bila attr masih menunjuk worker itu —
+        _start baru boleh menimpa dgn worker berikutnya)."""
+        w = self.sender()
+        if w is self._worker:
+            self._worker = None
+
     def _finish(self) -> None:
-        self._worker = None
         self._btn_run.setEnabled(True)
         self._btn_stop.setEnabled(False)
         self._prog.hide()          # v3.23.6 — loading indeterminate OFF
@@ -456,7 +469,11 @@ class ProcessViewQt(QWidget):
         """v3.23.7 — task §5: baris log terbaru = nama tahap aktual
         (tampil HANYA saat pipeline berjalan; dibersihkan di _finish
         supaya tak ada 'tahap' nyangkut saat idle)."""
-        if self._worker is None:
+        # audit — guard is_running DITAMBAH: _worker kini baru kosong di
+        # sinyal finished (fix jendela mikro closeEvent) → baris tap
+        # stdout terakhir (flush finally) bisa tiba SETELAH done/stop
+        # dgn _worker masih terisi; is_running False di situ.
+        if self._worker is None or not self.ctx.is_running:
             return
         text = str(line).strip()
         if not text:

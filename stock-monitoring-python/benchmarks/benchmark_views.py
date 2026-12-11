@@ -21,8 +21,10 @@ dijelaskan di laporan). psutil = tooling benchmark, bukan dependency
 runtime app.
 """
 import argparse
+import contextlib
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -230,7 +232,9 @@ def main():
           f"{rec['pivot_filter_reset_s']}s")
 
     # export excel pivot (sesuai tampilan)
-    exp_path = os.path.join(tempfile.mkdtemp(), "bench_pivot.xlsx")
+    # v-audit: dir mkdtemp milik script — dibersihkan di akhir main()
+    exp_dir = tempfile.mkdtemp()
+    exp_path = os.path.join(exp_dir, "bench_pivot.xlsx")
     t = time.perf_counter()
     from src.ui.export_sheets import write_pivot_display_sheet
     n_rows_written = write_pivot_display_sheet(
@@ -277,11 +281,18 @@ def main():
     root.destroy()
     _save(out, a.out)
 
+    # v-audit: bersihkan dir ekspor mkdtemp (hanya milik script ini)
+    with contextlib.suppress(OSError):
+        shutil.rmtree(exp_dir)
+
 
 def _save(out, path=None):
     path = path or str(Path(__file__).resolve().parent / "results" /
                       f"views_{out['tag']}_{int(time.time())}.json")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    # v-audit: path nama file polos → dirname "" membuat makedirs gagal
+    _outdir = os.path.dirname(path)
+    if _outdir:
+        os.makedirs(_outdir, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(out, f, indent=1, ensure_ascii=False)
     print(f"JSON: {path}")

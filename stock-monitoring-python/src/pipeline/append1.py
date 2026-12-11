@@ -1008,6 +1008,19 @@ def build_append1(config, stop_event=None, in_detail_out: dict | None = None,
     # Type: Tanggal → Int64, NILAI → numeric
     if "Tanggal" in final.columns:
         final["Tanggal"] = pd.to_numeric(final["Tanggal"], errors="coerce").astype("Int64")
+        # audit: baris Tanggal NA dibuang + WARNING — tanggal string yang
+        # tak ter-parse (to_datetime errors="coerce" → NaT) menghasilkan
+        # Int64-ber-NA yang mematikan perhitungan matrix pivot view
+        # (np.where pd.NA ambiguous), padahal konsumen view memang tak
+        # bisa menempatkan baris tanpa hari (tgl_range_mask: "baris tanpa
+        # tanggal dibuang — perilaku lama"). Output identik saat semua
+        # tanggal valid (jalur normal tak tersentuh).
+        _na_tgl = final["Tanggal"].isna()
+        if bool(_na_tgl.any()):
+            print(f"  [Append1] WARNING: {int(_na_tgl.sum())} baris tanpa "
+                  f"Tanggal valid dibuang dari output (sumber dgn tanggal "
+                  f"tak ter-parse — cek kolom Tanggal file sumber)")
+            final = final[~_na_tgl].copy().reset_index(drop=True)
     if "NILAI" in final.columns:
         final["NILAI"] = pd.to_numeric(final["NILAI"], errors="coerce")
 
@@ -1264,8 +1277,12 @@ def build_append1(config, stop_event=None, in_detail_out: dict | None = None,
             _merge_on = [c for c in (_K_BAR, _K_RST, "Tanggal")
                          if c in final.columns]
             if "SOURCE DATA" in final.columns:
+                # audit: subset kolom src_map persis kebutuhan merge (mirror
+                # cabang else di bawah) — merge src_map PENUH bisa bocorkan
+                # kolom 'Tanggal' duplikat bila final tak memuatnya.
                 final = final.merge(
-                    src_map.rename(columns={"SOURCE DATA": "_SRC_LOOKUP"}),
+                    src_map[_merge_on + ["SOURCE DATA"]].rename(
+                        columns={"SOURCE DATA": "_SRC_LOOKUP"}),
                     on=_merge_on, how="left")
                 final["SOURCE DATA"] = final["SOURCE DATA"].fillna(
                     final["_SRC_LOOKUP"])

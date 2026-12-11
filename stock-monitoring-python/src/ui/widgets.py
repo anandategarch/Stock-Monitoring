@@ -7200,6 +7200,10 @@ class NotebookTabTooltips:
         self._tip_key = None
         notebook.bind("<Motion>", self._on_motion, add="+")
         notebook.bind("<Leave>", self._on_leave, add="+")
+        # audit: saat notebook di-destroy, batalkan timer tooltip yang
+        # tertunda — tanpa ini show() membuat tk.Toplevel(self.nb) di
+        # atas widget yang sudah mati (TclError).
+        notebook.bind("<Destroy>", self._on_nb_destroy, add="+")
 
     # -- resolusi tab pada koordinat ---------------------------------------
     def _tab_key_at(self, x, y) -> str | None:
@@ -7235,6 +7239,11 @@ class NotebookTabTooltips:
 
     def _on_leave(self, _event=None):
         self.hide()
+
+    def _on_nb_destroy(self, _event=None):
+        """audit — notebook dibongkar: buang timer show yang tertunda
+        (tip adalah anak nb → ikut hancur sendiri)."""
+        self._cancel_timer()
 
     # -- tampil / sembunyi (publik — dipakai timer & pengujian) -------------
     def show(self, tab_key: str):

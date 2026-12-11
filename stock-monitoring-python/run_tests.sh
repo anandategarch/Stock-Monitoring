@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run_tests.sh — v3.9.62 — HARNESS UJI OTOMATIS (auto-Xvfb).
+# run_tests.sh — v3.23.36 — HARNESS UJI OTOMATIS (auto-Xvfb).
 #
 # Manfaat plugin pytest-xvbf TANPA konversi pytest: suite kita adalah
 # skrip mandiri (test_ui_redesign.py, 1400+ cek) — harness ini hanya
@@ -169,6 +169,40 @@ QT_QPA_PLATFORM=offscreen "$PY" test_find_v32331.py || _rc=$?
 # folder vs file; offscreen utk seksi UI)
 echo "[test] menjalankan: $PY test_saldo_source_v32332.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_saldo_source_v32332.py || _rc=$?
+
+# v3.23.36 — FIX (audit FIX-F): SINKRON DRIFT vs CI — 5 suite berjalan di
+# job CI 'tests' (release-windows.yml) tapi TIDAK dijalankan harness
+# lokal ini. Urutan + mode display meniru step CI masing-masing.
+
+# Parity engine Tk↔Qt (src/business — satu definisi + identik
+# nilai-per-nilai; butuh Xvfb utk instance Tk DAN offscreen utk view Qt —
+# meniru step CI 'Parity engine Tk↔Qt')
+echo "[test] menjalankan: $PY test_engine_parity.py (Xvfb + offscreen)"
+DISPLAY=":$DISPLAY_NUM" QT_QPA_PLATFORM=offscreen "$PY" test_engine_parity.py || _rc=$?
+
+# v3.23.12 — suite aksi popup filter ('Hanya Ini' dari sorotan item +
+# tombol 'Kosongkan' + state None-vs-[] jujur + Space keyboard +
+# double-click hanya-ini; Qt — offscreen, parity step CI)
+echo "[test] menjalankan: $PY test_filter_actions_v32312.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_filter_actions_v32312.py || _rc=$?
+
+# v3.23.13 — suite Nominal default + SETUP offline (kolom Nominal Deviasi
+# GR/PCS tampil default + kontrak statis SETUP.bat ramah offline)
+echo "[test] menjalankan: $PY test_setup_nominal_v32313.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_setup_nominal_v32313.py || _rc=$?
+
+# v3.23.25 — suite klik header netral + tombol ⇅ Urutkan + 🔍 Cari semua
+# tab ber-tabel (klik header TIDAK mengurutkan + ▼ Turun dulu +
+# ✕ Tanpa Urutan pulih urutan asli)
+echo "[test] menjalankan: $PY test_sort_find_v32325.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_sort_find_v32325.py || _rc=$?
+
+# test_filter_qt.py — suite dialog filter ⧩ (kelengkapan opsi + hasil
+# apply + interaksi popup) — DULU YATIM total: tak pernah dijalankan CI
+# mana pun (kini sudah — step baru di release-windows.yml) DAN tak
+# pernah di harness ini; mirror test_ui_qt.py: offscreen.
+echo "[test] menjalankan: $PY test_filter_qt.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_filter_qt.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

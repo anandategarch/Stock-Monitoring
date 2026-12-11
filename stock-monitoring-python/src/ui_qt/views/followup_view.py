@@ -360,6 +360,21 @@ class FollowUpViewQt(QWidget):
             return None
 
     def _on_export(self) -> None:
+        # audit — cegah trigger ganda: export/impor sebelumnya masih
+        # hidup di thread (SATU attr _worker utk dua tombol) → info +
+        # batal (pola config_view _worker; cek liveness — attr tak
+        # pernah dikosongkan setelah selesai, RuntimeError = selesai).
+        _w = self._worker
+        if _w is not None:
+            try:
+                _busy = bool(_w.isRunning())
+            except RuntimeError:
+                _busy = False
+            if _busy:
+                info_box(self, "Export Follow Up",
+                         "Pekerjaan export/impor sebelumnya masih "
+                         "berjalan — tunggu selesai dulu.")
+                return
         store = self.engine.store
         if not store.rows:
             return
@@ -395,6 +410,20 @@ class FollowUpViewQt(QWidget):
         self._worker.start()
 
     def _on_import(self) -> None:
+        # audit — cegah trigger ganda: guard sama dgn _on_export (attr
+        # _worker dipakai BERSAMA — export yang masih jalan juga harus
+        # memblok impor, dan sebaliknya).
+        _w = self._worker
+        if _w is not None:
+            try:
+                _busy = bool(_w.isRunning())
+            except RuntimeError:
+                _busy = False
+            if _busy:
+                info_box(self, "Impor",
+                         "Pekerjaan export/impor sebelumnya masih "
+                         "berjalan — tunggu selesai dulu.")
+                return
         path, _f = QFileDialog.getOpenFileName(
             self, "Impor File Export Follow Up", "",
             "Excel Workbook (*.xlsx)")

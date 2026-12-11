@@ -17,9 +17,10 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import time
 import traceback
 
-from PySide6.QtCore import QRect, Qt
+from PySide6.QtCore import QCoreApplication, QRect, Qt
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -538,6 +539,22 @@ class MainWindow(QMainWindow):
         import os
 
         from .workers import FunctionWorker
+        # audit — cegah trigger GANDA: export sebelumnya masih hidup di
+        # thread → hasilnya bisa saling menimpa / worker bocor. Cek
+        # liveness (attr tak pernah dikosongkan setelah selesai — pola
+        # config_view _worker dgn RuntimeError shiboken = "selesai").
+        _w = getattr(self, "_export_worker", None)
+        if _w is not None:
+            try:
+                _busy = bool(_w.isRunning())
+            except RuntimeError:
+                _busy = False
+            if _busy:
+                QMessageBox.information(
+                    self, "Export",
+                    "Pekerjaan export sebelumnya masih berjalan — "
+                    "tunggu selesai dulu.")
+                return
         ctx = self.ctx
         append1_df = ctx.append1_df
         rincian_po_df = ctx.rincian_po_df
@@ -649,6 +666,13 @@ class MainWindow(QMainWindow):
         # v3.23.0: worker yang sudah finished+deleteLater bisa SUDAH
         # terhapus C++ (shiboken) sementara referensi attr masih ada →
         # isRunning() raise RuntimeError — perlakukan sebagai "selesai".
+        # audit — drain memakai processEvents (GUI hidup) → klik X LAGI
+        # saat drain = closeEvent rekursif: abaikan (drain yang aktif
+        # yang menuntaskan keluar).
+        if getattr(self, "_closing_drain", False):
+            event.ignore()
+            return
+
         def _alive(w) -> bool:
             try:
                 return bool(w.isRunning())
@@ -674,11 +698,40 @@ class MainWindow(QMainWindow):
             if reply != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
-            for _k, w in busy:
-                cancel = getattr(w, "cancel", None)
-                if callable(cancel):
-                    cancel()
-                w.wait(5000)
+            self._closing_drain = True
+            try:
+                for _k, w in busy:
+                    cancel = getattr(w, "cancel", None)
+                    if callable(cancel):
+                        cancel()
+                # audit: drain worker dgn potongan wait+processEvents —
+                # dulu w.wait(5000) mengabaikan return value: worker read
+                # file besar (checkpoint hanya ANTAR bacaan file) bisa
+                # masih hidup saat window dihancurkan → SIGABRT 'QThread:
+                # Destroyed while thread is still running'. Potongan 200ms
+                # + pump event menjaga GUI tetap hidup; batas total ±15s.
+                deadline = time.monotonic() + 15.0
+                for _k, w in busy:
+                    while _alive(w):
+                        if w.wait(200):
+                            break
+                        QCoreApplication.processEvents()
+                        if time.monotonic() >= deadline:
+                            break
+                still = [_k for _k, w in busy if _alive(w)]
+                if still:
+                    _LOG.warning(
+                        "closeEvent: worker %s masih hidup setelah drain "
+                        "±15s — keluar DITOLAK (window tetap; coba tutup "
+                        "lagi).", ", ".join(still))
+                    QMessageBox.information(
+                        self, "Keluar",
+                        "Pekerjaan background masih berusaha berhenti.\n\n"
+                        "Tunggu beberapa saat lalu tutup jendela lagi.")
+                    event.ignore()
+                    return
+            finally:
+                self._closing_drain = False
         self.ctx.shutdown()
         super().closeEvent(event)
 

@@ -635,6 +635,10 @@ class ConfigViewQt(QWidget):
             self._kat_worker.start()
         except Exception:
             _LOG.exception("refresh kategori manual card gagal")
+            # audit — kontrak no-eternal-spinner: exception SEBELUM
+            # worker dibuat (mis. rows_4217 import) meninggalkan
+            # indikator ON selamanya → matikan di jalur ini juga.
+            self._kat_busy_off()
             self._kat_status.setText("⚠ Gagal menyegarkan daftar "
                                      "kategori (lihat log).")
 
