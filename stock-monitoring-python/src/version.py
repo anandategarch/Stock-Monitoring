@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.29"  # v3.23.29 — DEEP AUDIT FIX 2-c: separator mapping dibangun DI DALAM reset (rowCount@modelReset tak basi) · filter user BERTAHAN lintas re-run pipeline + validasi domain parity Tk (stale tak dipasang 0-baris senyap) · kontrak formatter None = format default model (None/NaN '' bukan 'None', float fmt_id) (lihat CHANGELOG v3.23.29).
+APP_VERSION = "3.23.30"  # v3.23.30 — URUTAN DAFTAR FILTER ⧩ ALFABETIS A–Z: opsi popup kini casefold A–Z (jumlah tak memengaruhi posisi) di KEDUA jalur provider+fallback — dulu (-jumlah, nama) terbanyak-duluan (JAKARTA 200 di atas BALI 150, tampak acak); tie casefold → mentah ascending; '' (kosong) paling awal (lihat CHANGELOG v3.23.30).

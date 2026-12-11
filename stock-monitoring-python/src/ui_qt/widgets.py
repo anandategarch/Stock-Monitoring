@@ -395,6 +395,15 @@ class _HeaderFilterMenu(QWidget):
        (dulu QListWidget default TIDAK men-toggle: pengguna keyboard
        total terkunci dari filter); tombol aksi dinonaktifkan pada
        empty-state (dulu "Pilih Semua" klik-able tapi no-op senyap).
+    9. URUTAN DAFTAR — v3.23.30 (temuan user "daftar opsi filter tidak
+       alfabetis"): opsi diurut ALFABETIS A–Z case-insensitive
+       (casefold), kemunculan TIDAK memengaruhi posisi. Dulu
+       ``(-jumlah, nama)`` = nilai terbanyak duluan (JAKARTA 200 di
+       atas BALI 150 — tampak "acak" padahal deterministik). Kontrak
+       sama utk jalur provider & fallback; nilai asli dipertahankan;
+       tie casefold ("BALI" vs "Bali") → string mentah ascending
+       (deterministik); nilai kosong "" (label "(kosong)") sort paling
+       awal. Regresi: test_filter_order_v32330.py.
     """
 
     def __init__(self, view: DataTable, col: int, parent=None) -> None:
@@ -508,8 +517,14 @@ class _HeaderFilterMenu(QWidget):
                     if v not in counts:
                         counts[v] = 0
             self._shown = {}
-            self._counts = sorted(counts.items(),
-                                  key=lambda kv: (-kv[1], kv[0]))
+            # v3.23.30 — URUTAN ALFABETIS A–Z (temuan user): dulu
+            # (-jumlah, nama) = kemunculan terbanyak duluan — JAKARTA
+            # (200) tampil di atas BALI (150) sehingga daftar tampak
+            # "acak" padahal deterministik. Kini casefold A–Z;
+            # kemunculan TIDAK lagi memengaruhi posisi; nilai asli
+            # tetap; tie casefold → string mentah ascending.
+            self._counts = sorted(
+                counts.items(), key=lambda kv: (kv[0].casefold(), kv[0]))
             return
         # ------------------------------------------------------------
         # FALLBACK lama (view tanpa provider): nilai dari df model.
@@ -568,7 +583,10 @@ class _HeaderFilterMenu(QWidget):
                 if v not in counts:
                     counts[v] = 0
         self._shown = shown
-        self._counts = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        # v3.23.30 — URUTAN ALFABETIS A–Z jalur FALLBACK — kontrak SAMA
+        # persis dgn jalur provider di atas (casefold; jumlah diabaikan).
+        self._counts = sorted(
+            counts.items(), key=lambda kv: (kv[0].casefold(), kv[0]))
 
     def _populate(self) -> None:
         """Bangun daftar item SEKALI (populasi penuh "_counts").

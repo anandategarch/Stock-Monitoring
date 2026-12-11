@@ -148,6 +148,11 @@ echo "[test] menjalankan: $PY test_dbs_kategori_file_v32328.py"
 # senyap; ✕ Reset tetap bersih; sanity sort)
 echo "[test] menjalankan: $PY test_deep_audit_v32329.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_deep_audit_v32329.py || _rc=$?
+# v3.23.30 — suite urutan daftar filter ⧩ alfabetis A–Z (casefold,
+# jumlah tak memengaruhi posisi — dulu terbanyak-duluan; provider +
+# fallback + semua tab ber-tabel)
+echo "[test] menjalankan: $PY test_filter_order_v32330.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_filter_order_v32330.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi
