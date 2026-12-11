@@ -48,6 +48,9 @@ Seksi (20 skenario task + parity):
    gabungan 41 kolom (jalur file): output fn_rekap_mentah vs
    fn_rekap_mentah_file identik semua dimensi + output query penuh
    identik.
+§G Kanonisasi label resto lintas sumber — kode setelah titik terakhir,
+   termasuk prefiks bertingkat; null tetap null; label Nama Barang tetap
+   memakai ejaan mentah prioritas pertama.
 
 Isolasi: semua file/config ditulis ke tmpdir; config_path UI
 dipatch (pola test_ui_layout); store followup dipatch ke tmpdir.
