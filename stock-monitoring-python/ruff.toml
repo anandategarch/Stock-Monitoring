@@ -181,3 +181,10 @@
 # opsional + close window best-effort + akses model kolom produksi)
 # senyap; cek melaporkan FAIL dgn detail, bukan crash di tengah suite.
 "test_deep_audit_v32329.py" = ["BLE001", "S110"]
+
+# test_filter_order_v32330.py (regresi urutan daftar filter ⧩ alfabetis
+# A–Z v3.23.30) — gaya sama dengan suite regresi lain: harness defensif
+# (bootstrap glvnd opsional + sweep model per view best-effort + load data
+# rincian) menangkap Exception lebar supaya cek melaporkan FAIL dgn detail,
+# bukan crash di tengah suite.
+"test_filter_order_v32330.py" = ["BLE001", "S110"]
