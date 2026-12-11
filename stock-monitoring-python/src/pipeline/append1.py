@@ -429,10 +429,17 @@ def build_append1(config, stop_event=None, in_detail_out: dict | None = None,
                 f"{_rekap_expected_period[1]:02d}"
             )
 
-    full_rekap_so = query_full_rekap_mentah_so(
-        config, stop_event=stop_event,
-        expected_period=_rekap_expected_period,
-    )
+    if _saldo_file_mode:
+        full_rekap_so = query_full_rekap_mentah_so(
+            config, stop_event=stop_event,
+            expected_period=_rekap_expected_period,
+        )
+    else:
+        # Signature lama dipertahankan pada mode Folder (termasuk pemanggil
+        # test/mock yang belum membutuhkan validasi periode file).
+        full_rekap_so = query_full_rekap_mentah_so(
+            config, stop_event=stop_event
+        )
     print(f"    Full Rekap Mentah SO: {len(full_rekap_so)} rows")
     if rekap_so_out is not None:
         rekap_so_out["df"] = full_rekap_so
