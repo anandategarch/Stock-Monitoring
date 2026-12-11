@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.33"  # v3.23.33 — DEEP AUDIT SUMBER SALDO SO: fix parity filter sheet 'LALU' jalur file (data bulan lalu tak lagi bisa bocor ke Saldo SO berjalan senyap) + bebaskan memori raw pasca promote + label info refresh akurat (file vs folder) (lihat CHANGELOG v3.23.33).
+APP_VERSION = "3.23.34"  # v3.23.34 — HARDEN MODE FILE SALDO SO: validasi periode nama file terhadap periode IN, hentikan sumber kosong/identitas invalid, dan jangan fallback dari sheet prioritas kosong; label UI menjelaskan validasi saat Proses (lihat CHANGELOG v3.23.34).
