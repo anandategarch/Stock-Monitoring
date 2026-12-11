@@ -575,8 +575,9 @@ def build_append1(config, stop_event=None, in_detail_out: dict | None = None,
     # lookup saldo-sistem deviasi_view — lihat helpers.norm_nama_*_key)
     # sehingga SEMUA groupby/merge downstream (information LANGKAH 3,
     # pivot LANGKAH 4, running stock, merge information) bekerja pada SATU
-    # ejaan konsisten per pasangan; ejaan perwakilan prioritas REKAP
-    # MENTAH (lihat _pair_key_reps). Kolom kunci temp __k_barang/__k_resto
+    # identitas konsisten per pasangan. Ejaan Nama Barang tetap memakai
+    # nilai mentah prioritas pertama; label NAMA RESTO sengaja memakai kode
+    # kanonis setelah titik terakhir. Kolom kunci temp __k_barang/__k_resto
     # dipasang di `final` utk merge SATUAN/SOURCE DATA (LANGKAH 8/9 —
     # frame eksternal ber-ejaan mentah) lalu dibuang sebelum return.
     _K_BAR = "__k_barang"
