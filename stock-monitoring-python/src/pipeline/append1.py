@@ -399,7 +399,35 @@ def build_append1(config, stop_event=None, in_detail_out: dict | None = None,
     # ber-transaksi (dulu: barang di luar whitelist terbuang senyap dari
     # 42.17 → saldo awal hilang → Sistem salah / barang "tidak muncul";
     # urutan M code asli {4217, ...} tidak mengubah hasil gabungan).
-    full_rekap_so = query_full_rekap_mentah_so(config, stop_event=stop_event)
+    # IN dimuat lebih awal agar periode transaksi aktual (timestamp /
+    # nomor dokumen) bisa dipakai memvalidasi nama file Rekap Mentah
+    # ketika mode File aktif. Urutan penggabungan sumber dan rumus tidak
+    # berubah; hanya urutan pembacaan untuk mendapatkan periode.
+    in_df = query_in(config, detail_out=in_detail_out,
+                     stop_event=stop_event)
+    print(f"    IN: {len(in_df)} rows")
+    if in_detail_out is not None:
+        print(f"    IN detail (per dokumen, v3.4): "
+              f"{len(in_detail_out.get('df'))} rows")
+
+    from .fn_audit import detect_data_period
+    _period_frame = (
+        in_detail_out.get("df")
+        if isinstance(in_detail_out, dict) else None
+    )
+    if _period_frame is None or getattr(_period_frame, "empty", True):
+        _period_frame = in_df
+    _rekap_expected_period = detect_data_period(_period_frame)
+    if _rekap_expected_period is not None:
+        print(
+            f"    Periode validasi Rekap Mentah dari IN: "
+            f"{_rekap_expected_period[0]:04d}-{_rekap_expected_period[1]:02d}"
+        )
+
+    full_rekap_so = query_full_rekap_mentah_so(
+        config, stop_event=stop_event,
+        expected_period=_rekap_expected_period,
+    )
     print(f"    Full Rekap Mentah SO: {len(full_rekap_so)} rows")
     if rekap_so_out is not None:
         rekap_so_out["df"] = full_rekap_so
@@ -409,12 +437,6 @@ def build_append1(config, stop_event=None, in_detail_out: dict | None = None,
 
     keluar_df = query_barang_keluar(config, stop_event=stop_event)
     print(f"    BARANG KELUAR (42.15 Kirim): {len(keluar_df)} rows")
-
-    in_df = query_in(config, detail_out=in_detail_out,
-                     stop_event=stop_event)
-    print(f"    IN: {len(in_df)} rows")
-    if in_detail_out is not None:
-        print(f"    IN detail (per dokumen, v3.4): {len(in_detail_out.get('df'))} rows")
 
     _protected_barangs = _collect_protected_barangs(
         [full_rekap_so, out_df, keluar_df, in_df])
