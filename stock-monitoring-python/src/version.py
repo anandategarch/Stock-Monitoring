@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.34"  # v3.23.34 — HARDEN MODE FILE SALDO SO: validasi periode nama file terhadap periode IN, hentikan sumber kosong/identitas invalid, dan jangan fallback dari sheet prioritas kosong; label UI menjelaskan validasi saat Proses (lihat CHANGELOG v3.23.34).
+APP_VERSION = "3.23.35"  # v3.23.35 — kanonisasi label NAMA RESTO ke kode setelah titik terakhir; kunci pencocokan, prioritas sumber, nilai null, dan label Nama Barang tetap terjaga (lihat CHANGELOG v3.23.35).
