@@ -753,6 +753,9 @@ def fn_rekap_mentah_file(file_path: str, mode: str = "berjalan",
       kolom sama: NAMA RESTO, SOURCE DATA, JENIS, STATUS, NAMA BARANG,
       SATUAN (+ KATEGORI bila ada), Attribute, Value).
     - stop_event diteruskan (checkpoint ⏹ antar sheet — audit 1-d).
+    - expected_period (opsional): (tahun, bulan) dari transaksi IN;
+      nama file dengan periode eksplisit yang berbeda akan ditolak.
+      Nama file tanpa periode yang dikenali tetap diterima dengan WARNING.
 
     ERROR JELAS (RuntimeError pesan Indonesia — TANPA fallback senyap
     ke folder; app.py on_error menampilkan dialog ramah):
