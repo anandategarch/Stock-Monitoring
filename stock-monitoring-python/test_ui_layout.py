@@ -554,8 +554,87 @@ def main() -> int:
     _pvm.PipelineWorker = _OrigPW
     _bfu._BASE = _orig_bfu_base  # v3.23.7-g — pulihkan path store bisnis
     _cvmod.config_path = _orig_cfg_path
-    win.close()
+
+    # v3.23.34 — CI OFFSCREEN CLEANUP GUARD:
+    # MainWindow.closeEvent menampilkan QMessageBox.question bila masih
+    # ada QThread hidup (_worker/_export_worker/_kat_worker). Pada runner
+    # offscreen tidak ada user untuk menjawab dialog itu → proses terlihat
+    # menggantung setelah §J dan akhirnya timeout 10 menit, walau seluruh
+    # assertion UI sudah PASS. Tunggu worker yang tersisa secara eksplisit,
+    # laporkan bila masih hidup, dan auto-accept konfirmasi hanya selama
+    # teardown tes (perilaku desktop normal tidak diubah).
+    def _live_close_workers():
+        live = []
+        for key, view in win._views.items():
+            for attr in ("_worker", "_export_worker", "_kat_worker"):
+                worker = getattr(view, attr, None)
+                if worker is None:
+                    continue
+                try:
+                    if worker.isRunning():
+                        live.append((key, attr, worker))
+                except RuntimeError:
+                    # QThread C++ sudah deleteLater — bukan worker hidup.
+                    continue
+        for attr in ("_export_worker",):
+            worker = getattr(win, attr, None)
+            if worker is not None:
+                try:
+                    if worker.isRunning():
+                        live.append(("app", attr, worker))
+                except RuntimeError:
+                    continue
+        # deduplikasi objek jika satu worker terekspos lewat lebih dari satu
+        # atribut (jarang, tetapi closeEvent juga memeriksa tiap atribut).
+        unique = []
+        seen_ids = set()
+        for item in live:
+            if id(item[2]) not in seen_ids:
+                unique.append(item)
+                seen_ids.add(id(item[2]))
+        return unique
+
+    _cleanup_deadline = time.perf_counter() + 20.0
+    _cleanup_live = _live_close_workers()
+    while _cleanup_live and time.perf_counter() < _cleanup_deadline:
+        app.processEvents()
+        spin(app, 20)
+        _cleanup_live = _live_close_workers()
+    if _cleanup_live:
+        # Beri kesempatan cooperative worker (PipelineWorker) berhenti.
+        for _key, _attr, _worker in _cleanup_live:
+            _cancel = getattr(_worker, "cancel", None)
+            if callable(_cancel):
+                _cancel()
+        _cancel_deadline = time.perf_counter() + 10.0
+        while _cleanup_live and time.perf_counter() < _cancel_deadline:
+            app.processEvents()
+            spin(app, 20)
+            _cleanup_live = _live_close_workers()
+
+    _live_labels = [f"{key}.{attr}" for key, attr, _w in _cleanup_live]
+    check("K1: seluruh QThread selesai sebelum window ditutup",
+          not _cleanup_live, ", ".join(_live_labels) or "tidak ada worker hidup")
+
+    from PySide6.QtWidgets import QMessageBox
+    _orig_question = QMessageBox.question
+    try:
+        # CloseEvent tetap menjalankan sweep/cancel/wait aslinya. Jawaban
+        # Yes hanya menggantikan dialog modal yang tak bisa dijawab pada
+        # platform offscreen; tidak mengubah kode produksi.
+        QMessageBox.question = lambda *args, **kwargs: (
+            QMessageBox.StandardButton.Yes)
+        win.close()
+    finally:
+        QMessageBox.question = _orig_question
     app.processEvents()
+
+    # Verifikasi ulang tidak ada thread yang lolos dari sweep closeEvent.
+    _remaining = _live_close_workers()
+    check("K2: tidak ada QThread hidup setelah cleanup closeEvent",
+          not _remaining,
+          ", ".join(f"{key}.{attr}" for key, attr, _w in _remaining)
+          or "seluruh worker selesai")
 
     print("\n" + "=" * 64)
     print(f"  HASIL: {_PASS} PASS · {_FAIL} FAIL "
