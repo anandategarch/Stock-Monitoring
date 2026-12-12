@@ -129,6 +129,10 @@ class PivotViewQt(QWidget):
         self._mode = "resto"
         self._hide_empty = True
         self._dirty = False
+        # v3.23.38 — LAZY TABS: dataset baru MENUNDA sampai tab pertama
+        # kali dibuka (on_shown) bila view tersembunyi (master-prompt
+        # audit §3 — tab belum dibuka tak melakukan komputasi berat).
+        self._pending_load = False
         self._busy = False
         self._pending = False
         self._payload: dict | None = None
@@ -345,6 +349,14 @@ class PivotViewQt(QWidget):
             t._auto_columns()
 
     def on_shown(self) -> None:
+        # v3.23.38 — LAZY TABS: tuntaskan muat tertunda DULU (dataset
+        # baru datang saat tab tersembunyi). Body membaca ulang ctx →
+        # selalu dataset TERBARU (bukan snapshot saat ditandai).
+        # v3.23.38b — on_shown = klaim "tab dibuka": pending dimuat LANGSUNG (force), tanpa re-check should_load_now (re-check membuat defer tak berujung bila dipanggil programatik — parity test memanggil on_shown langsung).
+        if getattr(self, "_pending_load", False):
+            self._pending_load = False
+            self._on_data_ready_now(force=True)
+            return
         if self._dirty:
             self._dirty = False
             self._refresh()
@@ -386,9 +398,19 @@ class PivotViewQt(QWidget):
         # pernah menimpa dataset baru).
         self.ctx.defer_heavy(self._on_data_ready_now)
 
-    def _on_data_ready_now(self) -> None:
+    def _on_data_ready_now(self, force: bool = False) -> None:
         if self.ctx.append1_df is not None:
-            self.load_data(self.ctx.append1_df)
+            # v3.23.38 — LAZY TABS: view tersembunyi (tab belum dibuka)
+            # TIDAK compute sekarang — tandai _pending_load; on_shown
+            # (tab pertama dibuka) memuat dgn dataset TERBARU. Tab yang
+            # terlihat/tab-aktif tetap eager (auto-switch pivot pasca
+            # pipeline memuatkannya seketika — waktu-first-result sama).
+            from .common import should_load_now
+            if force or should_load_now(self):
+                self.load_data(self.ctx.append1_df)
+            else:
+                self._pending_load = True
+                self._dirty = False   # superseded oleh muat penuh
 
     def on_kategori_manual_changed(self) -> None:
         """Kategori manual berubah (tab ⚙️ Config instant-apply) —

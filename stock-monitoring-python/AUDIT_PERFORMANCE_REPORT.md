@@ -309,3 +309,32 @@ environment tooling benchmark saja. (CI lintas-runs: ruff dipin
 - Benchmark commit: https://github.com/anandategarch/Stock-Monitoring/actions/runs/46104311776
 - Rilis v3.17.2 (tests + build): https://github.com/anandategarch/Stock-Monitoring/actions/runs/46104911077
 - Release & ZIP: https://github.com/anandategarch/Stock-Monitoring/releases/tag/v3.17.2
+
+---
+
+## v3.23.38 — LAZY TABS (audit lanjutan)
+
+Audit lanjutan atas v3.23.37 (profil `benchmark_views_qt.py` @900k): akar masalah
+= **eager cascade view-layer** — pasca pipeline (set_dataset → data_ready)
+SELURUH 7 view ber-compute berat SEKUENSIAL (busy-gate antrean defer) meski
+tab-nya tak pernah dibuka user (settle 12,552s). Fix (zero logic change —
+hasil per view IDENTIK, hanya waktunya bergeser): helper `should_load_now(view)`
+(visible atau halaman tab AKTIF di rantai ancestor) + flag `_pending_load` per
+view + `on_shown()` menuntaskan via `force=True` tanpa re-check (hindari defer
+tak berujung) + snap TANGGAL H dipindah ke `set_dataset` (titik data-arrival,
+H tidak basi di view yang dibuka lebih dulu) + unique-first di combo
+radar/config/rincian_po/`_apply_default_kategori`.
+
+| Metrik @900k | v3.23.37 | v3.23.38 |
+|---|---|---|
+| settle pasca-pipeline | 12.552s | **1.519s** (−88% · 8,26×) |
+| first render tab aktif | 1.965s | 1.519s |
+| peak RSS | 920.3MB | **829.5MB** (−10%) |
+| final RSS | 676.5MB | **537.8MB** (−20%) |
+| pass2 pindah tab murni | 0.021–0.028s | 0.021–0.030s (tanpa regresi) |
+| pertama-buka dev_gr (biaya dipindah, 1× per tab) | 0.076s | 4.45s |
+
+Verifikasi: 10 suite 0 FAIL (ui_qt 80/0 · filter_qt 39/0+2skip · column_deep
+55/0+1skip · funnel 87/0 · filter_actions 27/0 · deep_audit 49/0+1skip ·
+filter_check_hl 49/0 · ui_layout 24/0 · zoom_fit 38/0) + engine_parity **23/0**
++ verify_benchmarks **84/0**; ruff ≤ baseline; py_compile bersih.

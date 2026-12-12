@@ -185,8 +185,18 @@ def main() -> int:
     win.ctx.set_dataset(df, pd.DataFrame(), pd.DataFrame(), audit_result)
     dev = win._views["dev_gr"]
     pcs = win._views["dev_pcs"]
+    # v3.23.38 — LAZY TABS: buka tab dulu — data termuat SAAT TAB
+    # DIBUKA (dulu eager: wait_view pasca set_dataset cukup; kini
+    # vacuous → tabel kosong → kolom '✓' tak ada (crash line 199).
+    win._go_tab("dev_gr")
+    ok_dev = wait_view(dev)
+    win._go_tab("dev_pcs")
+    ok_pcs = wait_view(pcs)
+    win._go_tab("dev_gr")
     check("render awal GR+PCS selesai",
-          wait_view(dev) and wait_view(pcs))
+          ok_dev and ok_pcs
+          and len(dev._table.model_().dataframe) > 0,
+          f"GR={len(dev._table.model_().dataframe)} baris")
 
     def go(key: str) -> None:
         win._go_tab(key)

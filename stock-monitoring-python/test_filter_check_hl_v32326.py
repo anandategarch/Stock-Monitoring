@@ -164,9 +164,12 @@ def main() -> int:
 
     win.ctx.set_dataset(df, pd.DataFrame(), pd.DataFrame(), None)
     dev = win._views["dev_gr"]
-    ok = wait_settled(dev)
+    # v3.23.38 — LAZY TABS: buka tab DULU, lalu wait_settled menunggu
+    # worker muat sungguhan (dulu urutan terbalik: settle vacous saat
+    # semua pending + pump 250ms tak cukup utk 66.960 baris → A2 0).
     win._go_tab("dev_gr")   # tabel TAMPIL → auto-fit lebar seksi (§C)
-    pump(250)
+    ok = wait_settled(dev)
+    pump(30)
     n = len(dev._table.model_().dataframe)
     check("A2 render awal Deviasi GR selesai", ok and n > 0,
           f"rows={n}")

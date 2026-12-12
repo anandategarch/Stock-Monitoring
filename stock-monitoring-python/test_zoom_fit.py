@@ -184,7 +184,15 @@ def main() -> int:
     check("Z14: dataset mock termuat (semua view settle)",
           ok_settle)
     win._go_tab("dev_gr")
-    spin(app, 60)
+    # v3.23.38 — LAZY TABS: tab deviasi kini termuat SAAT DIBUKA
+    # (dulu eager — spin 60ms cukup). Tunggu muat TUNTAS sebelum
+    # snapshot: worker yang mendarat di TENGAH siklus zoom membuat
+    # data tabel berubah BUKAN karena zoom (false-FAIL Z15).
+    _devz = win._views["dev_gr"]
+    wait_until(app, lambda: (
+        not getattr(_devz, "_busy", False)
+        and _devz._table.model_().rowCount() > 0), timeout=120.0)
+    spin(app, 20)
     dev = win._views["dev_gr"]
     tbl = dev._table
     m = tbl.model_()

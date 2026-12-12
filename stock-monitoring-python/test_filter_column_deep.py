@@ -144,18 +144,20 @@ def main() -> int:
     win.ctx.set_dataset(df, pd.DataFrame(), pd.DataFrame(), None)
     dev = win._views["dev_gr"]
     pcs = win._views["dev_pcs"]
-    ok0 = wait_settled(dev) and wait_settled(pcs)
-    check("render awal GR+PCS selesai", ok0,
-          f"GR={len(dev._table.model_().dataframe)} baris")
-
-    # pastikan tab deviasi aktif (fit responsif jalan dgn geometri final)
-    tabs = win._tabs
-    for i in range(tabs.count()):
-        if tabs.widget(i) is dev:
-            tabs.setCurrentIndex(i)
-            break
+    # v3.23.38 — LAZY TABS: buka tab SATU-SATU — data termuat SAAT
+    # TAB DIBUKA (dulu eager: settle pasca set_dataset cukup; kini
+    # view tersembunyi menunda → wait_settled vacuous, pcs tak pernah
+    # termuat → counts_map(pcs,"Satuan") crash kolom tak ada).
+    win._go_tab("dev_gr")
+    ok_dev = wait_settled(dev)
+    win._go_tab("dev_pcs")
+    ok_pcs = wait_settled(pcs)
+    win._go_tab("dev_gr")   # §B+ beroperasi di tab GR (geometri final)
     pump(100)
     wait_settled(dev)
+    ok0 = ok_dev and ok_pcs
+    check("render awal GR+PCS selesai", ok0,
+          f"GR={len(dev._table.model_().dataframe)} baris")
 
     from src.ui_qt.widgets import _HeaderFilterMenu
 

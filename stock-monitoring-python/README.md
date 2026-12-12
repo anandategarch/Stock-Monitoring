@@ -4,7 +4,7 @@ Aplikasi desktop untuk monitoring stok resto. Porting pipeline Power Query M (1.
 
 > **UI PRODUKSI = PySide6** (sejak v3.22.0): `MULAI.bat` → `pythonw -m src.ui_qt`; build EXE PyInstaller entry Qt. **UI Tkinter lama tetap hidup HANYA sebagai referensi pengujian regresi** (`python -m src.ui`) — bukan jalur produksi.
 >
-> **Versi terkini: v3.23.37** — riwayat lengkap: [CHANGELOG.md](CHANGELOG.md)
+> **Versi terkini: v3.23.38** — riwayat lengkap: [CHANGELOG.md](CHANGELOG.md)
 
 ## Fitur Utama
 
@@ -212,6 +212,8 @@ File runtime pengguna (`config.json`, `settings.json`, `followup.json`) hidup SA
 ## Versi & Changelog
 
 Versi kanonik: `APP_VERSION` di `src/version.py` (netral — dibaca UI Qt, pipeline, dan stamping EXE). Riwayat lengkap per-commit: `git log --oneline` atau [CHANGELOG.md](CHANGELOG.md).
+
+- **v3.23.38 — LAZY TABS**: tab non-aktif menunda muat sampai dibuka — settle pasca-pipeline @900k 12.55→1.52s (8,3× · −88%), peak RSS −10%, final RSS −20%, perpindahan tab tetap ~0.02s; hasil per view IDENTIK (zero logic change, paritas full-suite 0 FAIL).
 
 ## Lisensi
 

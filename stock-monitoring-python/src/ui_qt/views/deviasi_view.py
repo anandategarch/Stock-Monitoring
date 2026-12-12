@@ -568,6 +568,12 @@ class DeviasiViewQt(QWidget):
         self.satuan_mode = satuan_mode
         self.h_editable = h_editable and satuan_mode == "GR"
         self._dirty = False
+        # v3.23.38 — LAZY TABS: dataset baru MENUNDA sampai tab pertama
+        # kali dibuka (on_shown) bila view tersembunyi (master-prompt
+        # audit §3). Dulu GR+PCS keduanya compute penuh pasca pipeline
+        # meski tab tak pernah dibuka (profil 300k: bagian terbesar
+        # rantai 4,3s set_dataset).
+        self._pending_load = False
         self._busy = False
         self._pending = False
         self._worker = None
@@ -885,6 +891,15 @@ class DeviasiViewQt(QWidget):
     # Lazy refresh (kontrak on_shown/_dirty — pola Waste)
     # ============================================================
     def on_shown(self) -> None:
+        # v3.23.38 — LAZY TABS: tuntaskan muat tertunda DULU (dataset
+        # baru datang saat tab tersembunyi). Body membaca ulang ctx →
+        # selalu dataset TERBARU; guard identitas engine.data mencegah
+        # muat ganda saat on_shown dipicu beruntun.
+        # v3.23.38b — on_shown = klaim "tab dibuka": pending dimuat LANGSUNG (force), tanpa re-check should_load_now (re-check membuat defer tak berujung bila dipanggil programatik — parity test memanggil on_shown langsung).
+        if getattr(self, "_pending_load", False):
+            self._pending_load = False
+            self._on_data_ready_now(force=True)
+            return
         if self._dirty:
             self._dirty = False
             self._refresh()
@@ -1004,18 +1019,28 @@ class DeviasiViewQt(QWidget):
         # pernah menimpa dataset baru).
         self.ctx.defer_heavy(self._on_data_ready_now)
 
-    def _on_data_ready_now(self) -> None:
+    def _on_data_ready_now(self, force: bool = False) -> None:
         # Dataset via context (jalur alternatif load_data eksplisit)
         if self.ctx.append1_df is not None and (
                 self.engine.data is None
                 or self.engine.data is not self.ctx.append1_df):
-            self.load_data(
-                self.ctx.append1_df,
-                in_detail=self.ctx.in_detail_df,
-                harga_map=self.ctx.harga_map,
-                konversi_map=self.ctx.konversi_map,
-                saldo_sistem_map=self.ctx.saldo_sistem_map,
-                lalu_provider=lambda: self.ctx.lalu_file_df)
+            # v3.23.38 — LAZY TABS: view tersembunyi TIDAK compute —
+            # tandai _pending_load; on_shown (tab dibuka) memuat dgn
+            # dataset TERBARU. Snap H dari data kini terjadi di
+            # AppContext.set_dataset (titik data-arrival) sehingga H
+            # tetap konsisten lintas urutan buka tab.
+            from .common import should_load_now
+            if force or should_load_now(self):
+                self.load_data(
+                    self.ctx.append1_df,
+                    in_detail=self.ctx.in_detail_df,
+                    harga_map=self.ctx.harga_map,
+                    konversi_map=self.ctx.konversi_map,
+                    saldo_sistem_map=self.ctx.saldo_sistem_map,
+                    lalu_provider=lambda: self.ctx.lalu_file_df)
+            else:
+                self._pending_load = True
+                self._dirty = False   # superseded oleh muat penuh
         else:
             self._mark_dirty_or_refresh()
 

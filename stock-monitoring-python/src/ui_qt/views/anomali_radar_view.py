@@ -129,6 +129,12 @@ class AnomaliRadarViewQt(QWidget):
         self._kategori_sel: str | None = None
         self._col_sel: dict[str, list | None] = {}
         self._dirty = False
+        # v3.23.38 — LAZY TABS: dataset baru MENUNDA sampai tab radar
+        # pertama dibuka (master-prompt audit §3). KONSEKUENSI jujur:
+        # badge jumlah anomali di judul tab muncul saat tab radar
+        # pertama dibuka (dalu: eager pasca pipeline) — hasil hitungan
+        # & baris tabel IDENTIK, hanya waktunya yang menunda.
+        self._pending_load = False
         self._busy = False
         # v3.23.5 — antrean refresh + generasi worker (parity pola
         # busy/pending view deviasi/pivot — audit 2-a#4)
@@ -237,6 +243,12 @@ class AnomaliRadarViewQt(QWidget):
 
     # ------------------------------------------------------------
     def on_shown(self) -> None:
+        # v3.23.38 — LAZY TABS: tuntaskan muat tertunda DULU.
+        # v3.23.38b — on_shown = klaim "tab dibuka": pending dimuat LANGSUNG (force), tanpa re-check should_load_now (re-check membuat defer tak berujung bila dipanggil programatik — parity test memanggil on_shown langsung).
+        if getattr(self, "_pending_load", False):
+            self._pending_load = False
+            self._on_data_ready_now(force=True)
+            return
         if self._dirty:
             self._dirty = False
             self._refresh()
@@ -305,13 +317,21 @@ class AnomaliRadarViewQt(QWidget):
         # pernah menimpa dataset baru).
         self.ctx.defer_heavy(self._on_data_ready_now)
 
-    def _on_data_ready_now(self) -> None:
+    def _on_data_ready_now(self, force: bool = False) -> None:
         if self.ctx.append1_df is not None:
-            self.load_data(
-                self.ctx.append1_df,
-                harga_map=self.ctx.harga_map,
-                konversi_map=self.ctx.konversi_map,
-                saldo_sistem_map=self.ctx.saldo_sistem_map)
+            # v3.23.38 — LAZY TABS: view tersembunyi TIDAK compute —
+            # tandai _pending_load; on_shown (tab dibuka) memuat dgn
+            # dataset TERBARU (badge jumlah menyusul saat itu).
+            from .common import should_load_now
+            if force or should_load_now(self):
+                self.load_data(
+                    self.ctx.append1_df,
+                    harga_map=self.ctx.harga_map,
+                    konversi_map=self.ctx.konversi_map,
+                    saldo_sistem_map=self.ctx.saldo_sistem_map)
+            else:
+                self._pending_load = True
+                self._dirty = False   # superseded oleh muat penuh
 
     def _on_shared_changed(self, name: str, _v) -> None:
         if name == "tanggal_h":
@@ -360,8 +380,12 @@ class AnomaliRadarViewQt(QWidget):
             self._cb_kategori.addItem(KATEGORI_DEFAULT_LABEL,
                                       KATEGORI_DEFAULT_LABEL)
         if _dfk is not None and "KATEGORI" in _dfk.columns:
+            # v3.23.38 — PERF (zero-logic) unique-first (pola v3.23.37
+            # pivot): set-comprehension lama men-stringify SELURUH
+            # baris (273k+); hasil himpunan hanya bergantung nilai
+            # UNIK → .unique() dulu. Hasil set IDENTIK.
             for v in sorted({str(x) for x in
-                             _dfk["KATEGORI"].dropna()
+                             _dfk["KATEGORI"].dropna().unique()
                              if str(x).strip()
                              and str(x) != KATEGORI_DEFAULT_LABEL}):
                 if self._cb_kategori.findData(v) < 0:

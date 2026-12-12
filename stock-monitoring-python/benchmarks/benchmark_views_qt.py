@@ -14,10 +14,19 @@ Excel; skala baris parametrik 100k/300k/600k/900k via --target-rows).
 Yang diukur (fungsi/widget PRODUKSI, tanpa modifikasi kode app — hanya
 wrapper timing di luar):
   1.  startup            — QApplication + MainWindow build + show
-  2.  first_render       — set_dataset → deviasi GR tabel terisi
-                           (async worker; compute & render dipisah)
+  2.  first_render       — set_dataset → tabel TAB AKTIF hasil
+                           auto-switch pipeline (pivot) terisi
+                           (async; v3.23.38 lazy: hanya tab aktif)
+  2c. settle            — jam SAMA: set_dataset → antrean defer
+                           KOSONG + tak ada view busy (dulu = seluruh
+                           7 view compute sekuensial walau tak dibuka;
+                           kini = tab aktif saja — metrik utama LAZY)
+  2b. open_dev_tab       — buka tab deviasi GR PERTAMA kali: harga
+                           pertama-buka user di bawah lazy (dulu ~0
+                           krn eager); compute/render terpisah
   3.  compute_vs_render  — _compute_pivot+_prepare_rows (compute)
                            vs _render_rows (render) — DIPISAH
+                           (terukur pada fase 2b di atas)
   4.  rerender_cache     — _refresh ulang (shared pivot cache HIT)
   5.  filter_render      — ganti filter kategori → render ulang
                            (cache HIT + filter frame)
@@ -239,27 +248,83 @@ def main() -> int:
         dev._render_rows = _t_render
 
         # --------------------------------------------------------------
-        # 2. FIRST RENDER — set_dataset → deviasi GR terisi (async)
-        #    + 8. event-loop gap selama render async
+        # 2. FIRST RENDER — set_dataset → tabel tab AKTIF hasil
+        #    auto-switch pipeline (pivot) terisi (async worker)
+        #    + 8. event-loop gap selama render async.
+        #    v3.23.38 — LAZY TABS: instrumen mengikuti kontrak baru.
+        #    Dulu instrumen menunggu view DEVISI (urutan antrean ke-2
+        #    = menunggu hampir seluruh antrean termuat); hasil pertama
+        #    yang dilihat user — kini maupun dulu — adalah TABEL YANG
+        #    TAMPIL DI DEPAN USER seketika pasca pipeline: tab hasil
+        #    auto-switch (pivot). Kedua sisi A/B memakai instrumen
+        #    identik ini (before dijalankan di worktree HEAD).
         # --------------------------------------------------------------
         import pandas as pd
         gaps: list = []
         t0 = time.perf_counter()
         win.ctx.set_dataset(df, pd.DataFrame(), pd.DataFrame(), None)
         ok, max_gap = wait_until(
-            lambda: dev._table.model_().rowCount() > 0,
+            lambda: pivot._tbl_main.model_().rowCount() > 0
+            or (pivot._payload is not None and not pivot._busy),
             timeout=600.0, gap_recorder=gaps)
         assert ok, "first render timeout"
         rec["first_render_s"] = round(time.perf_counter() - t0, 3)
-        rec["first_render_rows"] = dev._table.model_().rowCount()
-        rec["first_compute_s"] = round(times["compute"], 3)
-        rec["first_render_only_s"] = round(times["render"], 3)
+        rec["first_render_tab"] = "pivot (auto-switch pasca pipeline)"
+        rec["first_render_rows"] = pivot._tbl_main.model_().rowCount()
         rec["first_render_event_loop_max_gap_s"] = round(max_gap, 3)
-        print(f"first render: total={rec['first_render_s']}s "
-              f"compute={rec['first_compute_s']}s "
-              f"render={rec['first_render_only_s']}s rows="
+        print(f"first render (tab aktif=pivot): "
+              f"{rec['first_render_s']}s rows="
               f"{rec['first_render_rows']} maxgap="
               f"{rec['first_render_event_loop_max_gap_s']}s")
+
+        # --------------------------------------------------------------
+        # 2c. SETTLE PASCA-PIPELINE — jam SAMA t0 (set_dataset):
+        #     antrean defer KOSONG + tak ada view busy.
+        #     v3.23.38 — LAZY TABS: ini metrik utama perubahan ini.
+        #     Dulu: seluruh 7 view ber-compute berat SEKUENSIAL
+        #     (busy-gate) walau tab tak pernah dibuka user. Kini:
+        #     hanya tab aktif (+operasi murah followup-mark & kartu
+        #     config); view lain NYATA tak dihitung sampai dibuka —
+        #     dibuktikan terpisah oleh fase 2b (pertama-buka) & 9b
+        #     pass-1 (per-tab) lalu pass-2 (pindah tab murni).
+        # --------------------------------------------------------------
+        def _no_busy() -> bool:
+            return not any(getattr(v, "_busy", False)
+                           for v in win._views.values())
+
+        def _queue_idle() -> bool:
+            return not bool(getattr(win.ctx, "_deferred", None))
+
+        ok_settle, _g_settle = wait_until(
+            lambda: _no_busy() and _queue_idle(), timeout=600.0)
+        rec["set_dataset_settle_s"] = round(time.perf_counter() - t0, 3)
+        rec["settle_ready"] = ok_settle
+        print(f"settle pasca-pipeline (set_dataset→idle): "
+              f"{rec['set_dataset_settle_s']}s ready={ok_settle}")
+
+        # --------------------------------------------------------------
+        # 2b. BUKA TAB DEV GR PERTAMA KALI — harga pertama-buka di
+        #     bawah lazy (dulu ≈0 krn eager). Biaya yang DIPINDAHKAN,
+        #     bukan dihilangkan — diukur jujur terpisah dari settle;
+        #     compute/render split via wrapper dev-engine (fase 3).
+        # --------------------------------------------------------------
+        times.update(compute=0.0, render=0.0)
+        t0b = time.perf_counter()
+        win._go_tab("dev_gr")
+        ok_dev, max_gap_dev = wait_until(
+            lambda: dev._table.model_().rowCount() > 0,
+            timeout=600.0)
+        assert ok_dev, "open dev tab timeout"
+        rec["open_dev_tab_s"] = round(time.perf_counter() - t0b, 3)
+        rec["open_dev_tab_rows"] = dev._table.model_().rowCount()
+        rec["open_dev_compute_s"] = round(times["compute"], 3)
+        rec["open_dev_render_only_s"] = round(times["render"], 3)
+        rec["open_dev_event_loop_max_gap_s"] = round(max_gap_dev, 3)
+        print(f"buka tab dev_gr (pertama): {rec['open_dev_tab_s']}s "
+              f"(compute {rec['open_dev_compute_s']}s / render "
+              f"{rec['open_dev_render_only_s']}s) rows="
+              f"{rec['open_dev_tab_rows']} maxgap="
+              f"{rec['open_dev_event_loop_max_gap_s']}s")
 
         # --------------------------------------------------------------
         # 4. RE-RENDER (cache HIT — shared pivot cache)
@@ -394,6 +459,29 @@ def main() -> int:
         rec["all_tabs"] = tabs_rec
         rec["all_tabs_n"] = len(tabs_rec)
         rec["all_tabs_all_ready"] = all(v["ready"] for v in tabs_rec.values())
+
+        # v3.23.38 — LAZY TABS pass-2: SETELAH semua tab pernah dibuka
+        # (pass-1 = harga pertama-buka di bawah lazy), pass-2 mengukur
+        # harga PERPINDAHAN TAB MURNI (semua view sudah berdata → tak
+        # ada muat tertunda). Janji 'perpindahan tab cepat': pass-2
+        # kini ≈ dulu (bukti lazy tak memperlambat pindah tab).
+        tabs_rec2: dict = {}
+        for key, _tbl_attrs in tab_specs:
+            view = win._views[key]
+            idx = win._tabs.indexOf(view)
+            t0 = time.perf_counter()
+            win._tabs.setCurrentIndex(idx)
+            pump(20)
+            ok_tab, _ = wait_until(
+                lambda v=view: not getattr(v, "_busy", False),
+                timeout=120.0)
+            tabs_rec2[key] = {"activate_s": round(
+                time.perf_counter() - t0, 3), "ready": ok_tab}
+        rec["all_tabs_pass2"] = tabs_rec2
+        rec["all_tabs_pass2_all_ready"] = all(
+            v["ready"] for v in tabs_rec2.values())
+        print("pass2 pindah-tab murni: " + ", ".join(
+            f"{k}={v['activate_s']}s" for k, v in tabs_rec2.items()))
 
         rec["peak_rss_mb"] = round(samp.peak, 1)
         rec["final_rss_mb"] = round(rss_mb(), 1)

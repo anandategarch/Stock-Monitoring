@@ -141,6 +141,12 @@ class InSelisihViewQt(QWidget):
         self._mode = "tabel"            # tabel | analisa
         self._mode_hitung = "bulan_ini"  # bulan_ini | lalu_ini
         self._dirty = False
+        # v3.23.38 — LAZY TABS: dataset baru MENUNDA sampai tab
+        # pertama dibuka (master-prompt audit §3) — termasuk
+        # _apply_audit_mode/_apply_default_kategori yang tadinya
+        # jalan penuh saat tersembunyi (profil: astype+strip full-
+        # kolom di _apply_default_kategori @300k).
+        self._pending_load = False
         self._busy = False
         self._pending = False
         self._worker = None
@@ -262,6 +268,12 @@ class InSelisihViewQt(QWidget):
             cb("proses")
 
     def on_shown(self) -> None:
+        # v3.23.38 — LAZY TABS: tuntaskan muat tertunda DULU.
+        # v3.23.38b — on_shown = klaim "tab dibuka": pending dimuat LANGSUNG (force), tanpa re-check should_load_now (re-check membuat defer tak berujung bila dipanggil programatik — parity test memanggil on_shown langsung).
+        # v3.23.38b — jatuh ke cek _dirty: load_data in_selisih meng-gate _refresh pada isVisible() (parity Tk) → bila tersembunyi ia menyetel _dirty; tanpa fall-through, _dirty itu tak pernah dikonsumsi (on_shown sudah return) → _cached_base tak pernah dihitung saat on_shown dipanggil programatik (parity engine §4).
+        if getattr(self, "_pending_load", False):
+            self._pending_load = False
+            self._on_data_ready_now(force=True)
         if self._dirty:
             self._dirty = False
             self._refresh()
@@ -364,11 +376,19 @@ class InSelisihViewQt(QWidget):
         # pernah menimpa dataset baru).
         self.ctx.defer_heavy(self._on_data_ready_now)
 
-    def _on_data_ready_now(self) -> None:
+    def _on_data_ready_now(self, force: bool = False) -> None:
         if self.ctx.append1_df is not None or self.ctx.audit_result:
-            self.load_data(self.ctx.append1_df,
-                           self.ctx.in_detail_df,
-                           self.ctx.audit_result)
+            # v3.23.38 — LAZY TABS: view tersembunyi TIDAK compute —
+            # tandai _pending_load; on_shown (tab dibuka) memuat dgn
+            # dataset TERBARU.
+            from .common import should_load_now
+            if force or should_load_now(self):
+                self.load_data(self.ctx.append1_df,
+                               self.ctx.in_detail_df,
+                               self.ctx.audit_result)
+            else:
+                self._pending_load = True
+                self._dirty = False   # superseded oleh muat penuh
 
     def on_kategori_manual_changed(self) -> None:
         """Kategori manual berubah (tab ⚙️ Config instant-apply) —
@@ -417,17 +437,28 @@ class InSelisihViewQt(QWidget):
             if "KATEGORI" not in getattr(df, "columns", []):
                 continue
             from src.pipeline.helpers import KATEGORI_GABUNGAN_VALUES
-            vals = df["KATEGORI"].dropna().astype(str).str.strip()
+            # v3.23.38 — PERF (zero-logic) UNIQUE-FIRST: jalur lama
+            # `astype(str).str.strip()` FULL-KOLOM + `(vals == v).any()`
+            # per nilai gabungan (profil @300k: ±0,2-0,3s per frame,
+            # dipanggil di load_data). Ekuivalensi terbukti: 
+            # (vals == v).any() ⟺ v ∈ {strip(str(x)) unik}; urutan
+            # kemunculan PERTAMA stripped dipertahankan (dict-seen
+            # ordered) supaya _dev[0] IDENTIK dgn vals.unique() lama.
+            _seen: dict[str, None] = {}
+            for x in df["KATEGORI"].dropna().unique():
+                _s = str(x).strip()
+                if _s and _s not in _seen:
+                    _seen[_s] = None
             have = [v for v in KATEGORI_GABUNGAN_VALUES
-                    if (vals == v).any()]
+                    if v in _seen]
             if have:
                 self._col_sel["KATEGORI"] = have
                 return
             # fallback legacy 'Deviasi' — NILAI DATA PERSIS (parity Tk
             # _default_kategori_value; audit FIX: literal 'Deviasi' tak
             # cocok data 'DEVIASI' → 0 baris palsu)
-            _dev = [v for v in vals.unique()
-                    if str(v).strip().upper() == "DEVIASI"]
+            _dev = [v for v in _seen
+                    if v.upper() == "DEVIASI"]
             if _dev:
                 self._col_sel["KATEGORI"] = [str(_dev[0])]
                 return

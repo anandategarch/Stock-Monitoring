@@ -130,17 +130,13 @@ def main() -> int:
 
     win.ctx.set_dataset(df, pd.DataFrame(), pd.DataFrame(), None)
     dev = win._views["dev_gr"]
+    # v3.23.38 — LAZY TABS: buka tab DULU, baru tangkap full_rows
+    # (dulu eager: settle pasca set_dataset cukup; kini vacuous →
+    # full_rows=0 padahal muat mendarat belakangan — B4 "20 < 0").
+    win._go_tab("dev_gr")
     ok = wait_settled(dev)
     full_rows = len(dev._table.model_().dataframe)
     check("render awal selesai", ok, f"GR={full_rows} baris")
-
-    tabs = win._tabs
-    for i in range(tabs.count()):
-        if tabs.widget(i) is dev:
-            tabs.setCurrentIndex(i)
-            break
-    pump(100)
-    wait_settled(dev)
 
     from src.ui_qt.widgets import _HeaderFilterMenu
 

@@ -136,6 +136,10 @@ class NominalViewQt(QWidget):
         self.saldo_sistem_map: dict = {}
         self.rincian_po_df: pd.DataFrame | None = None
         self._dirty = False
+        # v3.23.38 — LAZY TABS: dataset baru MENUNDA sampai tab nominal
+        # pertama dibuka (master-prompt audit §3 — dulu 3 sub-tab
+        # compute sekaligus pasca pipeline meski tak dibuka).
+        self._pending_load = False
         self._busy = False
         self._pending = False
         self._worker = None
@@ -294,6 +298,12 @@ class NominalViewQt(QWidget):
             cb("proses")
 
     def on_shown(self) -> None:
+        # v3.23.38 — LAZY TABS: tuntaskan muat tertunda DULU.
+        # v3.23.38b — on_shown = klaim "tab dibuka": pending dimuat LANGSUNG (force), tanpa re-check should_load_now (re-check membuat defer tak berujung bila dipanggil programatik — parity test memanggil on_shown langsung).
+        if getattr(self, "_pending_load", False):
+            self._pending_load = False
+            self._on_data_ready_now(force=True)
+            return
         if self._dirty:
             self._dirty = False
             self._refresh()
@@ -374,13 +384,21 @@ class NominalViewQt(QWidget):
         # pernah menimpa dataset baru).
         self.ctx.defer_heavy(self._on_data_ready_now)
 
-    def _on_data_ready_now(self) -> None:
+    def _on_data_ready_now(self, force: bool = False) -> None:
         if self.ctx.append1_df is not None:
-            self.load_data(self.ctx.append1_df,
-                           self.ctx.harga_map,
-                           self.ctx.konversi_map,
-                           self.ctx.saldo_sistem_map,
-                           self.ctx.rincian_po_df)
+            # v3.23.38 — LAZY TABS: view tersembunyi TIDAK compute —
+            # tandai _pending_load; on_shown (tab dibuka) memuat dgn
+            # dataset TERBARU.
+            from .common import should_load_now
+            if force or should_load_now(self):
+                self.load_data(self.ctx.append1_df,
+                               self.ctx.harga_map,
+                               self.ctx.konversi_map,
+                               self.ctx.saldo_sistem_map,
+                               self.ctx.rincian_po_df)
+            else:
+                self._pending_load = True
+                self._dirty = False   # superseded oleh muat penuh
 
     def on_kategori_manual_changed(self) -> None:
         """Kategori manual berubah (tab ⚙️ Config instant-apply) —

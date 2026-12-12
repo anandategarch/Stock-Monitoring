@@ -995,7 +995,12 @@ class ConfigViewQt(QWidget):
         vals: list[str] = []
         df = getattr(self.ctx, "append1_df", None)
         if df is not None and "NAMA RESTO" in getattr(df, "columns", []):
+            # v3.23.38 — PERF (zero-logic) unique-first (pola v3.23.37):
+            # set-comprehension lama men-stringify SELURUH baris
+            # append1 (300k+); hasil himpunan hanya bergantung nilai
+            # UNIK → .unique() dulu. Hasil set IDENTIK.
             vals = sorted({str(x) for x in df["NAMA RESTO"].dropna()
+                           .unique()
                            if str(x).strip()})
         cur_upper = {v.strip().upper()
                       for v in self._ed_resto_hl.text().split(",") if v.strip()}

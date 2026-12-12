@@ -26,7 +26,7 @@
       "platform": "offscreen",
       "pyside6": "6.12.1",
       "python": "3.12.16",
-      "timestamp": "2026-12-07T02:43:27.737259+00:00"
+      "timestamp": "2026-12-12T15:53:56.108638+00:00"
     },
     "datasets": {
       "engine_scales_rows": {
@@ -42,7 +42,7 @@
       }
     }
   },
-  "method": "before = git worktree 728008f (v3.23.14 pra-optimasi) · after = branch perf/v3.23.15-zero-logic · script benchmark IDENTIK kedua sisi · satu mesin sekuensial · best-of-3 (engine, reps tercatat) · PeakSampler RSS 50 ms level proses (whole-app: startup→close termasuk tekanan 10 tab) · digest output before==after wajib identik (verifikasi: tools/verify_benchmarks_v32315.py) · mikro-fungsi (engine_bench) DAN performa aplikasi keseluruhan (pipeline+views_qt) dilaporkan TERPISAH",
+  "method": "before = git worktree 728008f (v3.23.14) untuk pasangan engine/pipeline/fingerprint/peak_probe (v3.23.15) · pasangan views_qt TERBARU (v3.23.38 lazy-tabs): before = worktree HEAD v3.23.37, after = pohon kerja v3.23.38, instrumen benchmark_views_qt.py IDENTIK kedua sisi (fase first-render=pivot auto-switch · settle · open-dev-tab · 10-tab pass1/pass2) · satu mesin sekuensial · best-of-3 (engine) · PeakSampler RSS 50ms whole-app · digest output before==after wajib identik (verifikasi: tools/verify_benchmarks_v32315.py) · mikro-fungsi (engine_bench) DAN performa aplikasi keseluruhan (pipeline+views_qt) dilaporkan TERPISAH",
   "micro_engine": {
     "100k": {
       "rows": 101556,
@@ -325,124 +325,167 @@
   "app_views_qt": {
     "dataset_rows": 899496,
     "n_runs": {
-      "before": 2,
-      "after": 2
+      "before": 3,
+      "after": 3
     },
     "first_render": {
-      "before": 10.045,
-      "after": 6.947,
-      "x": 1.45
+      "before": 1.965,
+      "after": 1.519,
+      "x": 1.29
     },
     "first_render_runs": {
       "before": [
         9.657,
-        10.045
+        10.045,
+        1.965
       ],
       "after": [
         7.094,
-        6.947
+        6.947,
+        1.519
       ]
     },
-    "first_compute": {
-      "before": 6.708,
-      "after": 3.621,
-      "x": 1.85
+    "set_dataset_settle": {
+      "before": 12.552,
+      "after": 1.519,
+      "x": 8.26
     },
-    "first_render_only": {
-      "before": 0.055,
-      "after": 0.06,
-      "x": 0.92
+    "open_dev_tab_first": {
+      "before": 0.076,
+      "after": 4.45,
+      "x": 0.02
+    },
+    "open_dev_compute": {
+      "before": 0.0,
+      "after": 3.656,
+      "x": 0.0
+    },
+    "open_dev_render_only": {
+      "before": 0.0,
+      "after": 0.169,
+      "x": 0.0
     },
     "rerender_cache": {
-      "before": 1.115,
-      "after": 1.051,
-      "x": 1.06
+      "before": 0.352,
+      "after": 0.341,
+      "x": 1.03
     },
     "filter_render": {
-      "before": 1.476,
-      "after": 1.366,
-      "x": 1.08
+      "before": 0.825,
+      "after": 0.817,
+      "x": 1.01
     },
     "filter_render_runs": {
       "before": [
         1.356,
-        1.476
+        1.476,
+        0.825
       ],
       "after": [
         1.361,
-        1.366
+        1.366,
+        0.817
       ]
     },
     "sort_two_pass": {
-      "before": 0.738,
-      "after": 0.193,
-      "x": 3.82
+      "before": 0.154,
+      "after": 0.15,
+      "x": 1.03
     },
     "pivot_render": {
-      "before": 1.37,
-      "after": 1.267,
-      "x": 1.08
+      "before": 0.343,
+      "after": 0.325,
+      "x": 1.06
     },
     "peak_rss_mb_whole_app": {
-      "before": 955.0,
-      "after": 1119.4,
-      "x": 0.85
+      "before": 920.3,
+      "after": 829.5,
+      "x": 1.11
     },
     "peak_rss_mb_whole_app_runs": {
       "before": [
         956.0,
-        955.0
+        955.0,
+        920.3
       ],
       "after": [
         1078.4,
-        1119.4
+        1119.4,
+        829.5
       ],
-      "mean_before": 955.5,
-      "mean_after": 1098.9,
+      "mean_before": 943.8,
+      "mean_after": 1009.1,
       "note": "peak transient = watermark RSS sampler 50ms — after CONSISTENTLY lebih tinggi di 2 run (render lebih cepat → alokasi tab lebih banyak hidup bersamaan); final RSS steady-state JUSTRU lebih rendah — lihat final_rss_mb"
     },
     "final_rss_mb": {
-      "before": 734.5,
-      "after": 714.3,
-      "x": 1.03
+      "before": 676.5,
+      "after": 537.8,
+      "x": 1.26
     },
     "final_rss_mb_runs": {
       "before": [
         731.3,
-        734.5
+        734.5,
+        676.5
       ],
       "after": [
         714.4,
-        714.3
+        714.3,
+        537.8
       ]
     },
     "all_10_tabs": {
       "before": {
-        "config": 0.032,
-        "proses": 0.489,
-        "pivot": 4.632,
-        "dev_gr": 0.358,
-        "dev_pcs": 0.031,
-        "radar": 6.029,
-        "in_selisih": 0.038,
-        "nominal": 4.403,
+        "config": 0.084,
+        "proses": 0.054,
+        "pivot": 0.912,
+        "dev_gr": 0.03,
+        "dev_pcs": 0.034,
+        "radar": 1.511,
+        "in_selisih": 0.042,
+        "nominal": 2.74,
         "followup": 0.022,
         "rincian": 0.021
       },
       "after": {
-        "config": 0.078,
-        "proses": 0.074,
-        "pivot": 1.371,
-        "dev_gr": 0.415,
-        "dev_pcs": 0.255,
-        "radar": 4.392,
-        "in_selisih": 0.12,
-        "nominal": 4.06,
+        "config": 0.076,
+        "proses": 0.052,
+        "pivot": 0.865,
+        "dev_gr": 0.029,
+        "dev_pcs": 0.817,
+        "radar": 1.485,
+        "in_selisih": 0.089,
+        "nominal": 4.057,
+        "followup": 0.022,
+        "rincian": 0.024
+      },
+      "before_all_ready": true,
+      "after_all_ready": true,
+      "pass2_before": {
+        "config": 0.022,
+        "proses": 0.022,
+        "pivot": 0.023,
+        "dev_gr": 0.028,
+        "dev_pcs": 0.022,
+        "radar": 0.026,
+        "in_selisih": 0.021,
+        "nominal": 0.025,
         "followup": 0.021,
         "rincian": 0.021
       },
-      "before_all_ready": true,
-      "after_all_ready": true
+      "pass2_after": {
+        "config": 0.023,
+        "proses": 0.022,
+        "pivot": 0.024,
+        "dev_gr": 0.03,
+        "dev_pcs": 0.022,
+        "radar": 0.03,
+        "in_selisih": 0.022,
+        "nominal": 0.028,
+        "followup": 0.022,
+        "rincian": 0.021
+      },
+      "pass2_after_all_ready": true
     }
   },
   "fingerprint_parity": {

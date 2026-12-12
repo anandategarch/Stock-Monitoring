@@ -133,6 +133,10 @@ def main() -> int:
 
     win.ctx.set_dataset(df, pd.DataFrame(), pd.DataFrame(), None)
     dev = win._views["dev_gr"]
+    # v3.23.38 — LAZY TABS: buka tab dulu — data termuat SAAT TAB
+    # DIBUKA (dulu eager: settle pasca set_dataset cukup; kini view
+    # tersembunyi menunda → wait_settled vacuous/timeout 180s).
+    win._go_tab("dev_gr")
     ok = wait_settled(dev)
     # v3.23.8 — hitung level DATA (bukan rowCount display: baris
     # separator grup kini menambah rowCount — snap() membandingkan

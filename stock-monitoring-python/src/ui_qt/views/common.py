@@ -2,6 +2,36 @@
 from __future__ import annotations
 
 import pandas as pd
+from PySide6.QtWidgets import QTabWidget
+
+
+def should_load_now(view) -> bool:
+    """v3.23.38 — LAZY TABS: apakah view perlu memuat dataset baru SAAT
+    INI (slot ``_on_data_ready_now``)?
+
+    True bila (a) view TERLIHAT, ATAU (b) view = HALAMAN TAB AKTIF
+    (halaman pertama QTabWidget di rantai ancestor). Kasus (b) menutup
+    celah window MINIMIZED/obscured: ``isVisible()`` bisa false padahal
+    tab inilah yang tampil saat window difokuskan kembali — restore
+    window TIDAK memicu ``currentChanged`` sehingga tab aktif yang
+    menunda muat tak akan pernah dimuat (terkatungung kosong).
+
+    View yang False (tab tersembunyi, belum pernah dibuka) menandai
+    ``_pending_load`` — ``on_shown()`` (tab change) menuntaskannya:
+    HITUNG SAAT TAB PERTAMA KALI DIBUKA (master-prompt audit §3 —
+    dulu SEMUA view compute sekaligus pasca pipeline meski tak dibuka).
+    """
+    try:
+        if view.isVisible():
+            return True
+    except RuntimeError:   # wrapper C++ sudah lenyap — anggap tidak
+        return False
+    p = view.parentWidget()
+    while p is not None:
+        if isinstance(p, QTabWidget):
+            return p.currentWidget() is view
+        p = p.parentWidget()
+    return False
 
 
 def payload_to_df(items: list, col_ids: list[str],

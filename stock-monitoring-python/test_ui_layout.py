@@ -490,6 +490,15 @@ def main() -> int:
         not bool(getattr(win.ctx, "_deferred", None))
         and not any(getattr(v, "_busy", False)
                     for v in win._views.values())), timeout=120.0)
+    # v3.23.38 — LAZY TABS: view tersembunyi MENUNDA muat (pending)
+    # — tabel basi tak pernah terlihat user, tapi uji ini membaca
+    # tabel TANPA membuka tab. Buka tab deviasi dulu; body muat
+    # membaca ulang ctx → dataset TERBARU (df2) yang termuat.
+    win._go_tab("dev_gr")
+    ok_g2 = wait_until(app, lambda: (
+        not getattr(win._views["dev_gr"], "_busy", False)
+        and win._views["dev_gr"]._table.model_().rowCount() > 0),
+        timeout=120.0)
     dev = win._views["dev_gr"]
     resto_vals = set()
     m = dev._table.model_()
@@ -498,8 +507,8 @@ def main() -> int:
     if col_r >= 0:
         resto_vals = {m.text_at(r, col_r) for r in range(min(50, m.rowCount()))}
     check("G1: SEMUA view menampilkan dataset TERAKHIR (df2)",
-          ok_g and all(v.endswith("BARU") for v in resto_vals)
-          if resto_vals else ok_g,
+          (ok_g and ok_g2 and all(v.endswith("BARU") for v in resto_vals))
+          if resto_vals else (ok_g and ok_g2),
           f"sample={sorted(resto_vals)[:2]}")
 
     # ============================================================

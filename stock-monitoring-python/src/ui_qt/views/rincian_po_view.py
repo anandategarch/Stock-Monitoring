@@ -75,6 +75,9 @@ class RincianPoViewQt(QWidget):
         self._cabang: str | None = None
         self._status: str | None = None
         self._dirty = False
+        # v3.23.38 — LAZY TABS: dataset baru MENUNDA sampai tab rincian
+        # pertama dibuka (master-prompt audit §3).
+        self._pending_load = False
         self._worker = None
         # v3.23.5 — AUDIT FIX 2-a#14: debounce busy/pending (parity
         # pola view lain — dulu tiap perubahan filter/combo mem-spawn
@@ -156,6 +159,12 @@ class RincianPoViewQt(QWidget):
             cb("proses")
 
     def on_shown(self) -> None:
+        # v3.23.38 — LAZY TABS: tuntaskan muat tertunda DULU.
+        # v3.23.38b — on_shown = klaim "tab dibuka": pending dimuat LANGSUNG (force), tanpa re-check should_load_now (re-check membuat defer tak berujung bila dipanggil programatik — parity test memanggil on_shown langsung).
+        if getattr(self, "_pending_load", False):
+            self._pending_load = False
+            self._on_data_ready_now(force=True)
+            return
         if self._dirty:
             self._dirty = False
             self._refresh()
@@ -203,9 +212,17 @@ class RincianPoViewQt(QWidget):
         # pernah menimpa dataset baru).
         self.ctx.defer_heavy(self._on_data_ready_now)
 
-    def _on_data_ready_now(self) -> None:
+    def _on_data_ready_now(self, force: bool = False) -> None:
         if self.ctx.rincian_po_df is not None:
-            self.load_data(self.ctx.rincian_po_df)
+            # v3.23.38 — LAZY TABS: view tersembunyi TIDAK compute —
+            # tandai _pending_load; on_shown (tab dibuka) memuat dgn
+            # dataset TERBARU.
+            from .common import should_load_now
+            if force or should_load_now(self):
+                self.load_data(self.ctx.rincian_po_df)
+            else:
+                self._pending_load = True
+                self._dirty = False   # superseded oleh muat penuh
 
     def _populate_combos(self) -> None:
         df = self.engine.data
@@ -216,7 +233,11 @@ class RincianPoViewQt(QWidget):
             cb.clear()
             cb.addItem("Semua", None)
             if df is not None and col in df.columns:
+                # v3.23.38 — PERF (zero-logic) unique-first (pola
+                # v3.23.37): hasil himpunan hanya bergantung nilai UNIK
+                # → .unique() dulu (set IDENTIK).
                 for v in sorted({str(x) for x in df[col].dropna()
+                                 .unique()
                                  if str(x).strip()}):
                     cb.addItem(v, v)
             if cur:

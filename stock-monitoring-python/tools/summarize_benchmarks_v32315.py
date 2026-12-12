@@ -122,8 +122,13 @@ def main() -> int:
         "first_render": _vw(mb, ma, "first_render_s"),
         "first_render_runs": {"before": _runs(vw_b_runs, "first_render_s"),
                               "after": _runs(vw_a_runs, "first_render_s")},
-        "first_compute": _vw(mb, ma, "first_compute_s"),
-        "first_render_only": _vw(mb, ma, "first_render_only_s"),
+        # v3.23.38 — LAZY TABS: metrik baru instrumen (fase 2c/2b);
+        # first_compute/first_render_only (instrumen lama, menunggu
+        # view deviasi) diganti pasangan metrik kontrak-lazy ini.
+        "set_dataset_settle": _vw(mb, ma, "set_dataset_settle_s"),
+        "open_dev_tab_first": _vw(mb, ma, "open_dev_tab_s"),
+        "open_dev_compute": _vw(mb, ma, "open_dev_compute_s"),
+        "open_dev_render_only": _vw(mb, ma, "open_dev_render_only_s"),
         "rerender_cache": _vw(mb, ma, "rerender_cache_s"),
         "filter_render": _vw(mb, ma, "filter_render_s"),
         "filter_render_runs": {"before": _runs(vw_b_runs, "filter_render_s"),
@@ -152,6 +157,13 @@ def main() -> int:
                       (ma.get("all_tabs") or {}).items()},
             "before_all_ready": mb.get("all_tabs_all_ready"),
             "after_all_ready": ma.get("all_tabs_all_ready"),
+            # v3.23.38 — pass-2: pindah tab MURNI setelah semua pernah
+            # dibuka (bukti lazy tak memperlambat perpindahan tab).
+            "pass2_before": {k: v["activate_s"] for k, v in
+                             (mb.get("all_tabs_pass2") or {}).items()},
+            "pass2_after": {k: v["activate_s"] for k, v in
+                            (ma.get("all_tabs_pass2") or {}).items()},
+            "pass2_after_all_ready": ma.get("all_tabs_pass2_all_ready"),
         },
     }
 
@@ -196,12 +208,15 @@ def main() -> int:
             },
         },
         "method": (
-            "before = git worktree 728008f (v3.23.14 pra-optimasi) · "
-            "after = branch perf/v3.23.15-zero-logic · script benchmark "
-            "IDENTIK kedua sisi · satu mesin sekuensial · best-of-3 "
-            "(engine, reps tercatat) · PeakSampler RSS 50 ms level proses "
-            "(whole-app: startup→close termasuk tekanan 10 tab) · digest "
-            "output before==after wajib identik (verifikasi: "
+            "before = git worktree 728008f (v3.23.14) untuk pasangan "
+            "engine/pipeline/fingerprint/peak_probe (v3.23.15) · "
+            "pasangan views_qt TERBARU (v3.23.38 lazy-tabs): before = "
+            "worktree HEAD v3.23.37, after = pohon kerja v3.23.38, "
+            "instrumen benchmark_views_qt.py IDENTIK kedua sisi (fase "
+            "first-render=pivot auto-switch · settle · open-dev-tab · "
+            "10-tab pass1/pass2) · satu mesin sekuensial · best-of-3 "
+            "(engine) · PeakSampler RSS 50ms whole-app · digest output "
+            "before==after wajib identik (verifikasi: "
             "tools/verify_benchmarks_v32315.py) · mikro-fungsi "
             "(engine_bench) DAN performa aplikasi keseluruhan "
             "(pipeline+views_qt) dilaporkan TERPISAH"),

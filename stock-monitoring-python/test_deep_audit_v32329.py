@@ -275,12 +275,33 @@ def main() -> int:
     win.ctx.set_dataset(df, pd.DataFrame(), pd.DataFrame(), None)
     dev = win._views["dev_gr"]
     pcs = win._views["dev_pcs"]
-    ok0 = wait_settled(dev) and wait_settled(pcs)
+    # v3.23.38 — LAZY TABS: buka tab SATU-SATU — data termuat SAAT
+    # TAB DIBUKA (dulu eager: settle pasca set_dataset cukup; kini
+    # vacuous → §D "tab GR ber-baris" 0 baris + §E/§F turunannya).
+    win._go_tab("dev_gr")
+    ok_gr = wait_settled(dev)
+    win._go_tab("dev_pcs")
+    ok_pcs = wait_settled(pcs)
+    win._go_tab("dev_gr")   # §E+ beroperasi di tab GR
+    ok0 = ok_gr and ok_pcs
     check("§D render awal GR+PCS selesai", ok0,
           f"GR={len(dev._table.model_().dataframe)} baris")
     if not ok0:
         _finish(win)
         return 1
+
+    def _resettle_both() -> bool:
+        # v3.23.38 — LAZY TABS: pasca set_dataset, auto-switch app kembali
+        # ke pivot (parity Tk) → dev/pcs tersembunyi → tanpa go_tab views
+        # tak pernah memuat dataset baru (pending) — tabel basi & combo
+        # kategori tak direpopulasi (§F stale). Buka ulang kedua tab dev
+        # + tunggu settle, lalu kembali ke GR.
+        win._go_tab("dev_gr")
+        ok_a = wait_settled(dev)
+        win._go_tab("dev_pcs")
+        ok_b = wait_settled(pcs)
+        win._go_tab("dev_gr")
+        return ok_a and ok_b
 
     from src.pipeline.helpers import (
         KATEGORI_BLANK_LABEL,
@@ -297,7 +318,7 @@ def main() -> int:
     print("\n§E Filter user bertahan lintas re-run pipeline:")
     # (1) ⧩ Resto = [R-GAMMA] via jalur slot header funnel nyata
     dev._on_header_filter("Resto", ["R-GAMMA"])
-    pump(30)
+    wait_settled(dev)   # v3.23.38: worker filter async — pump(30) kadung (180/180)
     len_resto = len(dev._table.model_().dataframe)
     check("§E ⧩ Resto=[R-GAMMA] memfilter baris",
           0 < len_resto < total_gr,
@@ -312,7 +333,7 @@ def main() -> int:
         k_target = kat_real[0]
         i_k = dev._cb_kategori.findData(k_target)
         dev._cb_kategori.setCurrentIndex(i_k)   # → _on_kategori nyata
-        pump(30)
+        wait_settled(dev)   # v3.23.38: worker kategori async — tunggu settle sebelum cek len_filtered
         check("§E KATEGORI terpasang via combo",
               dev._kategori_sel == k_target,
               f"sel={dev._kategori_sel!r}")
@@ -331,7 +352,7 @@ def main() -> int:
     else:
         cek_pick = {CEK_FILTER_LABELS[0], CEK_FILTER_LABELS[1]}
     dev._on_cek_filter(set(cek_pick))
-    pump(30)
+    wait_settled(dev)   # v3.23.38: worker cek async — len_filtered jadi deterministik
     check("§E CEK multi terpasang", dev._cek_sel == cek_pick,
           f"sel={sorted(dev._cek_sel) if dev._cek_sel else None}")
     len_filtered = len(dev._table.model_().dataframe)
@@ -340,7 +361,7 @@ def main() -> int:
 
     # (4) RE-RUN pipeline — data_ready → load_data (kode lama reset keras)
     win.ctx.set_dataset(df, pd.DataFrame(), pd.DataFrame(), None)
-    ok_rerun = wait_settled(dev) and wait_settled(pcs)
+    ok_rerun = _resettle_both()
     check("§E re-run pipeline selesai", ok_rerun)
     check("§E ⧩ col_sel Resto BERTAHAN pasca re-run",
           dev._col_sel.get("Resto") == ["R-GAMMA"],
@@ -393,7 +414,7 @@ def main() -> int:
         df2 = df.copy()
         df2["KATEGORI"] = "KATEGORI-BARU-XYZ"     # k_target lenyap
         win.ctx.set_dataset(df2, pd.DataFrame(), pd.DataFrame(), None)
-        ok_sw = wait_settled(dev) and wait_settled(pcs)
+        ok_sw = _resettle_both()
         check("§F swap dataset (kategori lenyap) selesai", ok_sw)
         len_sw = len(dev._table.model_().dataframe)
         check("§F kategori stale TIDAK dipasang: default konsisten",
@@ -405,7 +426,7 @@ def main() -> int:
               len_sw > 0, f"{len_sw} baris (pra={len_k})")
         # pulihkan dataset asli untuk seksi berikut
         win.ctx.set_dataset(df, pd.DataFrame(), pd.DataFrame(), None)
-        ok_back = wait_settled(dev) and wait_settled(pcs)
+        ok_back = _resettle_both()
         check("§F pulih dataset asli", ok_back)
     else:
         skip("§F integrasi kategori stale", "tanpa kategori riil")
@@ -474,9 +495,9 @@ def main() -> int:
     print("\n§H Reset Filter tetap bersih:")
     dev._on_header_filter("Resto", ["R-GAMMA"])
     dev._on_cek_filter(set(cek_pick))
-    pump(30)
+    wait_settled(dev)
     dev._reset_filter()
-    pump(30)
+    wait_settled(dev)
     len_reset = len(dev._table.model_().dataframe)
     check("§H reset: _col_sel kosong + ★ lepas",
           dev._col_sel == {} and dev._hl_only is False)
@@ -498,6 +519,25 @@ def main() -> int:
     m2.apply_default_order()
     check("§I apply_default_order: urutan & rowCount pulih",
           m2.rowCount() == 14 and not m2.can_restore_order())
+
+    # v3.23.38 — drain SELURUH worker sebelum close: closeEvent membuka
+    # dialog MODAL bila ada worker hidup — di platform offscreen tanpa
+    # user, nested loop modal = deadlock (hang tanpa HASIL). §H baru
+    # saja memicu worker reset_filter; tunggu semua QThread selesai.
+    from PySide6.QtCore import QThread as _QThread
+
+    def _run_ok(qt) -> bool:
+        try:
+            return qt.isRunning()
+        except RuntimeError:
+            return False    # wrapper C++ sudah lenyap
+
+    _t0d = time.perf_counter()
+    while (time.perf_counter() - _t0d) < 60.0:
+        _alive = [qt for qt in win.findChildren(_QThread) if _run_ok(qt)]
+        if not _alive and not bool(getattr(win.ctx, "_deferred", None)):
+            break
+        pump(30)
 
     _finish(win)
     return 0

@@ -254,6 +254,31 @@ class AppContext(QObject):
         self.last_run_time = datetime.now()
         self.data_version += 1
         self.shared_pivot_cache.clear()
+        # v3.23.38 — LAZY TABS: snap TANGGAL H dari data di TITIK
+        # DATA-ARRIVAL (dulu terjadi di deviasi_view.load_data — jalur
+        # eager yang kini menunda sampai tab pertama dibuka). Tanpa ini
+        # view H-dependent (radar/nominal) yang dibuka SEBELUM tab
+        # deviasi akan compute dengan H basi (deteksi startup) — hasil
+        # antara bisa beda dari jalur lama. Snap di sini menjamin SEMUA
+        # view memakai H dari data run ini kapan pun tab dibuka.
+        # Nilai & broadcast PERSIS jalur lama: fungsi murni sama
+        # (DeviasiEngineMixin._default_h_from_data — tanpa self), guard
+        # preset_locked sama, set() guard same-value (no-op bila H tak
+        # berubah — tak ada broadcast ekstra). Gagal snap ≠ gagal run
+        # (pola _load_view — view punya fallback state/fallback H).
+        try:
+            if (append1_df is not None and not append1_df.empty
+                    and not self.shared_h.preset_locked):
+                from src.business.deviasi_engine import (
+                    DeviasiEngineMixin,
+                )
+                _new_h = DeviasiEngineMixin._default_h_from_data(
+                    None, append1_df)
+                if _new_h is not None:
+                    self.shared_h.set(_new_h)
+        except Exception:
+            _LOG.debug("snap H dari data (set_dataset) gagal",
+                       exc_info=True)
         self.data_ready.emit()
 
     def has_data(self) -> bool:

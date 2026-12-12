@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.37"  # v3.23.37 — audit performance & fix: unique-first kategori mask (blank/filter/match/has_default) · _rekap_barangs unique-first · _kode_it_ri_map map_unique · pivot _populate_filters unique-first · com_analisa _sat factorize — profil Qt 300k: pivot render −41% · sort −42% · maxgap −48%; paritas full-suite 110/0 + fingerprint pipeline identik (lihat CHANGELOG v3.23.37).
+APP_VERSION = "3.23.38"  # v3.23.38 — LAZY TABS: muat saat tab dibuka (settle pasca-pipeline 12.55→1.52s @900k = 8.3× · peak RSS −10% · final RSS −20% · pass2 pindah tab tetap ~0.02s · biaya pertama-buka dipindahkan, jujur terukur) · snap TANGGAL H di titik data-arrival · unique-first view-layer; paritas full-suite 0 FAIL (lihat CHANGELOG v3.23.38).

@@ -476,16 +476,34 @@ def main() -> int:
         pivot = win._views["pivot"]
         dev_gr = win._views["dev_gr"]
         dev_pcs = win._views["dev_pcs"]
+        # v3.23.38 — LAZY TABS: view tersembunyi TIDAK lagi compute
+        # pasca pipeline (hanya tab AKTIF — auto-switch pivot — yang
+        # muat seketika). Kontrak baru: buka tab → data terisi.
+        # E0 memverifikasi sisi LAZY-nya sendiri: pasca settle antrean,
+        # deviasi TERSEMBUNYI masih menunggu muat (pending_load).
+        ok_pivot_ready = wait_until(
+            lambda: not win.ctx._deferred
+            and not getattr(pivot, "_busy", False), timeout=30.0)
+        check("E0a: pasca pipeline tab aktif = pivot (auto-switch)",
+              win._tabs.currentWidget() is pivot,
+              "current bukan pivot")
+        check("E0b: deviasi GR tersembunyi MENUNDA muat (lazy)",
+              ok_pivot_ready
+              and bool(getattr(dev_gr, "_pending_load", False)),
+              f"pending_load={getattr(dev_gr, '_pending_load', None)}")
+        win._go_tab("dev_gr")   # buka tab → lazy load dgn data run ini
         ok_dev = wait_until(
             lambda: dev_gr._table.model_().rowCount() > 0, timeout=30.0)
-        check("E1: tabel Deviasi GR terisi data mock (async render)",
+        check("E1: tabel Deviasi GR terisi data mock (buka tab → lazy load)",
               ok_dev,
               f"rows={dev_gr._table.model_().rowCount()}")
+        win._go_tab("dev_pcs")
         ok_pcs = wait_until(
             lambda: dev_pcs._table.model_().rowCount() > 0, timeout=30.0)
         check("E2: tabel Deviasi PCS terisi (pivot cache dikongsi)",
               ok_pcs,
               f"rows={dev_pcs._table.model_().rowCount()}")
+        win._go_tab("dev_gr")   # D3/§F beroperasi di tab deviasi GR
         # freeze pane: scroll name pane → main pane ikut
         sb_name = pivot._tbl_name.verticalScrollBar()
         sb_main = pivot._tbl_main.verticalScrollBar()
@@ -934,6 +952,16 @@ def main() -> int:
               and hasattr(radar_v, "_on_context_menu"))
 
         # --- R10: antrean pending radar (busy → antre, bukan buang) --
+        # v3.23.38 — LAZY TABS: precond BARU — buka tab radar dulu.
+        # Kontrak _refresh tak berubah, tapi dulu (eager) radar PASTI
+        # sudah berdata di titik ini (semua view dimuat pasca pipeline);
+        # kini tab yang tak pernah dibuka masih data=None → _refresh
+        # early-return DI GARIS DATA-KOSONG (sebelum cabang antrean).
+        # Buka tab → lazy load → tunggu worker selesai → baru uji antre.
+        win._go_tab("radar")
+        wait_until(lambda: getattr(radar_v, "data", None) is not None
+                   and not getattr(radar_v, "_busy", False),
+                   timeout=30.0)
         radar_v._busy = True
         try:
             radar_v._refresh()
