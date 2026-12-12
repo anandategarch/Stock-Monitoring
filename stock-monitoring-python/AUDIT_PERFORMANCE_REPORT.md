@@ -338,3 +338,16 @@ Verifikasi: 10 suite 0 FAIL (ui_qt 80/0 · filter_qt 39/0+2skip · column_deep
 55/0+1skip · funnel 87/0 · filter_actions 27/0 · deep_audit 49/0+1skip ·
 filter_check_hl 49/0 · ui_layout 24/0 · zoom_fit 38/0) + engine_parity **23/0**
 + verify_benchmarks **84/0**; ruff ≤ baseline; py_compile bersih.
+
+## v3.23.39 — CI FIX (2a-03)
+
+CI v3.23.38 MERAH di TEPAT 1 cek dari 1.820 (test_ui_redesign 2a-03, deterministik
+2×). Akar: badge kanan StatusBar memakai pady TETAP → kavitas 34−2−2×7 = 18px =
+margin 0px terhadap reqheight `font(9)` — di sandbox substitusi "times" linespace
+14px lulus TIPIS (18 == 18), sedangkan image runner ubuntu-latest bergeser
+(DejaVu/Noto @scaling≈1.39, linespace ≥15px) → reqh 19 > 18 → badge ter-clip 1px.
+Fix (`src/ui/widgets.py`): `_right_lbl` + `_hint_lbl` `pady 7` → `fill="y"` — label
+mengisi kavitas penuh 32px @100%, tak pernah clip selama linespace ≤ kavitas;
+teks tetap ter-center (pusat sama), bg sama bar → nol perubahan visual @100%.
+Bukti: probe before nc=False (signature CI terekurasi PERSIS) / after nc=True di
+9 family font × 5 tk-scaling; suite penuh **1820/0** (2a-03 @100% + @200% lulus).

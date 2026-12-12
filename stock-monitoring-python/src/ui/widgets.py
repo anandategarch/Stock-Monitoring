@@ -665,10 +665,19 @@ class StatusBar(tk.Frame):
         self._right_var = tk.StringVar(value="")
         self._right_lbl = tk.Label(self, textvariable=self._right_var,
                                    bg=C_CARD, fg=C_TEXT_MUTED, font=font(9))
-        # pady 7 (bukan 8): border 1px + propagate-off memakan 2px interior
-        # — pady 8 menyisakan 16px < req 17px = badge ter-clip 1px di 100%
-        # (audit 2a-03: "di 100% badge versi pun ter-clip 1-2px").
-        self._right_lbl.pack(side="right", padx=12, pady=7)
+        # v3.23.39 — CI FIX (2a-03): pady TETAP mengunci kavitas
+        # 34−2−2×7 = 18px — margin 0px terhadap reqheight font(9)
+        # (linespace+4). Di sandbox substitusi "times" linespace 14px →
+        # reqh 18 == 18 (lulus TIPIS); substitusi ubuntu-latest (DejaVu/
+        # Noto @scaling≈1.39) linespace ≥15px → reqh 19 > 18 → badge
+        # ter-clip 1px — 2a-03 FAIL deterministik 2× di CI (image runner
+        # bergeser antara run v3.23.37 pagi & v3.23.38 sore). Kini
+        # fill="y": label MENGISI kavitas penuh (32px @100%) — teks tetap
+        # ter-center vertikal (Label men-center isinya; pusat sama: 16px),
+        # bg sama dgn bar (C_CARD) → nol perubahan visual @100%; @200%
+        # teks kini benar-benar ter-center. Robust utk linespace ≤ kavitas
+        # apa pun lingkungan font-nya.
+        self._right_lbl.pack(side="right", padx=12, fill="y")
         # v3.11.56 — U5: SLOT HINT pintasan kontekstual (kiri badge versi):
         # petunjuk singkat per tab aktif — app._on_tab_changed → set_hint
         # (mis. "Ctrl+F cari · Ctrl+C salin · double-click rincian").
@@ -753,7 +762,10 @@ class StatusBar(tk.Frame):
         self._hint_var.set(str(text or ""))
         with contextlib.suppress(tk.TclError):
             if self._hint_var.get():
-                self._hint_lbl.pack(side="right", padx=(0, 10), pady=7)
+                # v3.23.39 — CI FIX (2a-03) lanjutan: pola knife-edge sama
+                # (pady 7 → kavitas 18px vs font(8) reqh 15-19px lintas
+                # fontconfig) → fill="y" (parity _right_lbl).
+                self._hint_lbl.pack(side="right", padx=(0, 10), fill="y")
             else:
                 self._hint_lbl.pack_forget()
         self._truncate_status()

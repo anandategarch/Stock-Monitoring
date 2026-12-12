@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.38"  # v3.23.38 — LAZY TABS: muat saat tab dibuka (settle pasca-pipeline 12.55→1.52s @900k = 8.3× · peak RSS −10% · final RSS −20% · pass2 pindah tab tetap ~0.02s · biaya pertama-buka dipindahkan, jujur terukur) · snap TANGGAL H di titik data-arrival · unique-first view-layer; paritas full-suite 0 FAIL (lihat CHANGELOG v3.23.38).
+APP_VERSION = "3.23.39"  # v3.23.39 — CI FIX (2a-03): statusbar badge anti-clip lintas font-metrics — pady tetap mengunci kavitas 18px (margin 0px vs reqheight font(9)); substitusi "times" di runner bergeser (image update) → linespace ≥15px → reqh 19>18 → badge ter-clip 1px (deterministik 2×). Kini fill="y": label mengisi kavitas penuh 32px — robust fontconfig apa pun; visual identik (lihat CHANGELOG v3.23.39).

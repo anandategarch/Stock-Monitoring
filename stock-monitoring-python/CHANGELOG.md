@@ -3,6 +3,15 @@
 Versi kanonik: `APP_VERSION` di `src/version.py` — sumber tunggal netral yang dibaca UI Qt, banner pipeline, dan version-stamping EXE (dipindah dari `src/ui/app.py` pada v3.22.0; riwayat pemindahan: entri v3.22.0 di bawah).
 Riwayat lengkap per-commit: `git log --oneline`.
 
+## v3.23.39 — CI FIX (2a-03): STATUSBAR BADGE ANTI-CLIP LINTAS FONT-METRICS
+
+Push v3.23.38 → CI MERAH di TEPAT 1 cek dari 1.820 (test_ui_redesign 2a-03 @zoom 100%: "semua label utuh") — deterministik 2× (re-run attempt 2 gagal identik; 1.819 lainnya PASS). Analisis akar: kavitas badge kanan StatusBar = 34 − 2 (border) − 2×7 (pady tetap) = 18px — margin 0px terhadap reqheight `font(9)` (linespace+4). Sandbox: substitusi "times" (§69.B menukar family semua named font) → bitmap nimbus roman, linespace 14px → reqh 18 == 18 (lulus TIPIS, tak terdeteksi lokal). Runner ubuntu-latest: image bergeser antara run v3.23.37 (pagi — hijau) dan v3.23.38 (sore) — substitusi "times" kini keluarga DejaVu/Noto @scaling≈1.39 dengan linespace ≥15px → reqh 19 > 18 → `_nc69(_right_lbl)` False → badge ter-clip 1px. Cek 2a-03 bekerja SESUAI DESAIN (penjaga fix v3.9.59); yang rapuh adalah WIDGET: pady tetap dituning terhadap SATU lingkungan font.
+
+- **FIX** (`src/ui/widgets.py` StatusBar): `_right_lbl.pack(side="right", padx=12, fill="y")` — label MENGISI kavitas penuh (32px @100%) → tak pernah clip selama linespace ≤ kavitas; teks tetap ter-center vertikal (Label men-center isinya — pusat sama 16px); bg sama dengan bar (C_CARD, bukan chip) → nol perubahan visual @100%; @200% teks kini benar-benar ter-center (dulu miring ke atas). `set_hint` (`_hint_lbl`, font(8), pady 7 — pola knife-edge sama) → `fill="y"` parity.
+- **BUKTI**: probe instrumented (before: reqh 19 > h 18 → nc False — signature CI terekurasi PERSIS; after: h 32 ≥ reqh 19 → nc True) — robust di 9 family font × 5 nilai tk-scaling; suite penuh **1820/0** (2a-03 @100% 48/34 + @200% 96/68 lulus).
+- **Sengaja tak diubah**: Toolbar (kavitas 32px vs font(13) reqh ±22-24 — margin aman); frame kiri StatusDot (kavitas 20px ≥ 19 — aman, tak di-cek 2a-03); chip versi Toolbar (bg #1e293b — bukan knife-edge).
+- **VERIFIKASI**: test_ui_redesign 1820/0 · ruff nol isu baru · py_compile bersih — versi 3.23.39 == CHANGELOG teratas == README ×2.
+
 ## v3.23.38 — LAZY TABS: MUAT SAAT TAB DIBUKA · SETTLE PASCA-PIPELINE −88% · RAM TURUN
 
 Permintaan user: "Audit performance juga dan fix dan push". Audit lanjutan atas v3.23.37 menemukan sisa beban terbesar di lapisan VIEW: pasca pipeline (set_dataset → data_ready), SELURUH 7 view ber-compute berat SEKUENSIAL (busy-gate antrean defer) meski tab-nya TIDAK PERNAH DIBUKA user — profil benchmark 900k: 12,552s antrean settle. Kini hanya tab AKTIF (hasil auto-switch 🧮 Pivot — parity Tk notebook.select) yang termuat seketika; view lain menunda sampai tab dibuka. KONTRAK ZERO LOGIC CHANGE: hasil per view IDENTIK — hanya WAKTUNYA yang bergeser; dibuktikan test_engine_parity 23/0 (perilaku + nilai Tk↔Qt identik) + seluruh suite 0 FAIL.
