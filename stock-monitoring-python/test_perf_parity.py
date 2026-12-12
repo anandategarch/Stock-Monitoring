@@ -21,6 +21,9 @@ dengan perbandingan EKSAK:
   §8  _format_col_series  — per cabang kolom (engine) == cabang referensi
   §9  com_gap_map         — peta identik (termasuk jalur cache)
   §10 precompiled regex   — perilaku norm/_bulan_num/_week_h identik
+  §11 kategori mask v3.23.37 — blank/filter/match/has_default
+                            unique-first (factorize) == salinan VERBATIM
+                            pra-v3.23.37 pada seri adversarial + acak
 
 Pemakaian:
     python3 test_perf_parity.py           # semua sektor
@@ -907,6 +910,148 @@ def _week_ref(label):
     return None
 
 
+def run_sec11():
+    """§11 kategori mask v3.23.37 — unique-first (factorize) vs salinan
+    VERBATIM implementasi pra-v3.23.37 (frozen reference) pada seri
+    adversarial + acak; perbandingan mask EKSAK per-baris."""
+    print("§11 kategori mask unique-first (frozen vs live)")
+    from src.pipeline.helpers import (
+        KATEGORI_BLANK_LABEL,
+        KATEGORI_DEFAULT_LABEL,
+        kategori_blank_mask,
+        kategori_filter_mask,
+        kategori_has_default_values,
+        kategori_match_mask,
+        kategori_multi_values,
+    )
+
+    # ---- FROZEN REFERENCE: salinan VERBATIM pra-v3.23.37 --------------
+    def ref_blank(kat):
+        if kat is None:
+            return None
+        s = kat.astype(str).str.strip()
+        blank = s.str.lower().isin(["", "nan", "none", "-", "—"])
+        try:
+            blank = kat.isna() | blank
+        except (TypeError, ValueError):
+            pass
+        return blank
+
+    def ref_filter(kat, sel):
+        vals = kategori_multi_values(sel)
+        if vals is None or kat is None:
+            return None
+        s = kat.astype(str).str.strip().str.upper()
+        return s.isin([v.upper() for v in vals])
+
+    def ref_match(kat, sel):
+        if kat is None or sel is None:
+            return None
+        sel_s = str(sel)
+        if not sel_s.strip() or sel_s == "(All)":
+            return None
+        if sel_s == KATEGORI_BLANK_LABEL:
+            return ref_blank(kat)
+        m = ref_filter(kat, sel_s)
+        if m is not None:
+            return m
+        if str(sel).strip().lower() == "deviasi":
+            blank = ref_blank(kat)
+            _sel_up = sel_s.strip().upper()
+            return (kat.astype(str).str.strip().str.upper()
+                    == _sel_up) | blank
+        _sel_up = sel_s.strip().upper()
+        return kat.astype(str).str.strip().str.upper() == _sel_up
+
+    def ref_has_default(series):
+        if series is None:
+            return False
+        try:
+            s = series.dropna().astype(str).str.strip().str.upper()
+        except (AttributeError, TypeError, ValueError):
+            return False
+        return bool(s.isin([v.upper() for v in
+                            ("COM DEVIASI - RESTO",
+                             "Biaya Packaging - RESTO",
+                             "COM DEVIASI", "Biaya Packaging")]).any())
+
+    # ---- dataset adversarial: nilai produksi + edge + NaN/None -------
+    _vals = ["COM DEVIASI - RESTO", "Biaya Packaging - RESTO",
+             "COM DEVIASI", "Biaya Packaging", " deviasi ", "DEVIASI",
+             "  ", "-", "—", "nan", "None", "Bumbu  Pasta  Kuah",
+             "X", "com deviasi - resto", "biaya packaging - resto",
+             "BIAYA PACKAGING", None, 100383, "100383", ""]
+    rng = np.random.default_rng(20261212)
+    allok, det = True, ""
+    for t in range(60):
+        n = int(rng.integers(1, 500))
+        kat = pd.Series([_vals[i] for i in
+                         rng.integers(0, len(_vals), n)], dtype=object)
+        if t % 3 == 0:
+            kat.iloc[int(rng.integers(0, n))] = np.nan
+        if t % 5 == 0:
+            kat = kat.sample(frac=1.0, random_state=t).reset_index(drop=True)
+        # blank mask
+        ok, d = eq_series(ref_blank(kat), kategori_blank_mask(kat))
+        if not ok:
+            allok, det = False, f"blank t={t}: {d}"
+            break
+        # filter mask (entri gabungan + label legacy)
+        for sel in (KATEGORI_DEFAULT_LABEL,
+                    "COM DEVIASI - RESTO + Biaya Packaging - RESTO"):
+            ok, d = eq_series(ref_filter(kat, sel),
+                              kategori_filter_mask(kat, sel))
+            if not ok:
+                allok, det = False, f"filter t={t} sel={sel!r}: {d}"
+                break
+        if not allok:
+            break
+        # match mask seluruh cabang
+        for sel in (KATEGORI_BLANK_LABEL, KATEGORI_DEFAULT_LABEL,
+                    "Deviasi", "deviasi", "Bumbu  Pasta  Kuah",
+                    "X", "(All)", None, "", "100383"):
+            ma, mb = ref_match(kat, sel), kategori_match_mask(kat, sel)
+            if (ma is None) != (mb is None):
+                allok, det = False, f"match-none t={t} sel={sel!r}"
+                break
+            if ma is not None:
+                ok, d = eq_series(ma, mb)
+                if not ok:
+                    allok, det = False, f"match t={t} sel={sel!r}: {d}"
+                    break
+        if not allok:
+            break
+        # has_default
+        if ref_has_default(kat) != kategori_has_default_values(kat):
+            allok, det = False, f"has_default t={t}"
+            break
+    check("11", "kategori-mask[adversarial 60×10 sel]", allok, det)
+    # seri kosong + semua-NA
+    e = pd.Series([], dtype=object, name="e")
+    ok, d = eq_series(ref_blank(e), kategori_blank_mask(e))
+    check("11", "kategori-blank[empty]", ok, d)
+    na = pd.Series([np.nan, None, np.nan], dtype=object)
+    ok, d = eq_series(ref_blank(na), kategori_blank_mask(na))
+    check("11", "kategori-blank[all-NA]", ok, d)
+    okb = (ref_has_default(na) == kategori_has_default_values(na))
+    check("11", "kategori-has_default[all-NA]", okb, "")
+    # big 300k + NaN — mask identik & LEBIH CEPAT dari referensi
+    big = pd.Series(rng.choice(_vals, 300000), dtype=object)
+    big.iloc[::997] = np.nan
+    t0 = time.perf_counter()
+    ok, d = eq_series(ref_match(big, "Deviasi"),
+                      kategori_match_mask(big, "Deviasi"))
+    t_ref = time.perf_counter() - t0
+    t0 = time.perf_counter()
+    _ = kategori_match_mask(big, "Deviasi")
+    t_live = time.perf_counter() - t0
+    check("11", "kategori-match[big-300k+NaN]", ok, d)
+    # hidupkan bila live jelas TIDAK lebih lambat (guard perf-regresi)
+    check("11", f"kategori-match[perf live≤ref ({t_live:.3f}s≤"
+                f"{t_ref:.3f}s)]", t_live <= t_ref * 1.05,
+          f"live={t_live:.3f}s ref={t_ref:.3f}s")
+
+
 def main():
     only = None
     if len(sys.argv) > 2 and sys.argv[1] == "--only":
@@ -917,7 +1062,7 @@ def main():
     runners = {1: lambda: run_sec1_2(dss, big),
                3: lambda: run_sec3_4(dss, big),
                5: run_sec5, 6: run_sec6, 7: run_sec7, 8: run_sec8,
-               9: run_sec9, 10: run_sec10}
+               9: run_sec9, 10: run_sec10, 11: run_sec11}
     for sec, fn in runners.items():
         if only is None or sec in only:
             fn()

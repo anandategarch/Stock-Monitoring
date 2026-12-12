@@ -76,6 +76,7 @@ import numpy as np
 import pandas as pd
 
 from .helpers import (
+    map_unique,
     norm_nama_barang_key,
     norm_nama_barang_key_series,
     norm_nama_resto_key,
@@ -997,16 +998,26 @@ def _kode_it_ri_map(in_detail_df: "pd.DataFrame | None") -> dict:
     d = d.loc[_v != 0.0]
     _t = pd.to_numeric(d["Tanggal"], errors="coerce")
     _has_nomor = "Nomor" in cols
-    for r, b, t, n in zip(d["NAMA RESTO"], d["Nama Barang"], _t,
-                          (d["Nomor"] if _has_nomor
-                           else [None] * len(d))):
+    # v3.23.37 — PERF (zero-logic): normalisasi UNIQUE-FIRST via
+    # map_unique (paritas per-elemen .map skalar — pola v3.23.15):
+    # profil 300k — loop lama memanggil norm_nama_resto_key +
+    # _po_nomor_str + norm_nama_barang_key PER BARIS detail IN
+    # (9.800×3 panggilan; skala 900k ±30k×3). Fungsi murni + hasil
+    # map IDENTIK per elemen → dict out identik. Loop di bawah tinggal
+    # operasi dict murah (skip-condition & dedupe orde tetap sama).
+    _resto_list = map_unique(d["NAMA RESTO"], norm_nama_resto_key) \
+        .tolist()
+    _brg_list = map_unique(
+        d["Nama Barang"],
+        lambda v: norm_nama_barang_key(_po_nomor_str(v))).tolist()
+    _nomor_list = (map_unique(d["Nomor"], _po_nomor_str).tolist()
+                   if _has_nomor else [None] * len(d))
+    for resto, brg, t, nom in zip(_resto_list, _brg_list, _t,
+                                  _nomor_list):
         if pd.isna(t):
             continue
-        resto = norm_nama_resto_key(r)
-        brg = norm_nama_barang_key(_po_nomor_str(b))
         if not resto or not brg:
             continue
-        nom = _po_nomor_str(n)
         if not nom:
             continue
         lst = out.setdefault((resto, brg, int(t)), [])

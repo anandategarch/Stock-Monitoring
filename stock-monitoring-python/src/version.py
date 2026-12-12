@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.36"  # v3.23.36 — deep audit 7-area paralel: race settings.json (lock read-modify-write), abort shutdown Qt (drain kooperatif), guard worker in-flight, write-through centang pasca-sort, closure benchmark F821/B023, kontrak WARNING, guard CI (trigger/ruff-N0/suite-yatim/tag↔versi/concurrency) — seluruh suite 0 FAIL (lihat CHANGELOG v3.23.36).
+APP_VERSION = "3.23.37"  # v3.23.37 — audit performance & fix: unique-first kategori mask (blank/filter/match/has_default) · _rekap_barangs unique-first · _kode_it_ri_map map_unique · pivot _populate_filters unique-first · com_analisa _sat factorize — profil Qt 300k: pivot render −41% · sort −42% · maxgap −48%; paritas full-suite 110/0 + fingerprint pipeline identik (lihat CHANGELOG v3.23.37).

@@ -404,13 +404,19 @@ class PivotViewQt(QWidget):
 
     def _populate_filters(self) -> None:
         df = self.engine.data
+        # v3.23.37 — PERF (zero-logic): nilai combo dari UNIQUE-FIRST —
+        # profil Qt 300k: set-comprehension {str(x) for x in df[col]
+        # .dropna()} men-stringify SELURUH baris (273k × 2 kolom × 2
+        # str() per baris); hasil himpunan hanya bergantung nilai UNIK
+        # → pd.unique (satu pass hash C-level) lalu stringify ±puluhan
+        # nilai. Hasil set IDENTIK.
         for cb, col in ((self._cb_resto, "NAMA RESTO"),
                         (self._cb_source, "SOURCE KIRIMAN")):
             cb.blockSignals(True)
             cb.clear()
             cb.addItem("(All)", None)
             if df is not None and col in df.columns:
-                for v in sorted({str(x) for x in df[col].dropna()
+                for v in sorted({str(x) for x in df[col].dropna().unique()
                                  if str(x).strip()}):
                     cb.addItem(v, v)
             cb.blockSignals(False)
@@ -429,7 +435,10 @@ class PivotViewQt(QWidget):
             self._cb_kategori.addItem(KATEGORI_DEFAULT_LABEL,
                                       KATEGORI_DEFAULT_LABEL)
         if df is not None and "KATEGORI" in df.columns:
+            # v3.23.37 — PERF (zero-logic): unique-first (pola loop
+            # RESTO/SOURCE di atas) — hasil set IDENTIK.
             for v in sorted({str(x) for x in df["KATEGORI"].dropna()
+                             .unique()
                              if str(x).strip()
                              and str(x) != KATEGORI_DEFAULT_LABEL}):
                 cbv = self._cb_kategori.findData(v)

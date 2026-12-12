@@ -59,6 +59,44 @@ def vec_text_between_delimiters(series: pd.Series, open_delim: str = "(", close_
     return result
 
 
+# v3.23.37 — PERF (zero-logic): helper UNIQUE-FIRST utk mask kategori.
+# Pola = _norm_pair_key_series / map_unique (v3.23.15 — terbukti paritas
+# test_perf_parity.py §6): factorize C-level → predikat murni dijalankan
+# HANYA utk nilai UNIK → hasil bool di-map balik per baris via
+# fancy-index numpy. Baris NA (kode -1) dihitung PER-BARIS persis jalur
+# .map skalar (None/NaN/pd.NA bisa berbeda hasil str() — paritas penuh).
+def _kat_unique_mask(kat, pred):
+    """Mask boolean dari predikat per-NILAI via factorize.
+
+    pred(v) WAJIB murni (fungsi nilai → bool; kelas lambda strip/upper/
+    isin/== di kategori_* — semuanya murni & invariant-ekualitas).
+    Return None bila factorize tak bisa (nilai tak-hashable / series
+    non-standar) → pemanggil fallback ke jalur vectorized asli
+    (astype(str).str... — hasil identik, hanya lebih lambat).
+    Hasil per-baris IDENTIK pd.Series([pred(v) for v in kat-asli])."""
+    try:
+        codes, uniques = kat.factorize()
+    except (TypeError, ValueError):
+        return None
+    n = len(kat)
+    if n == 0:
+        return pd.Series(dtype=bool, index=kat.index, name=kat.name)
+    if not len(uniques):
+        # semua baris NA — predikat per-baris (jarang; murah)
+        return kat.map(pred)
+    u_bool = np.asarray([pred(u) for u in uniques.tolist()], dtype=bool)
+    out = np.empty(n, dtype=bool)
+    good = codes >= 0
+    if good.all():
+        out[:] = u_bool[codes]
+    else:
+        out[good] = u_bool[codes[good]]
+        for i in np.nonzero(~good)[0]:
+            out[i] = pred(kat.iloc[i])
+    # name dipertahankan — paritas .str.isin()/== yang mewarisi name
+    return pd.Series(out, index=kat.index, dtype=bool, name=kat.name)
+
+
 def kategori_blank_mask(kat: "pd.Series | None") -> "pd.Series | None":
     """v3.9.44 — mask baris TANPA kategori master (NaN/blank/'nan'/'none').
 
@@ -87,11 +125,23 @@ def kategori_blank_mask(kat: "pd.Series | None") -> "pd.Series | None":
     """
     if kat is None:
         return None
-    s = kat.astype(str).str.strip()
-    # '-' = konvensi DISPLAY kategori kosong (deviasi_view kategori_s
-    # fillna('-') — pola in_selisih_view); 'nan'/'none' = artefak
-    # astype(str)/safe_to_str dari NaN master.
-    blank = s.str.lower().isin(["", "nan", "none", "-", "—"])
+    # v3.23.37 — PERF (zero-logic): predikat blank via UNIQUE-FIRST
+    # (factorize C-level → predikat hanya utk nilai UNIK → bool di-map
+    # balik via fancy-index). Profil Qt 300k: astype(str).str.strip()
+    # .str.lower().isin() full-kolom = ±0,35s per panggil; jalur unik
+    # ≈ beberapa ms (≈40 nilai unik). Hasil per-baris IDENTIK (bukti
+    # paritas: test_perf_parity.py §11 v3.23.37 + fallback jalur asli
+    # bila factorize tak bisa — series non-standar/unhashable).
+    _m = _kat_unique_mask(
+        kat, lambda v: str(v).strip().lower() in ("", "nan", "none",
+                                                 "-", "—"))
+    if _m is None:
+        s = kat.astype(str).str.strip()
+        # '-' = konvensi DISPLAY kategori kosong (deviasi_view kategori_s
+        # fillna('-') — pola in_selisih_view); 'nan'/'none' = artefak
+        # astype(str)/safe_to_str dari NaN master.
+        _m = s.str.lower().isin(["", "nan", "none", "-", "—"])
+    blank = _m
     try:
         blank = kat.isna() | blank
     except (TypeError, ValueError):
@@ -179,8 +229,17 @@ def kategori_filter_mask(kat, sel):
     vals = kategori_multi_values(sel)
     if vals is None or kat is None:
         return None
-    s = kat.astype(str).str.strip().str.upper()
-    return s.isin([v.upper() for v in vals])
+    # v3.23.37 — PERF (zero-logic): isin via UNIQUE-FIRST (pola
+    # _kat_unique_mask) — astype(str).str.strip().str.upper().isin()
+    # full-kolom dulu ±0,2s @273k baris per refresh filter; hasil
+    # per-baris IDENTIK (predikat murni per nilai unik).
+    _vals = frozenset(v.upper() for v in vals)
+    _m = _kat_unique_mask(
+        kat, lambda v: str(v).strip().upper() in _vals)
+    if _m is None:
+        s = kat.astype(str).str.strip().str.upper()
+        return s.isin(list(_vals))
+    return _m
 
 
 def kategori_match_mask(kat, sel):
@@ -223,7 +282,13 @@ def kategori_match_mask(kat, sel):
         # kategori_passthrough yang case-insensitive — lihat catatan
         # cabang exact di bawah)
         _sel_up = sel_s.strip().upper()
-        return (kat.astype(str).str.strip().str.upper() == _sel_up) | blank
+        # v3.23.37 — PERF (zero-logic): == via UNIQUE-FIRST (pola
+        # _kat_unique_mask).
+        _m = _kat_unique_mask(
+            kat, lambda v: str(v).strip().upper() == _sel_up)
+        if _m is None:
+            _m = (kat.astype(str).str.strip().str.upper() == _sel_up)
+        return _m | blank
     # v3.23.5 — AUDIT FIX 1-a#6 (deep audit): cabang exact-match kini
     # case/whitespace-insensitive (upper+strip kedua sisi — konsisten
     # dgn kategori_passthrough/kategori_filter_mask di atas yang
@@ -231,7 +296,15 @@ def kategori_match_mask(kat, sel):
     # memfilter baris blank). Seleksi dari combobox UI tetap nilai data
     # persis — hasil identik.
     _sel_up = sel_s.strip().upper()
-    return kat.astype(str).str.strip().str.upper() == _sel_up
+    # v3.23.37 — PERF (zero-logic): == via UNIQUE-FIRST (pola
+    # _kat_unique_mask) — profil Qt 300k: kategori_match_mask = 0,42s
+    # per refresh (astype/strip/upper 273k baris); kini predikat hanya
+    # utk ±40 nilai unik + map-back numpy. Hasil per-baris IDENTIK.
+    _m = _kat_unique_mask(
+        kat, lambda v: str(v).strip().upper() == _sel_up)
+    if _m is None:
+        return kat.astype(str).str.strip().str.upper() == _sel_up
+    return _m
 
 
 def kategori_has_default_values(series) -> bool:
@@ -245,10 +318,16 @@ def kategori_has_default_values(series) -> bool:
     if series is None:
         return False
     try:
-        s = series.dropna().astype(str).str.strip().str.upper()
+        # v3.23.37 — PERF (zero-logic): unique-FIRST — profil Qt 300k:
+        # dropna().astype(str).str.strip().str.upper() full-kolom
+        # (273k baris) = 0,25s per panggil ×2 view (deviasi + pivot);
+        # any(isin) hanya bergantung NILAI UNIK → cukup cek unik
+        # (±40 nilai). Hasil bool IDENTIK.
+        _uniq = series.dropna().unique()
+        _vals = frozenset(v.upper() for v in KATEGORI_GABUNGAN_VALUES)
+        return any(str(u).strip().upper() in _vals for u in _uniq)
     except (AttributeError, TypeError, ValueError):
         return False
-    return bool(s.isin([v.upper() for v in KATEGORI_GABUNGAN_VALUES]).any())
 
 
 def kategori_passthrough(sel) -> bool:

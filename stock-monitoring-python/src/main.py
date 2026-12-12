@@ -327,9 +327,14 @@ def run_pipeline(config_path: str = None, verbose: bool = True, stop_event=None)
     # "belum ada di deviasi weekly" dari "tanpa kategori app" (kategori
     # app bisa datang dari master DBS utk barang yang belum direkap).
     _rk = rekap_so_holder.get("df")
+    # v3.23.37 — PERF (zero-logic): unique-FIRST sebelum normalisasi —
+    # profil 300k: set-comprehension lama memanggil norm_nama_barang_key
+    # 74.480× (tiap baris rekap SO); hasil akhirnya sorted(set(...))
+    # hanya bergantung nilai UNIK (~puluhan). pd.unique = satu pass hash
+    # C-level; hasil set IDENTIK (norm murni terhadap nilai).
     _rekap_barangs = sorted({
         norm_nama_barang_key(b)   # v3.11.35 — kanonik paritas append1
-        for b in (_rk["Nama Barang"].astype(str).tolist()
+        for b in (pd.unique(_rk["Nama Barang"].astype(str)).tolist()
                   if _rk is not None and "Nama Barang" in
                   getattr(_rk, "columns", []) else [])
         if b.strip() and b.strip().lower() not in ("nan", "none")

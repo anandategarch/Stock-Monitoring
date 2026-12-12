@@ -98,8 +98,17 @@ def _build_matrices(data: pd.DataFrame):
     # Lain" (v3.11.59). Frame tanpa kolom SATUAN (pemanggil lama/test)
     # → "" konstan (perilaku lama: semua baris satu kelompok).
     if "SATUAN" in cols:
-        d["_sat"] = (d["SATUAN"].fillna("").astype(str)
-                     .str.strip().str.upper())
+        # v3.23.37 — PERF (zero-logic): normalisasi satuan UNIQUE-FIRST —
+        # profil Qt 300k: astype(str).str.strip().str.upper() full-kolom
+        # ±0,15s per build; satuan nyata hanya ±4 nilai unik. Pola
+        # factorize + map-back (paritas per-elemen _norm_pair_key_series
+        # v3.23.15): NaN → "" persis fillna("") dulu (kode -1 diisi
+        # eksplisit). Hasil per-baris IDENTIK.
+        _sat_raw = d["SATUAN"].fillna("")
+        _codes, _uniques = _sat_raw.factorize()
+        _sat_norm_u = [str(u).strip().upper() for u in _uniques.tolist()]
+        _sat_arr = np.asarray(_sat_norm_u + [""], dtype=object)[_codes]
+        d["_sat"] = pd.Series(_sat_arr, index=d.index, dtype=object)
     else:
         d["_sat"] = ""
 
