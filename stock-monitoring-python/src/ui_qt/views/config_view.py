@@ -841,7 +841,8 @@ class ConfigViewQt(QWidget):
             self._refresh_kategori_manual_card()
             # v3.23.5 — AUDIT FIX 2-a#5 (P1): HAPUS juga men-broadcast
             # on_kategori_manual_changed ke SEMUA view ber-kategori
-            # (deviasi GR/PCS · pivot · nominal · rekap IN) — dulu hanya
+            # (deviasi GR/PCS · pivot · nominal · rekap IN · radar
+            # [v3.23.41]) — dulu hanya
             # kartu config sendiri yang di-refresh: data append1 sudah
             # di-revert in-place TAPI tabel-tabel masih menampilkan
             # kategori manual terhapus + cache combo kategori deviasi
@@ -921,12 +922,20 @@ class ConfigViewQt(QWidget):
 
     def _kategori_views(self) -> list:
         """View ber-kategori (deviasi GR/PCS · pivot · nominal · rekap
-        selisih IN) — dari MainWindow._views bila tersedia."""
+        selisih IN) — dari MainWindow._views bila tersedia.
+
+        v3.23.41 — FIX BUG 3 (P2): RADAR ANOMALI kini ikut menerima
+        broadcast on_kategori_manual_changed — dulu TIDAK terdaftar:
+        combo kategori radar + _rows_all (snapshot kategori per baris
+        dibangun _pair_kategori_map saat _refresh) mempertahankan
+        kategori pra-manual sampai refresh penuh berikutnya (re-run
+        pipeline / ubah H), padahal filter kategori radar membaca
+        snapshot tersimpan itu (bukan membaca ulang DataFrame sumber)."""
         win = self.window()
         views = getattr(win, "_views", None)
         if isinstance(views, dict):
             return [views[k] for k in ("dev_gr", "dev_pcs", "pivot",
-                                       "nominal", "in_selisih")
+                                       "nominal", "in_selisih", "radar")
                     if k in views]
         return []
 

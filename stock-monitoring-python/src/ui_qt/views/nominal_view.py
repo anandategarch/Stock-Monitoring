@@ -415,12 +415,26 @@ class NominalViewQt(QWidget):
     def on_kategori_manual_changed(self) -> None:
         """Kategori manual berubah (tab ⚙️ Config instant-apply) —
         parity Tk nominal_resto_view: segarkan nilai kategori + render
-        ulang (pasien saat busy: antre _pending)."""
+        ulang (pasien saat busy: antre _pending).
+
+        v3.23.41 — FIX BUG 1 (P1): apply_live/revert_live memutasi
+        kolom KATEGORI append1_df IN-PLACE (objek sama → id() tetap)
+        sehingga sig fast-path ⧩ (_compute_sig memakai id(self.data))
+        IDENTIK dgn compute terakhir — fast-path hanya menjalankan
+        _prepare_rows atas result_raw LAMA (kategori pra-manual) dan
+        engine TIDAK pernah dihitung ulang. Batalkan cache fast-path
+        eksplisit + invalidasi worker in-flight (bump _gen — hasilnya
+        berbasis data pra-mutasi/tengah-mutasi, tak boleh jadi cache
+        maupun render final) supaya refresh berikutnya SELALU jalur
+        penuh."""
         if self.data is None or self.data.empty:
             return
+        self._last_payload = None
+        self._last_sig = None
         self._populate_kategori()
         if self._busy:
-            self._pending = True
+            self._gen = getattr(self, "_gen", 0) + 1   # buang worker basi
+            self._pending = True   # flush di done()/on_fail() → refresh penuh
             return
         if self.isVisible():
             self._refresh()

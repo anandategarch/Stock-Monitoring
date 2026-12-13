@@ -272,6 +272,25 @@ class AnomaliRadarViewQt(QWidget):
             self._dirty = False
             self._refresh()
 
+    def on_kategori_manual_changed(self) -> None:
+        """Kategori manual berubah (tab ⚙️ Config instant-apply) —
+        v3.23.41 — FIX BUG 3 (P2): radar dulu TIDAK terdaftar di
+        Config._kategori_views() → broadcast tak pernah sampai: combo
+        kategori + _rows_all (snapshot kategori per baris, dibangun
+        _pair_kategori_map saat _refresh — filter kategori membaca
+        snapshot TERSIMPAN itu, bukan DataFrame sumber) mempertahankan
+        kategori pra-manual sampai refresh penuh berikutnya. Populate
+        ulang combo + recompute rows; worker in-flight dibatalkan
+        (bump _gen — compute-nya berbasis data pra-mutasi)."""
+        if self.data is None or self.data.empty:
+            return
+        self._populate_kategori()
+        if self._busy:
+            self._gen = getattr(self, "_gen", 0) + 1   # buang worker basi
+            self._pending = True   # flush di done()/on_fail() → refresh
+            return
+        self._mark_or_refresh()
+
     # ------------------------------------------------------------
     # v3.23.20 — indikator lokal compute (pola v3.23.7 task §5:
     # pivot/deviasi — sekarang tab Radar Anomali juga).

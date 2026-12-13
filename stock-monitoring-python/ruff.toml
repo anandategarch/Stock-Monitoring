@@ -202,3 +202,11 @@
 # best-effort (bootstrap glvnd opsional / cleanup patch modul)
 # senyap.
 "test_saldo_source_v32332.py" = ["BLE001", "S110"]
+
+# test_kategori_stale_v32341.py (regresi bugfix stale-cache kategori
+# manual + followup resolved orphan v3.23.41) — gaya sama dengan suite
+# regresi lain: harness defensif (bootstrap glvnd opsional + cleanup
+# patch modul/store + sapu worker best-effort) menangkap Exception
+# lebar supaya cek melaporkan FAIL dgn detail, bukan crash di tengah
+# suite.
+"test_kategori_stale_v32341.py" = ["BLE001", "S110"]

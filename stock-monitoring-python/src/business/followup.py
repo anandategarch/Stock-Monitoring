@@ -593,9 +593,19 @@ class FollowUpStore:
         snap["fp"] = fp
         snap["added_at"] = datetime.now().isoformat(timespec="seconds")
         self.rows[fp] = snap
+        # v3.23.41 — FIX BUG 4 (P2): cabang tambah dulu TIDAK
+        # membersihkan resolved — bila followup_resolved.json tidak
+        # sinkron dgn followup.json (proses terhenti di antara dua
+        # _atomic_save terpisah) fp orphan tetap hidup di memori →
+        # baris yang ditambahkan kembali LANGSUNG berstatus SELESAI
+        # (warisan status basi). Baris tambah-ulang mulai BERSIH.
+        ok_resolved = True
+        if fp in self.resolved:
+            self.resolved.pop(fp, None)
+            ok_resolved = self._persist_resolved()
         # v3.9.72 — FIX 3: idem jalur hapus (satu pintu _persist_*).
         ok = self._persist_rows()
-        self.last_save_error = None if ok else (
+        self.last_save_error = None if (ok and ok_resolved) else (
             "gagal menyimpan status followup (file terkunci/disk?) "
             "— perubahan hanya di memori")
         self._notify()
@@ -604,7 +614,12 @@ class FollowUpStore:
         return True
 
     def clear(self) -> None:
-        if not self.rows:
+        # v3.23.41 — FIX BUG 4 (P2): dulu berhenti cepat bila rows
+        # kosong MESKI resolved masih berisi orphan (file resolved tak
+        # sinkron) → followup_resolved.json tidak pernah dibersihkan
+        # dan orphan dihidupkan lagi oleh toggle() berikutnya. Guard
+        # kini memeriksa KEDUA sisi.
+        if not self.rows and not self.resolved:
             return
         self.rows.clear()
         self.resolved.clear()
@@ -999,6 +1014,23 @@ class FollowUpStore:
                 # v3.9.59 — FIX 2f-07: mirror jalur followup.json — status
                 # TL/PIC yang hilang juga diberitahukan (flag + log).
                 _notify_recovery(self, pr, f"korup: {e}")
+        # v3.23.41 — FIX BUG 4 (P2): SINKRONKAN resolved → rows. Kedua
+        # file disimpan TERPISAH (save() vs save_resolved()) — proses
+        # terhenti di antara keduanya meninggalkan followup_resolved.json
+        # berisi fp yang TIDAK ada di followup.json (orphan). Tanpa
+        # sinkronisasi, orphan dihidupkan kembali oleh toggle() → baris
+        # baru LANGSUNG berstatus SELESAI (warisan status basi). Semua
+        # query resolved selalu difilter `fp in self.rows` sehingga
+        # membuang orphan TIDAK mengubah hasil query mana pun.
+        if any(fp not in self.rows for fp in self.resolved):
+            _orphans = sorted(
+                fp for fp in self.resolved if fp not in self.rows)
+            self.resolved = {fp: r for fp, r in self.resolved.items()
+                             if fp in self.rows}
+            _LOG.warning(
+                "followup_resolved.json tidak sinkron — %d status orphan "
+                "dibuang (fp tidak terdaftar di followup.json): %s",
+                len(_orphans), ", ".join(_orphans[:5])[:200])
 
     # -- export ------------------------------------------------------------------
     def export_xlsx(self, path: str, closing_key: int | None = None,

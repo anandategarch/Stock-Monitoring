@@ -994,7 +994,15 @@ class DeviasiViewQt(QWidget):
         memutasi kolom KATEGORI ctx.append1_df IN-PLACE (objek sama),
         sehingga cache identitas-objek tidak otomatis miss.
         v3.23.6 — cache DIBAGI _KATVAL_CACHE (GR↔PCS) ikut
-        di-invalidasi (mutasi in-place menembus kunci id+len)."""
+        di-invalidasi (mutasi in-place menembus kunci id+len).
+        v3.23.41 — FIX BUG 2 (P1): handler dulu BERHENTI di
+        clear-cache + repopulate combo — tabel TIDAK pernah dihitung
+        ulang: _prepare_rows membaca KATEGORI dari pivot basi
+        (kategori pra-manual) sementara combo sudah menampilkan
+        kategori baru → tampilan ≠ isi. Invalidasi JUGA pivot bersama
+        (parity on_lalu_file_changed) lalu refresh (dirty saat tak
+        visible; worker in-flight dibatalkan via _gen — compute-nya
+        berbasis data pra-mutasi, hasilnya tak boleh dirender)."""
         self._kat_cache_df = None
         self._kat_cache_mode = None
         _KATVAL_CACHE.clear()
@@ -1005,7 +1013,20 @@ class DeviasiViewQt(QWidget):
         # filter KATEGORI basi sampai re-run pipeline.
         if self._shared_cache is not None:
             self._shared_cache.clear()
+        self.engine._cached_pivot = None
         self._repopulate_kategori_combo()
+        # seleksi kategori yang LENYAP dari data (kategorinya diubah
+        # manual) → ikuti default combo (parity radar audit FIX
+        # 1-e#9: reset, bukan filter 0-baris senyap sementara combo
+        # menampilkan default).
+        if (self._kategori_sel is not None
+                and self._cb_kategori.findData(self._kategori_sel) < 0):
+            self._kategori_sel = self._cb_kategori.currentData()
+        if self._busy:
+            self._gen = getattr(self, "_gen", 0) + 1   # buang worker basi
+            self._pending = True   # flush di done()/on_error() → refresh
+            return
+        self._mark_dirty_or_refresh()
 
     def _on_data_ready(self) -> None:
         # v3.23.6 — AUDIT RESPONSIVENESS (task §4): jangan kerjakan
