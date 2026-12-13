@@ -83,7 +83,7 @@
 | `src/ui_qt/widgets.py` | FIX-8 keputusan terdokumentasi (dicoba & digugurkan) |
 | `src/version.py` · `CHANGELOG.md` · README ×2 | versi + riwayat |
 | `probe_fastpath_v32340.py` (baru) | probe golden fast-path |
-| `benchmarks/results/views_qt_after_v32340.json` (baru) | bukti benchmark after |
+| `docs/benchmarks/views_qt_after_v32340.json` (baru) | bukti benchmark after |
 
 ## 5. Temuan audit TIDAK yang diimplementasikan (kandidat sesi berikutnya)
 
