@@ -1995,12 +1995,15 @@ def main():
     # saldo kemarin. Kolom COM pindah disebelah kanan Hasil SO")
     # v3.12.4 — + "Kode IT/RI" tepat kanan "PO Menunggu" (user: "Tambah
     # 1 kolom di sebelah kanan PO menunggu yaitu kolom KODE IT/RI").
-    check("(v3.9.30/v3.11/v3.12.4) Kolom = 15: + Hasil SO + Saldo + PO "
-          "Menunggu + Kode IT/RI + Hasil Audit + Catatan (v3.10: + COM; "
-          "v3.11: − SO Kemarin, COM pindah kanan Hasil SO)",
+    # v3.23.42 — + "Selisih IN (Satuan Besar)" tepat kanan "Selisih IN"
+    # (kolom presentasi kemasan besar — task satuan besar).
+    check("(v3.9.30/v3.11/v3.12.4/v3.23.42) Kolom = 16: + Hasil SO + Saldo "
+          "+ PO Menunggu + Kode IT/RI + Hasil Audit + Catatan "
+          "(v3.10: + COM; v3.11: − SO Kemarin, COM pindah kanan Hasil SO; "
+          "v3.23.42: + Satuan Besar)",
           hdrs == ["Resto", "Tanggal", "Nama Barang", "KATEGORI", "Satuan",
                    "Hasil SO", "COM", "Barang Masuk", "IN",
-                   "Selisih IN", "Saldo",
+                   "Selisih IN", "Selisih IN (Satuan Besar)", "Saldo",
                    "PO Menunggu", "Kode IT/RI", "Hasil Audit",
                    "Catatan Audit"],
           f"got {hdrs}")
@@ -2879,14 +2882,16 @@ def main():
         "99.01": [0.0, 0.0, 0.0],
     })
     ex = build_selisih_export_df(base, 1, 31)
-    check("(v3.8/v3.11) Export selisih: kolom persis (Resto..Selisih, "
-          "COM di kanan Hasil SO, rename Sheet Barang Masuk/Kiriman "
-          "HO/Kiriman Supplier/Pembelian)",
+    check("(v3.8/v3.11/v3.23.42) Export selisih: kolom persis (Resto.."
+          "Selisih + kolom presentasi 'Selisih IN (Satuan Besar)' "
+          "v3.23.42, COM di kanan Hasil SO, rename Sheet Barang Masuk/"
+          "Kiriman HO/Kiriman Supplier/Pembelian)",
           list(ex.columns) == SELISIH_EXPORT_COLUMNS and
           SELISIH_EXPORT_COLUMNS == [
               "Resto", "Tanggal", "Nama Barang", "Kategori", "Satuan",
               "Hasil SO", "COM", "Sheet Barang Masuk", "Kiriman HO",
-              "Kiriman Supplier", "Pembelian by Resto", "Selisih"],
+              "Kiriman Supplier", "Pembelian by Resto", "Selisih",
+              "Selisih IN (Satuan Besar)"],
           f"got {list(ex.columns)}")
     check("(v3.8) Export selisih: hanya baris tgl 1-31 (baris -25 keluar)",
           len(ex) == 2, f"got {len(ex)}")

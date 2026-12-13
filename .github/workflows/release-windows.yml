@@ -160,6 +160,7 @@ jobs:
             test_deep_audit_v32329.py test_filter_order_v32330.py \
             test_find_v32331.py test_saldo_source_v32332.py \
             test_kategori_stale_v32341.py test_worker_inflight_v32341.py \
+            test_satuan_besar_v32342.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -318,6 +319,20 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: |
           QT_QPA_PLATFORM=offscreen .venv/bin/python -u test_worker_inflight_v32341.py
+
+      # v3.23.42 — GERBANGKAN test_satuan_besar_v32342.py (pola FIX-F
+      # v3.23.36: fitur baru WAJIB teruji tiap push): kolom presentasi
+      # "Selisih IN (Satuan Besar)" — 73 cek: unit uraian kemasan (18
+      # skenario task: kemasan/sisa/negatif/nol/tanpa-peta/rasio-invalid/
+      # multi-tingkat/pecahan/nama-mirip/residu-float) · integrasi
+      # engine (regresi: kolom numerik lama tak berubah) · payload
+      # tabel + analisa · export == UI · render Qt offscreen.
+      - name: 'Regression kolom Selisih IN Satuan Besar (v3.23.42 — uraian kemasan dari conversion map audit: kemasan terbesar + sisa; fallback nilai-asli saat satuan rekap ≠ dasar; export & UI identik; angka asli tak tersentuh)'
+        timeout-minutes: 12
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python -u test_satuan_besar_v32342.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15
