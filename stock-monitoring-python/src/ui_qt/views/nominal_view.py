@@ -937,10 +937,35 @@ class NominalViewQt(QWidget):
         # 3-10 s freeze paint pertama tab Saldo Sistem Minus @ ribuan
         # baris — penyumbang utama nominal activate ±4 s di bench 900k).
         # Nilai & urutan hasil PERSIS: keanggotaan set identik.
-        _kons_ids = {str(i) for i, _c in
-                     (payload or {}).get("konsisten_cells", []) or []}
-        _fluk_ids = {str(i) for i, _c in
-                     (payload or {}).get("fluktuatif_cells", []) or []}
+        #
+        # v3.23.41 CI-2 — FIX TRACEBACK AKTUAL CI (run 49080860514,
+        # nominal_view.py:942 "ValueError: too many values to unpack
+        # (expected 2)"): engine saldo_minus mengirim konsisten_cells /
+        # fluktuatif_cells sbg LIST STRING row-id ("row_{i}" — lihat
+        # saldo_minus_engine "konsisten_cells.append(f\"row_{i}\")"),
+        # BUKAN pasangan (iid, kolom) seperti neg_cells. Konsumsi lama
+        # ``{str(i) for i, _c in cells}`` meng-unpack tiap elemen sbg
+        # pasangan → exception di TIAP render minus dgn baris
+        # Konsisten/Fluktuatif, MEMUTUS _render_minus SEBELUM
+        # set_dataframe/set_row_colors → tabel Saldo Sistem Minus basi
+        # (warna merah/amber per baris Tipe tidak pernah terpasang).
+        # Normalisasi tahan-bentuk: string → apa adanya; tuple/list →
+        # elemen pertama (kontrak neg_cells/resto_khusus_cells bila
+        # struktur konsisten/fluktuatif kelak diselaraskan ke sana).
+        def _cells_row_ids(cells) -> set:
+            ids: set = set()
+            for x in cells or []:
+                if isinstance(x, (tuple, list)):
+                    if x:
+                        ids.add(str(x[0]))
+                else:
+                    ids.add(str(x))
+            return ids
+
+        _kons_ids = _cells_row_ids(
+            (payload or {}).get("konsisten_cells"))
+        _fluk_ids = _cells_row_ids(
+            (payload or {}).get("fluktuatif_cells"))
 
         def _row_colors(rec: dict):
             iid = str(rec.get("__iid", ""))

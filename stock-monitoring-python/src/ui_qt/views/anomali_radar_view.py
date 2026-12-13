@@ -309,6 +309,24 @@ class AnomaliRadarViewQt(QWidget):
                   harga_map: dict | None = None,
                   konversi_map: dict | None = None,
                   saldo_sistem_map: dict | None = None) -> None:
+        # v3.23.41 CI-2 — FIX (audit B): dataset berganti / kosong saat
+        # worker radar MASIH BERJALAN → hasil worker LAMA (basis dataset
+        # pra-ganti) tidak boleh dipasang. Dulu load_data TIDAK menyentuh
+        # _gen → done() worker lama melihat generasi MASIH cocok →
+        # `self._rows_all = payload["rows"]` MEMASANG baris dataset LAMA:
+        #  - dataset baru KOSONG: baris lama "hidup lagi" setelah
+        #    tabel dibersihkan (jalur empty TIDAK memasang _pending —
+        #    tidak ada recompute penyelamat — basi PERMANEN sampai
+        #    refresh berikutnya);
+        #  - dataset baru terisi: baris lama dipasang SEBELUM pending
+        #    flush (flicker data salah + on_count_cb salah) — parity
+        #    nominal/deviasi load_data yang sudah bump _gen.
+        # Pola pembatalan codebase = gen-based discard (FunctionWorker
+        # tanpa hard-kill; hasil dibuang di done()/on_fail()).
+        if getattr(self, "_busy", False):
+            self._gen = getattr(self, "_gen", 0) + 1   # buang worker lama
+            if not (data is None or data.empty):
+                self._pending = True   # flush recompute dgn dataset baru
         self.data = data
         self.harga_map = harga_map or {}
         self.konversi_map = konversi_map
@@ -571,6 +589,16 @@ class AnomaliRadarViewQt(QWidget):
         def on_fail(msg, _tb):
             self._busy = False
             self._busy_off()
+            # v3.23.41 CI-2 — hasil/error worker basi (dataset berganti
+            # saat worker jalan — gen dibump load_data) dibuang SENYAP:
+            # error compute dataset LAMA tak relevan utk dataset baru
+            # (parity done(); dulu footer "⚠ Gagal" dari run basi ikut
+            # terpasang). Antrean pending tetap di-flush.
+            if _gen != getattr(self, "_gen", 0):
+                if self._pending:
+                    self._pending = False
+                    self._refresh()
+                return
             self._footer.setText(f"⚠ Gagal menghitung radar: {msg}")
             if self._pending:
                 self._pending = False

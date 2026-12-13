@@ -1243,7 +1243,13 @@ class FollowUpStore:
         ``last_save_error`` bila gagal — pola toggle). Return dict::
 
             {"error": None|str, "n_read": int, "n_added": int,
-             "n_skip_dup": int, "n_skip_blank": int, "h": int|None}
+             "n_skip_dup": int, "n_skip_blank": int, "h": int|None,
+             "save_error": None|str}
+
+        v3.23.41 CI-2 — ``save_error`` terisi bila persist followup.json
+        GAGAL (baris baru hanya di memori): pemanggil (view) TIDAK boleh
+        menampilkan status berhasil saat kunci ini berisi (dulu res[
+        "error"] tetap None meski file tidak tertulis).
         """
         res = {"error": None, "n_read": 0, "n_added": 0,
                "n_skip_dup": 0, "n_skip_blank": 0, "h": None}
@@ -1397,6 +1403,10 @@ class FollowUpStore:
                 "— perubahan hanya di memori")
             if self.last_save_error:
                 print(f"[WARNING] followup: {self.last_save_error}")
+            # v3.23.41 CI-2 — FIX (audit D): kegagalan persist ikut hasil
+            # impor — view TIDAK boleh menulis status "✓ berhasil" bila
+            # baris baru hanya hidup di memori (restart menghilangkannya).
+            res["save_error"] = self.last_save_error
         return res
 
 

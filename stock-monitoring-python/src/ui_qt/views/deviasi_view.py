@@ -1099,19 +1099,32 @@ class DeviasiViewQt(QWidget):
             else:
                 lalu_map, lalu_label = {}, None
             pivot = None
+            # v3.23.41 CI-2 — FIX (audit E): epoch ditangkap SEBELUM
+            # compute & dibawa ke put() — invalidasi (clear: kategori
+            # manual / lalu / data baru / set_dataset) di TENGAH compute
+            # membuat put DITOLAK → pivot kategori LAMA tak bisa masuk
+            # kembali ke cache bersama (dulu worker in-flight menimpa
+            # entry yang baru dibersihkan, lalu refresh berikutnya
+            # cache-HIT pivot basi). `eng._cached_pivot` pun hanya
+            # ditulis bila hasil DITERIMA (dipakai _prepare_rows jalur
+            # export/berikutnya — pivot pra-mutasi tak boleh menetap).
+            _pivot_ok = True
             cache = self._shared_cache
             if cache is not None:
                 with cache.lock:
                     pivot = cache.get(data, h, lalu_df)
                     if pivot is None:
+                        _ep = cache.epoch   # tanda generasi compute ini
                         pivot = eng._compute_pivot(data, h, lalu_map,
                                                    lalu_label)
                         if pivot is not None:
-                            cache.put(data, h, pivot, lalu_df)
+                            _pivot_ok = cache.put(data, h, pivot, lalu_df,
+                                                  epoch=_ep)
             else:
                 pivot = eng._compute_pivot(data, h, lalu_map, lalu_label)
-            eng._cached_pivot = pivot
-            eng._cached_h = h
+            if _pivot_ok:
+                eng._cached_pivot = pivot
+                eng._cached_h = h
             out = eng._prepare_rows(st)
             out["_focus_guard"] = {"col_sel": st["col_sel"],
                                    "kategori": st["kategori"],

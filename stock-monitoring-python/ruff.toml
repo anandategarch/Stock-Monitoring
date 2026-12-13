@@ -210,3 +210,12 @@
 # lebar supaya cek melaporkan FAIL dgn detail, bukan crash di tengah
 # suite.
 "test_kategori_stale_v32341.py" = ["BLE001", "S110"]
+
+# test_worker_inflight_v32341.py (regresi CI-2 v3.23.41: worker
+# in-flight kategori manual Nominal/Deviasi/Radar + struktur
+# konsisten/fluktuatif_cells + kunci IO follow-up + status jujur
+# persist + epoch SharedPivotCache) — gaya sama dengan suite regresi
+# lain: harness defensif (bootstrap glvnd opsional + cleanup patch
+# modul/instance + sapu worker best-effort) menangkap Exception lebar
+# supaya cek melaporkan FAIL dgn detail, bukan crash di tengah suite.
+"test_worker_inflight_v32341.py" = ["BLE001", "S110"]

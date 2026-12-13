@@ -30,11 +30,32 @@ class SharedPivotCache:
     tanpa lock kedua thread bisa sama-sama cache-miss → compute dobel +
     entry tertimpa objek berbeda (tes "objek DataFrame sama" gagal
     intermiten). Dengan lock: 1 compute, pemakai kedua dapat objek sama.
+
+    v3.23.41 CI-2 — EPOCH ANTI RE-ENTRY (audit E): invalidasi
+    (``clear``) kini BUMP epoch; ``put`` dari compute yang DIMULAI
+    sebelum bump (epoch basi) DITOLAK. Akar masalah: KategoriManual
+    memutasi kolom KATEGORI append1_df IN-PLACE (objek sama → id()
+    tetap) sehingga kunci (data, h, lalu) TIDAK BISA membedakan pivot
+    pra/pasca mutasi — worker deviasi yang masih berjalan saat
+    ``on_kategori_manual_changed`` membersihkan cache akan menaruh
+    pivot KATEGORI LAMA kembali SETELAH pembersihan (re-entry basi),
+    lalu refresh berikutnya cache-HIT pivot lama itu. Backward-compat:
+    pemanggil tanpa argumen ``epoch`` (jalur Tk sinkron — tanpa worker
+    in-flight) tetap diterima apa adanya.
     """
 
     def __init__(self):
-        self._entry: tuple | None = None   # (data_ref, h, pivot_df, lalu_ref)
+        self._entry: tuple | None = None   # (data_ref, h, pivot_df,
+        #                                    lalu_ref, epoch)
         self.lock = threading.Lock()
+        self._epoch = 0
+
+    @property
+    def epoch(self) -> int:
+        """Generasi cache saat ini (dibaca worker SEBELUM compute;
+        dipakai sbg tanda masuk ``put`` — invalidasi di tengah compute
+        membuat epoch basi → hasil ditolak)."""
+        return self._epoch
 
     def get(self, data, h, lalu=None):
         # v3.9.53 — identitas FILE deviasi (sumber kolom 'Dev. Bulan
@@ -42,17 +63,32 @@ class SharedPivotCache:
         # → otomatis miss → pivot dihitung ulang dgn file baru (entri
         # basi mustahil — tanpa ini pivot (data,h) lama terus di-hit).
         # Default lalu=None = perilaku lama (pemanggil tanpa file).
+        # v3.23.41 CI-2 — + epoch: entri dari generasi lampau tak pernah
+        # disajikan (put menolak epoch basi; clear membuang entri).
         ent = self._entry
         if (ent is not None and ent[0] is data and ent[1] == h
-                and ent[3] is lalu):
+                and ent[3] is lalu and ent[4] == self._epoch):
             return ent[2]
         return None
 
-    def put(self, data, h, pivot, lalu=None):
-        self._entry = (data, h, pivot, lalu)
+    def put(self, data, h, pivot, lalu=None, epoch=None) -> bool:
+        """Simpan entry. Return True bila DITERIMA; False bila ``epoch``
+        basi (invalidasi terjadi SETELAH compute pemanggil dimulai —
+        hasil dibuang, tidak boleh masuk kembali: mencegah hasil
+        kategori lama dari worker in-flight merebut cache pasca
+        ``clear``). Pemanggil tanpa ``epoch`` (jalur Tk sinkron)
+        diterima apa adanya — backward-compat penuh."""
+        if epoch is not None and epoch != self._epoch:
+            return False
+        self._entry = (data, h, pivot, lalu, self._epoch)
+        return True
 
     def clear(self):
+        # v3.23.41 CI-2 — bump epoch: PUT dari worker yang compute-nya
+        # dimulai SEBELUM panggilan ini kini DITOLAK (dulu entry cukup
+        # di-None-kan — worker lama menimpanya kembali dari belakang).
         self._entry = None
+        self._epoch += 1
 
 class SharedTanggalH:
     """State TANGGAL H yang DIBAGI antar tab Deviasi GR & PCS (v3.9).

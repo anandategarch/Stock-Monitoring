@@ -172,11 +172,19 @@ class FollowUpViewQt(QWidget):
     def _refresh(self) -> None:
         store = self.engine.store
         rows = list(store.rows.values())
+        # v3.23.41 CI-2 — FIX (audit D): gagal persist TERLIHAT di tab
+        # ini (parity Tk _consume_store_notes — dulu hanya [WARNING] di
+        # log, jauh dari aksi ✓). Catatan TAMPIL selama flag set (tidak
+        # di-reset di sini: tiap percobaan simpan toggle/clear/impor
+        # meng-update flag — simpan sukses berikutnya otomatis
+        # membersihkan catatan — status jujur, bukan flash sekali).
+        _note = getattr(store, "last_save_error", None)
         if not rows:
             # audit FIX: kartu disembunyikan + label & tombol jujur
             self._card.hide()
             self._empty.show()
-            self._lbl.setText("0 baris.")
+            self._lbl.setText(
+                "0 baris." + (f" · ⚠ {_note}" if _note else ""))
             self._btn_export.setEnabled(False)
             self._btn_clear.setEnabled(False)
             return
@@ -272,7 +280,8 @@ class FollowUpViewQt(QWidget):
         n_res = sum(1 for v in resolved_iid.values() if v)
         self._lbl.setText(
             f"{len(df)} tampil · {n_res} selesai · "
-            f"{len(rows) - n_res} menunggu · total {len(rows)} baris")
+            f"{len(rows) - n_res} menunggu · total {len(rows)} baris"
+            + (f" · ⚠ {_note}" if _note else ""))
 
     def _refresh_date_headings(self, rows) -> None:
         h_ref = None
@@ -290,8 +299,56 @@ class FollowUpViewQt(QWidget):
         else:
             model.set_header_map({})
 
+    # ------------------------------------------------------------
+    # v3.23.41 CI-2 — FIX (audit C): kunci IO follow-up. Attr _worker
+    # DIPAKAI BERSAMA export & impor (guard trigger-ganda lama) — kunci
+    # ini kini juga melindungi CHECKBOX ✓ dan tombol Kosongkan dari
+    # mutasi store bersamaan saat worker IO masih berjalan.
+    # ------------------------------------------------------------
+    def _io_busy(self) -> bool:
+        """Apakah pekerjaan export/impor masih berjalan? (cek liveness —
+        RuntimeError = objek QThread sudah deleteLater = selesai; attr
+        tak pernah dikosongkan setelah selesai — pola audit _on_export)."""
+        _w = self._worker
+        if _w is None:
+            return False
+        try:
+            return bool(_w.isRunning())
+        except RuntimeError:
+            return False
+
+    def _io_ui_lock(self) -> None:
+        """Nonaktifkan tombol mutasi daftar saat IO worker jalan
+        (afordansi visual; jalur kebenaran tetap guard ``_io_busy`` di
+        tiap handler — CTA empty-state / keyboard tetap terlindungi)."""
+        self._btn_clear.setEnabled(False)
+        self._btn_import.setEnabled(False)
+        self._btn_export.setEnabled(False)
+
+    def _io_ui_unlock(self) -> None:
+        """Pulihkan tombol sesuai state store (mirror _refresh:
+        Kosongkan/Export hanya aktif saat ada baris)."""
+        _has = bool(self.engine.store.rows)
+        self._btn_clear.setEnabled(_has)
+        self._btn_export.setEnabled(_has)
+        self._btn_import.setEnabled(True)
+
     def _on_check_toggled(self, row: int, checked: bool, _k) -> None:
         """Lepas ✓ di sini = keluarkan dari daftar (parity Tk)."""
+        # v3.23.41 CI-2 — FIX (audit C): impor/export berjalan = store
+        # sedang dibaca/dimutasi DI THREAD WORKER (import_xlsx merge
+        # rows; export_xlsx iterasi rows.values()) — toggle ✓ dari
+        # thread UI di tengah itu = mutasi bersamaan: uncheck bisa
+        # tertimpa merge impor, export bisa crash "dictionary changed
+        # size during iteration". Centang DITOLAK + sel dikembalikan
+        # ke keadaan semula (set_check_state TIDAK memancarkan
+        # check_toggled — aman dari rekursi).
+        if self._io_busy():
+            self._table.model_().set_check_state(row, not checked)
+            self.ctx.set_status(
+                "⏳ Tunggu impor/export Follow Up selesai — centang "
+                "ditunda.", "info")
+            return
         model = self._table.model_()
         df = model.dataframe
         if df.empty or "__fp" not in df.columns:
@@ -415,11 +472,13 @@ class FollowUpViewQt(QWidget):
                     "path": path}
 
         def done(res):
+            self._io_ui_unlock()
             self.ctx.log(f"☑ Follow Up export: {res['msg']}")
             self.ctx.set_status(f"✓ Export Follow Up: {res['msg']}",
                                 "done")
 
         def on_fail(msg, _tb):
+            self._io_ui_unlock()
             self.ctx.log(f"⚠ Export Follow Up gagal: {msg}")
             self.ctx.set_status(f"⚠ Export gagal: {msg}", "error")
 
@@ -428,6 +487,7 @@ class FollowUpViewQt(QWidget):
         self._worker.done.connect(done)
         self._worker.failed.connect(on_fail)
         self._worker.finished.connect(self._worker.deleteLater)
+        self._io_ui_lock()
         self._worker.start()
 
     def _on_import(self) -> None:
@@ -456,6 +516,7 @@ class FollowUpViewQt(QWidget):
             return store.import_xlsx(path)
 
         def done(result):
+            self._io_ui_unlock()
             # AUDIT FIX: kunci hasil BENAR + cek error + notify_changed
             if not isinstance(result, dict):
                 warn_box(self, "Impor", "Hasil impor tidak dikenali.")
@@ -470,6 +531,27 @@ class FollowUpViewQt(QWidget):
             n_blank = result.get("n_skip_blank", 0)
             n_read = result.get("n_read", 0)
             store.notify_changed()   # refresh tabel + badge (main thread)
+            # v3.23.41 CI-2 — FIX (audit D): JANGAN tampilkan status
+            # berhasil bila PENYIMPANAN followup.json GAGAL (baris baru
+            # hanya hidup di memori — hilang saat aplikasi ditutup).
+            # save_error diisi import_xlsx saat self.save() gagal (dulu
+            # res["error"] tetap None → status "✓ Impor N baris"
+            # padahal file tidak tertulis — status menyesatkan).
+            save_err = result.get("save_error")
+            if save_err:
+                self.ctx.log(
+                    f"⚠ Follow Up impor: +{n_add} baru MASUK MEMORI, "
+                    f"tetapi gagal disimpan: {save_err}")
+                warn_box(
+                    self, "Impor",
+                    f"{n_add} baris masuk daftar (di memori), TETAPI "
+                    f"gagal disimpan ke followup.json:\n{save_err}\n\n"
+                    "Perubahan hilang bila aplikasi ditutup — cek disk "
+                    "/ file terkunci, lalu ulangi impor.")
+                self.ctx.set_status(
+                    f"⚠ Impor {n_add} baris KE MEMORI — gagal "
+                    f"disimpan: {save_err}", "error")
+                return
             self.ctx.log(
                 f"☑ Follow Up impor: +{n_add} baru · {n_dup} duplikat "
                 f"dilewati · {n_blank} kosong · {n_read} baris dibaca")
@@ -478,6 +560,7 @@ class FollowUpViewQt(QWidget):
                 f"({n_dup} duplikat, {n_blank} kosong)", "done")
 
         def on_fail(msg, _tb):
+            self._io_ui_unlock()
             self.ctx.log(f"⚠ Impor Follow Up gagal: {msg}")
             self.ctx.set_status(f"⚠ Impor gagal: {msg}", "error")
 
@@ -486,9 +569,20 @@ class FollowUpViewQt(QWidget):
         self._worker.done.connect(done)
         self._worker.failed.connect(on_fail)
         self._worker.finished.connect(self._worker.deleteLater)
+        self._io_ui_lock()
         self._worker.start()
 
     def _on_clear(self) -> None:
+        # v3.23.41 CI-2 — FIX (audit C): blok Kosongkan saat impor/export
+        # berjalan (parity guard trigger-ganda _on_export/_on_import):
+        # clear() mengosongkan store DI TENGAH pembacaan/merge worker →
+        # hasil impor hilang tertimpa / export crash "dictionary changed
+        # size during iteration".
+        if self._io_busy():
+            info_box(self, "Kosongkan",
+                     "Pekerjaan export/impor masih berjalan — tunggu "
+                     "selesai dulu sebelum mengosongkan daftar.")
+            return
         store = self.engine.store
         if not store.rows:
             return
@@ -499,4 +593,14 @@ class FollowUpViewQt(QWidget):
                 "impor bila ada file export)."):
             return
         store.clear()
-        self.ctx.set_status("Daftar Follow Up dikosongkan", "info")
+        # v3.23.41 CI-2 — FIX (audit D): jangan klaim sukses bila persist
+        # GAGAL (file terkunci/disk penuh — perubahan hanya di memori;
+        # restart mengembalikan daftar lama). Catatan ⚠ juga tampil di
+        # label kartu via _refresh (notify_changed dari clear()).
+        _err = getattr(store, "last_save_error", None)
+        if _err:
+            self.ctx.set_status(
+                f"⚠ Daftar dikosongkan di MEMORI, tetapi gagal "
+                f"disimpan: {_err}", "error")
+        else:
+            self.ctx.set_status("Daftar Follow Up dikosongkan", "info")
