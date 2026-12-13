@@ -333,6 +333,11 @@ class NominalViewQt(QWidget):
         self.saldo_sistem_map = saldo_sistem_map or {}
         self.rincian_po_df = rincian_po_df
         self._gen = getattr(self, "_gen", 0) + 1   # invalidasi in-flight
+        # v3.23.40 — invalidasi cache fast-path ⧩ (data/peta baru —
+        # id berubah, tapi cabut eksplisit supaya tak pernah dipakai
+        # lintas dataset).
+        self._last_payload = None
+        self._last_sig = None
         # v3.23.5 — AUDIT FIX 1-g#4: invalidasi cache saldo-minus saat
         # data baru (parity Tk saldo_minus_view.load_data — dulu cache
         # id(data) bertahan: 2+ run pipeline saat tab tersembunyi bisa
@@ -385,7 +390,14 @@ class NominalViewQt(QWidget):
         self.ctx.defer_heavy(self._on_data_ready_now)
 
     def _on_data_ready_now(self, force: bool = False) -> None:
-        if self.ctx.append1_df is not None:
+        # v3.23.40 — GUARD IDENTITAS DATASET (pola deviasi v3.23.38):
+        # dataset yang SUDAH dimuat view ini TIDAK dimuat ulang —
+        # menutup race double-compute closure kembar antrean defer
+        # (compute 2× dataset sama + reset ⧩ user). Run baru selalu
+        # membuat objek DataFrame baru.
+        if self.ctx.append1_df is not None and (
+                self.data is None
+                or self.data is not self.ctx.append1_df):
             # v3.23.38 — LAZY TABS: view tersembunyi TIDAK compute —
             # tandai _pending_load; on_shown (tab dibuka) memuat dgn
             # dataset TERBARU.
@@ -490,11 +502,103 @@ class NominalViewQt(QWidget):
         self._refresh()
 
     # ------------------------------------------------------------
+    # v3.23.40 — AUDIT PERF P1: fast-path ⧩ Per Resto (t1)
+    # ------------------------------------------------------------
+    def _compute_sig(self, h, kategori, ss_mode):
+        """Sidik jari SEMUA input yang menentukan hasil _compute_resto
+        + noharga + minus + pairs (identitas objek data/peta + nilai
+        kontrol). Bila sig sama dgn compute sukses terakhir, klik ⧩ t1
+        cukup menjalankan ulang _prepare_rows (filter) — engine TIDAK
+        dihitung ulang."""
+        return (id(self.data), id(self.harga_map),
+                id(self.konversi_map), id(self.saldo_sistem_map),
+                id(self.rincian_po_df), h, kategori, ss_mode,
+                id(self.ctx.lalu_file_df))
+
+    def _refresh_fast(self, sig) -> None:
+        """Fast-path ⧩ t1: input engine identik (sig sama) → hasil
+        _compute_resto/_noharga_df/minus/pairs_df TIDAK berubah. Jalankan
+        ulang HANYA _prepare_rows (filter ⧩ + items + status t1) di
+        worker; t2/t3 TIDAK dirender ulang (input & filter ⧩ mereka
+        tak berubah — state tabel sudah benar). Semua guard parity
+        jalur penuh: gen-check + pending-flush + busy-gate."""
+        self._busy = True
+        self._busy_on()
+        self._gen = getattr(self, "_gen", 0) + 1
+        gen = self._gen
+        eng = self._eng
+        h = self.ctx.shared_h.h
+        last = self._last_payload
+        col_sel1 = {c: s for c, s in self._col_sel1.items()
+                    if s is not None}
+        self._lbl_h.setText(f"TANGGAL H = {h} (atur di 📦 Deviasi GR)")
+
+        def work():
+            payload = eng._prepare_rows(
+                last["result_raw"], {"col_sel": col_sel1}, h)
+            payload["result_raw"] = last["result_raw"]
+            payload["noharga_df"] = last.get("noharga_df")
+            payload["minus"] = last.get("minus")
+            payload["pairs_df"] = last.get("pairs_df")
+            return payload
+
+        def done(payload):
+            if gen != getattr(self, "_gen", 0):
+                self._busy = False
+                self._busy_off()
+                if self._pending:
+                    self._pending = False
+                    self._refresh()
+                return
+            self._busy = False
+            self._busy_off()
+            self._last_payload = payload
+            self._last_sig = sig
+            self._render_resto(payload)
+            if self._pending:
+                self._pending = False
+                self._refresh()
+
+        def on_fail(msg, _tb):
+            self._busy = False
+            self._busy_off()
+            _LOG.error("fast-path nominal gagal: %s", msg,
+                       exc_info=True)
+            self._foot1.setText(f"⚠ Gagal menghitung nominal: {msg}")
+            if self._pending:
+                self._pending = False
+                self._refresh()
+
+        from ..workers import FunctionWorker
+        self._worker = FunctionWorker(work, parent=self)
+        self._worker.done.connect(done)
+        self._worker.failed.connect(on_fail)
+        self._worker.finished.connect(self._worker.deleteLater)
+        self._worker.start()
+
+    # ------------------------------------------------------------
     def _refresh(self) -> None:
         if self._busy:
             self._pending = True
             return
         if self.data is None or self.data.empty:
+            return
+        # v3.23.40 — AUDIT PERF P1: FAST-PATH ⧩ Per Resto. Klik ⧩ t1
+        # dulu menjalankan ULANG seluruh engine (agregasi 300-900k
+        # baris + noharga global + merge lalu + compute minus ≈ 1,5-4 s
+        # spinner + busy-gate menahan tab lain) padahal result mentah
+        # sudah tersimpan di _t1_result & col_sel hanya dipakai
+        # _prepare_rows. Bila sig input engine identik dgn compute
+        # sukses terakhir → jalankan fast-path (hanya _prepare_rows).
+        _h0 = self.ctx.shared_h.h
+        _kat0 = self._cb_kategori.currentData()
+        _ss0 = self.ctx.shared_saldo_mode.mode
+        _sig0 = self._compute_sig(_h0, _kat0, _ss0)
+        if (getattr(self, "_last_payload", None) is not None
+                and getattr(self, "_last_sig", None) == _sig0
+                and getattr(self, "_eng", None) is not None
+                and self._last_payload.get("result_raw") is not None):
+            self._refresh_fast(_sig0)
             return
         self._busy = True
         # v3.23.20 — indikator lokal ON (hilang di SEMUA jalur akhir:
@@ -550,6 +654,12 @@ class NominalViewQt(QWidget):
                 return
             self._busy = False
             self._busy_off()
+            # v3.23.40 — simpan payload+sig utk fast-path ⧩ t1 (sig
+            # diambil saat compute MULAI — perubahan state selama run
+            # (H/kategori/mode/lalu) membuat sig berikutnya ≠ → jalur
+            # penuh, cache tak pernah dipakai basi).
+            self._last_payload = payload
+            self._last_sig = _sig0
             self._render_resto(payload)
             self._render_noharga(payload.get("noharga_df"))
             self._render_minus(payload.get("minus"))
@@ -807,15 +917,22 @@ class NominalViewQt(QWidget):
             hl[(str(iid), str(col))] = ("#92400e", "#fef3c7", False)
         model.set_highlight_cells(hl)
 
+        # v3.23.40 — AUDIT PERF P0: set konsisten/fluktuatif dibangun
+        # SEKALI di luar closure (dulu di DALAM _row_colors → dibangun
+        # ulang per baris via _row_colors_cached = O(n×m) hash-set ≈
+        # 3-10 s freeze paint pertama tab Saldo Sistem Minus @ ribuan
+        # baris — penyumbang utama nominal activate ±4 s di bench 900k).
+        # Nilai & urutan hasil PERSIS: keanggotaan set identik.
+        _kons_ids = {str(i) for i, _c in
+                     (payload or {}).get("konsisten_cells", []) or []}
+        _fluk_ids = {str(i) for i, _c in
+                     (payload or {}).get("fluktuatif_cells", []) or []}
+
         def _row_colors(rec: dict):
             iid = str(rec.get("__iid", ""))
-            kons = {str(i) for i, _c in
-                    (payload or {}).get("konsisten_cells", []) or []}
-            fluk = {str(i) for i, _c in
-                    (payload or {}).get("fluktuatif_cells", []) or []}
-            if iid in kons:
+            if iid in _kons_ids:
                 return ("#991b1b", None, False)
-            if iid in fluk:
+            if iid in _fluk_ids:
                 return ("#b45309", None, False)
             return (None, None, False)
 

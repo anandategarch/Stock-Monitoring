@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.39"  # v3.23.39 — CI FIX (2a-03): statusbar badge anti-clip lintas font-metrics — pady tetap mengunci kavitas 18px (margin 0px vs reqheight font(9)); substitusi "times" di runner bergeser (image update) → linespace ≥15px → reqh 19>18 → badge ter-clip 1px (deterministik 2×). Kini fill="y": label mengisi kavitas penuh 32px — robust fontconfig apa pun; visual identik (lihat CHANGELOG v3.23.39).
+APP_VERSION = "3.23.40"  # v3.23.40 — AUDIT PERF LANJUTAN: 9 fix P0-P3 (row_colors O(n²), share hitung_nominal_pairs + memo lookup harga, fast-path ⧩ nominal t1 23×, guard identitas dataset 5 view anti double-compute, radar kategori vektor, com_gap_map vektor −20% buka tab deviasi, kunci sort unique-first, minus-scan followup vektor; retensi wrap-cache dicoba & digugurkan — RAM menang). Zero regression: parity 110/0 + engine 23/0 + seluruh suite 0 FAIL + probe golden fast-path IDENTIK (lihat docs/PERF_AUDIT_v3.23.40.md).

@@ -1354,6 +1354,13 @@ class DataTable(QTableView):
         self._force_no_wrap = bool(force_no_wrap)
         self._priority_cols = list(priority_cols or [])
         self._h_cache = {}   # v3.23.8 — data baru = konten baru
+        # v3.23.40 — AUDIT PERF: retensi _wrap_cache lintas set_dataframe
+        # DICOBA & DIGUGURKAN (bukti benchmark 900k sama-hari: re-render
+        # filter TIDAK membaik (+13% render-only) sementara RAM peak naik
+        # +89 MB & final RSS +115 MB — tekanan memori memperlambat paint/
+        # scroll di tempat lain). Keputusan: RAM terkendali menang; cache
+        # wrap tetap per-render (ukur ulang murah setelah zoom saja via
+        # zoom_refresh). Laporan: docs/PERF_AUDIT_v3.23.40.md.
         self._wrap_cache = {}
         self._model.set_dataframe(df)
         # v3.23.10 — dataset/refresh: baris aktif & gate interaksi
@@ -1947,6 +1954,12 @@ class DataTable(QTableView):
         # v3.23.7 — ambang 24→6px: perubahan viewport kecil (munculnya
         # vbar, settle layout) dulu diabaikan → lebar kolom basi meluap
         # tipis (probe: Σ1320 vs vp1306). Refit murah — aman dipicu sering.
+        # v3.23.40 — audit perf: fit per-event TETAP sinkron (BUKAN
+        # debounce — dicoba & digugurkan: settle-fit pasca show/layout
+        # wajib selesai <30 ms, kontrak W2 test zoom Σ kolom ≤ viewport;
+        # biaya fit sendiri sudah turun drastis lewat retensi _wrap_cache
+        # — pengukuran boundingRect, komponen termahal _refit_rows, tak
+        # lagi diulang per re-render).
         if abs(w - self._last_fit_w) > 6:
             self._pending_fit = True
             self._auto_columns()

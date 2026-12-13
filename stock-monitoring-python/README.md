@@ -4,7 +4,7 @@ Aplikasi desktop untuk monitoring stok resto. Porting pipeline Power Query M (1.
 
 > **UI PRODUKSI = PySide6** (sejak v3.22.0): `MULAI.bat` → `pythonw -m src.ui_qt`; build EXE PyInstaller entry Qt. **UI Tkinter lama tetap hidup HANYA sebagai referensi pengujian regresi** (`python -m src.ui`) — bukan jalur produksi.
 >
-> **Versi terkini: v3.23.39** — riwayat lengkap: [CHANGELOG.md](CHANGELOG.md)
+> **Versi terkini: v3.23.40** — riwayat lengkap: [CHANGELOG.md](CHANGELOG.md)
 
 ## Fitur Utama
 
@@ -214,6 +214,7 @@ File runtime pengguna (`config.json`, `settings.json`, `followup.json`) hidup SA
 Versi kanonik: `APP_VERSION` di `src/version.py` (netral — dibaca UI Qt, pipeline, dan stamping EXE). Riwayat lengkap per-commit: `git log --oneline` atau [CHANGELOG.md](CHANGELOG.md).
 
 - **v3.23.38 — LAZY TABS**: tab non-aktif menunda muat sampai dibuka — settle pasca-pipeline @900k 12.55→1.52s (8,3× · −88%), peak RSS −10%, final RSS −20%, perpindahan tab tetap ~0.02s; hasil per view IDENTIK (zero logic change, paritas full-suite 0 FAIL).
+- **v3.23.40 — AUDIT PERF LANJUTAN (9 FIX P0-P3)**: fast-path ⧩ Nominal Per Resto 23× (0,897→0,039 s, render identik) · buka tab Deviasi −20% (com_gap_map vektor, output identik) · guard identitas dataset 5 view anti double-compute · radar kategori vektor · kunci sort unique-first · minus-scan followup vektor · row_colors minus O(n²) diangkat · share hitung_nominal_pairs + memo harga · retensi wrap-cache & throttle resize dicoba-digugurkan (RAM menang). Zero regression: parity 110/0 + engine 23/0 + suite penuh 0 FAIL (lihat docs/PERF_AUDIT_v3.23.40.md).
 - **v3.23.39 — CI FIX (2a-03)**: statusbar badge anti-clip lintas font-metrics — pady tetap (kavitas 18px, margin 0) → fill=y (kavitas penuh 32px); visual identik @100%, robust fontconfig runner apa pun.
 
 ## Lisensi

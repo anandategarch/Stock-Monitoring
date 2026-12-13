@@ -91,6 +91,25 @@ def _kategori_match(val: str, sel) -> bool:
     return bool(m.iloc[0])
 
 
+def _kategori_filter_rows(rows: list, sel) -> list:
+    """v3.23.40 — AUDIT PERF P1: filter kategori atas DAFTAR baris
+    radar dgn SATU panggilan kategori_match_mask (dulu _kategori_match
+    per baris = pd.Series([val]) + pipeline mask penuh × n baris ≈
+    30-80 µs/baris → 100-200 ms freeze main-thread @ ribuan anomali
+    per klik kategori/⧩/buka popup). kategori_match_mask ELEMENTWISE
+    (mask[i] hanya fungsi kat[i] & sel) → hasil keanggotaan per baris
+    IDENTIK dgn jalur skalar."""
+    if not sel or not rows:
+        return rows
+    vals = pd.Series([r.get("kategori", "") for r in rows],
+                     dtype=object)
+    m = kategori_match_mask(vals, sel)
+    if m is None:
+        return rows
+    mask = m.to_numpy(dtype=bool)
+    return [r for r, keep in zip(rows, mask) if keep]
+
+
 def _rasio_heat(v) -> str | None:
     """Heat sel Rasio 3 bucket (parity Tk ×2/×4/×8).
 
@@ -318,7 +337,12 @@ class AnomaliRadarViewQt(QWidget):
         self.ctx.defer_heavy(self._on_data_ready_now)
 
     def _on_data_ready_now(self, force: bool = False) -> None:
-        if self.ctx.append1_df is not None:
+        # v3.23.40 — GUARD IDENTITAS DATASET (pola deviasi v3.23.38):
+        # dataset yang SUDAH dimuat TIDAK dimuat ulang (menutup race
+        # double-compute closure kembar antrean defer).
+        if self.ctx.append1_df is not None and (
+                self.data is None
+                or self.data is not self.ctx.append1_df):
             # v3.23.38 — LAZY TABS: view tersembunyi TIDAK compute —
             # tandai _pending_load; on_shown (tab dibuka) memuat dgn
             # dataset TERBARU (badge jumlah menyusul saat itu).
@@ -443,9 +467,7 @@ class AnomaliRadarViewQt(QWidget):
             return None
         rows = self._rows_all
         if self._kategori_sel:
-            rows = [r for r in rows
-                    if _kategori_match(r.get("kategori", ""),
-                                       self._kategori_sel)]
+            rows = _kategori_filter_rows(rows, self._kategori_sel)
         for c, sel in self._col_sel.items():
             if c == col or sel is None:
                 continue
@@ -545,9 +567,9 @@ class AnomaliRadarViewQt(QWidget):
     def _apply_filters(self) -> None:
         rows = self._rows_all
         if self._kategori_sel:
-            rows = [r for r in rows
-                    if _kategori_match(r.get("kategori", ""),
-                                       self._kategori_sel)]
+            # v3.23.40 — SATU kategori_match_mask utk semua baris (dulu
+            # per-baris — lihat _kategori_filter_rows)
+            rows = _kategori_filter_rows(rows, self._kategori_sel)
         for col, sel in self._col_sel.items():
             if sel is not None:
                 rows = [r for r in rows

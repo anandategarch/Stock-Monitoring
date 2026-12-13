@@ -213,7 +213,12 @@ class RincianPoViewQt(QWidget):
         self.ctx.defer_heavy(self._on_data_ready_now)
 
     def _on_data_ready_now(self, force: bool = False) -> None:
-        if self.ctx.rincian_po_df is not None:
+        # v3.23.40 — GUARD IDENTITAS DATASET (pola deviasi v3.23.38):
+        # dataset yang SUDAH dimuat TIDAK dimuat ulang (menutup race
+        # double-compute closure kembar antrean defer).
+        if self.ctx.rincian_po_df is not None and (
+                self.engine.data is None
+                or self.engine.data is not self.ctx.rincian_po_df):
             # v3.23.38 — LAZY TABS: view tersembunyi TIDAK compute —
             # tandai _pending_load; on_shown (tab dibuka) memuat dgn
             # dataset TERBARU.

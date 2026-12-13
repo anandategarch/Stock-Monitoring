@@ -377,7 +377,15 @@ class InSelisihViewQt(QWidget):
         self.ctx.defer_heavy(self._on_data_ready_now)
 
     def _on_data_ready_now(self, force: bool = False) -> None:
-        if self.ctx.append1_df is not None or self.ctx.audit_result:
+        # v3.23.40 — GUARD IDENTITAS DATASET (pola deviasi v3.23.38):
+        # dataset yang SUDAH dimuat TIDAK dimuat ulang (menutup race
+        # double-compute closure kembar antrean defer). Ketiga input
+        # (append1/in_detail/audit_result) selalu berganti bersama
+        # per run — cukup cek ketiganya by-identity.
+        if (self.ctx.append1_df is not None or self.ctx.audit_result) and (
+                self.engine.data is not self.ctx.append1_df
+                or self.engine.in_detail is not self.ctx.in_detail_df
+                or self.engine.audit_result is not self.ctx.audit_result):
             # v3.23.38 — LAZY TABS: view tersembunyi TIDAK compute —
             # tandai _pending_load; on_shown (tab dibuka) memuat dgn
             # dataset TERBARU.

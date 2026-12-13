@@ -217,17 +217,38 @@ class FollowUpViewQt(QWidget):
 
         hl = {}
         from ..shared import parse_num_id
-        for col in _FU_NUM_COLS:
-            if col not in df.columns:
-                continue
-            for r in range(len(df)):
+        # v3.23.40 — AUDIT PERF P2: minus-merah per KOLOM vektor
+        # (dulu PER SEL: 2× list.index + 2× iat + parse_num_id —
+        # ±33 kolom × n baris ≈ 33k parse + 66k list.index per refresh
+        # @ 500 baris followup, main thread). Semantik PERSIS: sel
+        # di-highlight iff parse_num_id(v) SUKSES dan < 0 (None /
+        # exception = tanpa highlight — mirror try/except lama).
+        def _neg(v) -> bool:
+            try:
+                n = parse_num_id(v)
+                return n is not None and n < 0
+            except Exception:
+                return False
+
+        if len(df):
+            from src.pipeline.helpers import map_unique
+            _iids = df["__iid"].astype(str).to_numpy() \
+                if "__iid" in df.columns else None
+            for col in _FU_NUM_COLS:
+                if col not in df.columns:
+                    continue
                 try:
-                    if parse_num_id(df.iat[r, list(df.columns).index(
-                            col)]) < 0:
-                        hl[(str(df.iat[r, list(df.columns).index(
-                            "__iid")]), col)] = (None, NEG_FG, False)
-                except Exception:
-                    pass
+                    mask = map_unique(df[col], _neg).to_numpy(dtype=bool)
+                except Exception:  # noqa: S112 — best-effort kolom (parity
+                    # gaya defensif ui_qt): kolom bermasalah di-skip tanpa
+                    # menggugurkan highlight kolom lain.
+                    continue
+                if not mask.any():
+                    continue
+                if _iids is None:
+                    continue
+                for iid in _iids[mask]:
+                    hl[(str(iid), col)] = (None, NEG_FG, False)
         model.set_highlight_cells(hl)
 
         # filter ⧩ lokal

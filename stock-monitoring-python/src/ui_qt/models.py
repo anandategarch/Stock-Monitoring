@@ -29,6 +29,11 @@ import pandas as pd
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
 from PySide6.QtGui import QColor, QFont
 
+# v3.23.40 — AUDIT PERF P2: unique-first twin .map utk kunci sort —
+# parser hanya dijalankan utk nilai UNIK (bukti identik per-elemen:
+# test_perf_parity §6; semua parser sort murni fungsi nilai).
+from src.pipeline.helpers import map_unique
+
 from .shared import fmt_id, parse_num_id
 from .theme import (
     ACTIVE_ROW_BG,
@@ -1036,7 +1041,16 @@ class StockDataFrameModel(QAbstractTableModel):
                         return bool(v)
                     return str(v).strip() == "☑"
 
-                key = col.map(_chk_key)
+                # v3.23.40 — unique-first (dulu .map Python per baris
+                # tiap klik sort). _chk_key SELALU mengembalikan bool →
+                # .map asli meng-infer dtype bool; map_unique mengembalikan
+                # object → astype(bool) supaya sort_values perilaku
+                # identik (bool dtype, tanpa na_position effect).
+                key = map_unique(col, _chk_key)
+                try:
+                    key = key.astype(bool)
+                except (TypeError, ValueError):
+                    pass
             elif name in self._sort_key_cols and \
                     self._sort_key_cols[name] in self._df.columns:
                 # v3.23.5 — kunci sort dari kolom bantu (CEK raw text)
@@ -1044,13 +1058,19 @@ class StockDataFrameModel(QAbstractTableModel):
                     self._sort_key_cols[name]].astype(str).str.lower()
             elif name in self._sort_parsers:
                 # Parser custom (kronologi '25\u2022' / rasio '\u00d72,5')
-                key = col.astype(str).map(self._sort_parsers[name])
+                # v3.23.40 — unique-first (dulu astype(str).map Python per
+                # baris tiap klik sort — tabel besar 200-500 ms)
+                key = map_unique(col.astype(str),
+                                 self._sort_parsers[name])
             elif name in self._numeric_cols:
                 # Kolom string terformat numerik (payload Tk) — parser ID
                 if self._is_numeric_value(next(iter(col), None)):
                     key = pd.to_numeric(col, errors="coerce")
                 else:
-                    key = col.astype(str).map(parse_num_id)
+                    # v3.23.40 — unique-first (dulu .map(parse_num_id)
+                    # Python per baris tiap klik sort; parse_num_id murni
+                    # — bukti parity test_perf_parity §6)
+                    key = map_unique(col.astype(str), parse_num_id)
             elif self._is_numeric_col(column):
                 key = pd.to_numeric(col, errors="coerce")
             else:

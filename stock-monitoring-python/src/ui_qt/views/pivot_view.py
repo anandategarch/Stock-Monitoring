@@ -399,7 +399,16 @@ class PivotViewQt(QWidget):
         self.ctx.defer_heavy(self._on_data_ready_now)
 
     def _on_data_ready_now(self, force: bool = False) -> None:
-        if self.ctx.append1_df is not None:
+        # v3.23.40 — GUARD IDENTITAS DATASET (pola deviasi v3.23.38):
+        # dataset yang SUDAH dimuat view ini (objek identik) TIDAK dimuat
+        # ulang — menutup race double-compute closure kembar antrean
+        # defer (data_ready run berikutnya saat antrean belum kosong:
+        # closure lama + baru sama-sama memuat dataset TERBARU → compute
+        # 2× + reset ⧩ user). Run baru selalu membuat DataFrame baru →
+        # identitas objek = penanda dataset baru yang andal.
+        if self.ctx.append1_df is not None and (
+                self.engine.data is None
+                or self.engine.data is not self.ctx.append1_df):
             # v3.23.38 — LAZY TABS: view tersembunyi (tab belum dibuka)
             # TIDAK compute sekarang — tandai _pending_load; on_shown
             # (tab pertama dibuka) memuat dgn dataset TERBARU. Tab yang

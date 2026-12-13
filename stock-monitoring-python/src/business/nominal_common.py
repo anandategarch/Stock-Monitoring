@@ -518,6 +518,13 @@ def hitung_nominal_pairs(data: pd.DataFrame | None, h: int,
     harga_vals = []
     harga_disp = []
     nominal_vals = []
+    # v3.23.40 — AUDIT PERF P1: memo lookup per kunci (barang,
+    # satuan-rekap) unik — lookup_harga_pair MURNI (dict + normalisasi,
+    # tanpa mutasi) & barang sama berulang lintas ±30 resto → dulu
+    # regex norm_barang_harga_key + hingga 4× lookup_rasio per BARIS.
+    # Hasil PERSIS: fungsi murni, kunci memo lengkap; cabang qty-0
+    # tetap diperiksa per-baris SEBELUM lookup (tak menyentuh memo).
+    _lkp_memo: dict = {}
     for _, r in grouped.iterrows():
         b = str(r["Nama Barang"]).strip()
         sat_rekap = norm_sat(r["Satuan"])
@@ -532,8 +539,12 @@ def hitung_nominal_pairs(data: pd.DataFrame | None, h: int,
             harga_disp.append("-")
             nominal_vals.append(0.0)
             continue
-        harga, label, _bintang = lookup_harga_pair(
-            harga_map, konversi_map, b, sat_rekap)
+        _mk = (b, sat_rekap)
+        _hit = _lkp_memo.get(_mk)
+        if _hit is None:
+            _hit = lookup_harga_pair(harga_map, konversi_map, b, sat_rekap)
+            _lkp_memo[_mk] = _hit
+        harga, label, _bintang = _hit
         if harga is not None:
             nom = harga * float(r["Qty Deviasi"])
             harga_disp.append(f"{fmt_harga_id(harga)} {label}")
@@ -627,7 +638,8 @@ def pasangan_tanpa_harga_global(
         konversi_map: dict | None,
         saldo_sistem_map: dict | None = None,
         saldo_sistem_mode: str = "4217",
-        deviasi_only: bool = False) -> pd.DataFrame:
+        deviasi_only: bool = False,
+        pairs: pd.DataFrame | None = None) -> pd.DataFrame:
     """v3.9.63 — frame barang TANPA HARGA GLOBAL (ANAK TAB 'Tanpa Harga'
     tab 🧮 Nominal Deviasi; user: "barang yang tidak ada harga nya
     sesuai kategori yang difilter ... dan itu buat anak tab baru di
@@ -643,11 +655,19 @@ def pasangan_tanpa_harga_global(
     non-deviasi dikecualikan — jumlahnya di attrs hasil).
     v3.11.59 — FIX (bug 1): saldo_sistem_mode diteruskan ke
     hitung_nominal_pairs (mode "pivot" → TANPA override 42.17 — anak
-    tab harus konsisten dgn tabel utama & tab 📦/🧩)."""
-    pairs = hitung_nominal_pairs(data, h, harga_map, konversi_map,
-                                  saldo_sistem_map,
-                                  saldo_sistem_mode=saldo_sistem_mode,
-                                  deviasi_only=deviasi_only)
+    tab harus konsisten dgn tabel utama & tab 📦/🧩).
+    v3.23.40 — AUDIT PERF P1: param ``pairs`` opsional = hasil
+    hitung_nominal_pairs YANG SUDAH DIHITUNG pemanggil dgn argumen
+    identik (data/h/harga/konversi/saldo/mode/deviasi_only sama —
+    dipakai _compute_resto utk berbagi dgn agregasi_nominal_per_resto
+    saat tanpa filter kategori). None = hitung sendiri (perilaku
+    lama utuh). Konsumen TIDAK memutasi frame input (copy di jalur
+    hasil)."""
+    if pairs is None:
+        pairs = hitung_nominal_pairs(data, h, harga_map, konversi_map,
+                                      saldo_sistem_map,
+                                      saldo_sistem_mode=saldo_sistem_mode,
+                                      deviasi_only=deviasi_only)
     _nd = pairs.attrs.get("deviasi_only_dropped") if pairs is not None \
         else None
     if pairs is None or pairs.empty or "Nominal" not in pairs.columns:
@@ -674,7 +694,8 @@ def agregasi_nominal_per_resto(data: pd.DataFrame | None, h: int,
                                konversi_map: dict | None,
                                saldo_sistem_map: dict | None = None,
                                saldo_sistem_mode: str = "4217",
-                               deviasi_only: bool = False) -> tuple:
+                               deviasi_only: bool = False,
+                               pairs: pd.DataFrame | None = None) -> tuple:
     """→ (frame_per_resto, frame_pasangan).
 
     frame_per_resto: [Resto, N Barang, Tanpa Harga, Nominal Deviasi,
@@ -694,11 +715,16 @@ def agregasi_nominal_per_resto(data: pd.DataFrame | None, h: int,
     📦/🧩) + peta 42.17 terisi → TANPA override (Qty = 3.DEVIASI apa
     adanya; dulu peta selalu menimpa tanpa cek mode → deviasi tab 🧮
     BEDA dgn tab 📦/🧩 utk pasangan yang sama).
+    v3.23.40 — AUDIT PERF P1: param ``pairs`` opsional = hasil
+    hitung_nominal_pairs yang sudah dihitung pemanggil dgn argumen
+    identik (lihat pasangan_tanpa_harga_global). None = hitung
+    sendiri (perilaku lama utuh).
     """
-    pairs = hitung_nominal_pairs(data, h, harga_map, konversi_map,
-                                  saldo_sistem_map,
-                                  saldo_sistem_mode=saldo_sistem_mode,
-                                  deviasi_only=deviasi_only)
+    if pairs is None:
+        pairs = hitung_nominal_pairs(data, h, harga_map, konversi_map,
+                                      saldo_sistem_map,
+                                      saldo_sistem_mode=saldo_sistem_mode,
+                                      deviasi_only=deviasi_only)
     _nd = pairs.attrs.get("deviasi_only_dropped") \
         if pairs is not None else None
     if pairs.empty:

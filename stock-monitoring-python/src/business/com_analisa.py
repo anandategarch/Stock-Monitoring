@@ -265,35 +265,51 @@ def com_gap_map(data: pd.DataFrame, h, min_pct: float = 0.0) -> dict:
 
     out: dict = {}
     days = [int(c) for c in com_c.columns]
-    for pair in com.index:
-        row_com = com_c.loc[pair].to_numpy(dtype="float64")
-        row_acr = acr_c.loc[pair].to_numpy(dtype="float64")
-        row_so = so_p.loc[pair].to_numpy(dtype=bool)
-        # d(t) valid: SO tercatat di t & t−1 (t≥2); t=1: SO(1) & (SA ada
-        # atau SO penutupan bulan lalu ada).
-        valid = np.zeros(len(days), dtype=bool)
-        for j, t in enumerate(days):
-            if t == 1:
-                ok_prev = bool(sa1.loc[pair]) or bool(neg_has_so.loc[pair])
-                valid[j] = row_so[j] and ok_prev
+    # v3.23.40 — AUDIT PERF P2: VEKTORISASI matriks + valid-mask.
+    # Dulu: com_c.loc[pair]/acr_c.loc[pair]/so_p.loc[pair] (ekstraksi
+    # Series × 3) + sa1.loc/neg_has_so.loc + loop hari Python dgn
+    # days.index(t−1) O(days²) PER PASANGAN — profil 900k:
+    # com_gap_map ≈ 2,79 s per ganti (data, h, ambang). Kini: matriks
+    # numpy SEKALI (to_numpy dtype sama persis dgn jalur lama per
+    # baris), valid-mask dihitung per KOLOM dari SO ASLI (semantik
+    # identik: valid[j] t≥2 membaca row_so[j_prev] asli, bukan valid
+    # j_prev; kolom t=1 membaca sa1|neg — mirror loop lama), iterasi
+    # pasangan & median jendela (np.median) & urutan output IDENTIK.
+    pos = {t: j for j, t in enumerate(days)}
+    idx_h = pos[h]
+    com_np = com_c.to_numpy(dtype="float64")
+    acr_np = acr_c.to_numpy(dtype="float64")
+    so_np = so_p.to_numpy(dtype=bool)
+    # alignment by-KEY (bukan posisi) — .loc[com_c.index] identik
+    # lookup .loc[pair] lama per pasangan (index com == com_c.index).
+    _sa1_full = sa1.loc[com_c.index].to_numpy(dtype=bool)
+    _neg_full = neg_has_so.loc[com_c.index].to_numpy(dtype=bool)
+    valid = so_np.copy()
+    for j, t in enumerate(days):
+        if t == 1:
+            valid[:, j] &= (_sa1_full | _neg_full)
+        else:
+            jp = pos.get(t - 1)
+            if jp is None:
+                valid[:, j] = False
             else:
-                valid[j] = (row_so[j]
-                            and (t - 1) in days
-                            and row_so[days.index(t - 1)])
-        if not valid.any():
+                valid[:, j] &= so_np[:, jp]
+    d_all = com_np - acr_np
+    win_mask = valid.copy()
+    win_mask[:, idx_h] = False
+    win_counts = win_mask.sum(axis=1)
+    any_valid = valid.any(axis=1)
+    valid_h = valid[:, idx_h]
+    for i, pair in enumerate(com_c.index):
+        if not any_valid[i]:
             continue
-        d_all = row_com - row_acr
-        # window median: tanggal 1..h−1 yang valid; hari H sendiri diuji.
-        idx_h = days.index(h)
-        win_mask = valid.copy()
-        win_mask[idx_h] = False
-        win = d_all[win_mask]
-        if int(win_mask.sum()) < _MIN_VALID_DAYS:
+        if int(win_counts[i]) < _MIN_VALID_DAYS:
             continue
-        if not valid[idx_h]:
+        if not valid_h[i]:
             continue
+        win = d_all[i][win_mask[i]]
         med = float(np.median(win))
-        d_h = float(d_all[idx_h])
+        d_h = float(d_all[i, idx_h])
         # v3.11.8 — DUA ARAH (user: "enggak hanya com tinggi ya com
         # rendah juga masuk analisa"): d(H) > median → pemakaian fisik
         # melampaui sistem ("tinggi", excess positif); d(H) < median →

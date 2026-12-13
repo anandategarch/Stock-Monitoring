@@ -22,6 +22,7 @@ from .nominal_common import (
     fmt_pct_cell,
     fmt_rp_cell,
     hitung_nominal_lalu_multi,
+    hitung_nominal_pairs,
     hitung_persen_kenaikan,
     lalu_fallback_keys,
     pasangan_tanpa_harga_global,
@@ -176,6 +177,23 @@ class NominalRestoEngineMixin:
         # jalur default; tabel utama tetap benar).
         # Dihitung di worker yang sama (sekali jalan, tak ada recompute
         # saat ganti anak tab / filter kategori anak tab).
+        # v3.23.40 — AUDIT PERF P1: hitung_nominal_pairs dipanggil DUA
+        # kali per _compute_resto (via pasangan_tanpa_harga_global lalu
+        # agregasi_nominal_per_resto) dgn input IDENTIK bila filter
+        # kategori TIDAK mengubah df (default 'Semua' — blok filter di
+        # bawah hanya jalan bila ``self._kategori_sel`` terisi DAN kolom
+        # KATEGORI ada). Hitung SEKALI di sini dan BAGIKAN ke keduanya;
+        # bila filter akan jalan → None → tiap fungsi menghitung sendiri
+        # (perilaku lama utuh). Hasil PERSIS: kedua konsumen memakai
+        # frame input tanpa mutasi (copy di jalur hasil) & argumen
+        # identik (df pra-filter, h teresolusi, peta & mode sama,
+        # deviasi_only=True mirror kedua call-site lama).
+        _will_filter = bool(self._kategori_sel and "KATEGORI" in df.columns)
+        _shared_pairs = None if _will_filter else hitung_nominal_pairs(
+            df, h, self.harga_map, self.konversi_map,
+            self.saldo_sistem_map,
+            saldo_sistem_mode=self.saldo_sistem_mode,
+            deviasi_only=True)
         self._noharga_df = pasangan_tanpa_harga_global(
             df, h, self.harga_map, self.konversi_map,
             self.saldo_sistem_map,
@@ -183,9 +201,10 @@ class NominalRestoEngineMixin:
             # mode "pivot" → TANPA override 42.17 (anak tab konsisten
             # dgn tabel utama).
             saldo_sistem_mode=self.saldo_sistem_mode,
-            deviasi_only=True)   # v3.11.9 — mirror tab utama (global utk
+            deviasi_only=True,   # v3.11.9 — mirror tab utama (global utk
                                  # kategori anak tab, tapi pasangan
                                  # non-deviasi tetap dikecualikan)
+            pairs=_shared_pairs)
         # v3.9.59 — FIX 2e-03: hitung PRA-kategori (baris 3.DEVIASI@H
         # di data mentah) — utk pesan status jujur di jalur render kosong.
         try:
@@ -281,8 +300,9 @@ class NominalRestoEngineMixin:
             # (Qty = 3.DEVIASI; dulu selalu menimpa → deviasi tab 🧮
             # BEDA dgn tab 📦/🧩 utk pasangan yang sama).
             saldo_sistem_mode=self.saldo_sistem_mode,
-            deviasi_only=True)   # v3.11.9 — user: "Nominal Deviasi hanya
+            deviasi_only=True,   # v3.11.9 — user: "Nominal Deviasi hanya
                                  # kategori benar-benar deviasi"
+            pairs=_shared_pairs)
         # jumlah pasangan non-deviasi dikecualikan (status jujur)
         self._nondev_dropped = (pairs.attrs.get("deviasi_only_dropped")
                                 if pairs is not None else None)
