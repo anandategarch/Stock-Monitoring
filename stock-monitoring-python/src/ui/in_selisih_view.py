@@ -1001,6 +1001,11 @@ class InSelisihView(InSelisihEngineMixin, tk.Frame):
                   audit_result: dict | None = None):
         self.data = data
         self.in_detail = in_detail
+        # v3.23.42 — simpan audit_result UTUH (parity Qt engine): kolom
+        # presentasi "Selisih IN (Satuan Besar)" (_compute_base Mixin)
+        # membaca conversion map dari audit_result['konversi_map'];
+        # tanpa ini Tk hanya menampilkan fallback nilai-asli.
+        self.audit_result = audit_result
         # v3.9.72 — FIX 2 (task 2-b): frame detail IN berganti → cache
         # pra-string-kan basi → reset (dibangun ulang worker _refresh).
         self._scols_cache = {}

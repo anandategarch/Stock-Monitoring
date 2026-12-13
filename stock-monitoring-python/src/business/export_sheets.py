@@ -37,6 +37,7 @@ import pandas as pd
 from .pivot_engine import (
     PivotEngineMixin as PivotTableView,  # v3.23.0 — DECOUPLING P1 (alias verbatim: isi file tak berubah)
 )
+from .satuan_besar import KOLOM_SATUAN_BESAR
 
 
 class ExportCancelled(RuntimeError):
@@ -75,6 +76,10 @@ SELISIH_EXPORT_COLUMNS = [
     "COM",
     "Sheet Barang Masuk", "Kiriman HO", "Kiriman Supplier",
     "Pembelian by Resto", "Selisih",
+    # v3.23.42 — kolom presentasi konversi kemasan besar (TEKS —
+    # judul PERSIS kolom UI; nilai = string yg sama persis dgn yang
+    # tampil di tabel — diambil LANGSUNG dari kolom base engine).
+    "Selisih IN (Satuan Besar)",
 ]
 
 # v3.9: kolom hasil audit OPSIONAL (ditambahkan setelah Selisih bila
@@ -219,6 +224,16 @@ def build_selisih_export_df(base: pd.DataFrame, tgl_start: int = 1,
         "Kiriman Supplier": _num_col(f, "32.24").fillna(0.0),
         "Pembelian by Resto": _num_col(f, "99.01").fillna(0.0),
         "Selisih": _num_col(f, "Selisih IN").fillna(0.0),
+        # v3.23.42 — kolom presentasi "Selisih IN (Satuan Besar)":
+        # string uraian kemasan TER-COPY dari kolom base engine
+        # (sumber tunggal — UI & export PASTI identik, task §5);
+        # nilai asli "Selisih" numerik TETAP tersedia di kolom
+        # sebelumnya. Base lama/test tanpa kolom → '-' (defensif,
+        # jangan mengarang konversi tanpa data).
+        "Selisih IN (Satuan Besar)": (
+            f[KOLOM_SATUAN_BESAR].astype(str)
+            if KOLOM_SATUAN_BESAR in f.columns else
+            pd.Series(["-"] * len(f), index=f.index, dtype="object")),
     })
 
     # v3.9: kolom hasil audit opsional — dibangun SEBELUM sort_values

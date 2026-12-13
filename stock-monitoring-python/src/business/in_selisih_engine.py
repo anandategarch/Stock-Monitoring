@@ -23,6 +23,7 @@ from ..pipeline.helpers import (
 )
 from .doc_codes import _doc_code_str, _doc_period, _ri_balancing, duplicated_doc_numbers
 from .export_sheets import tgl_label, tgl_range_mask
+from .satuan_besar import KOLOM_SATUAN_BESAR, build_satuan_besar_column
 from .widgets_base import filter_disp_mask, fmt_int_id, zero_row_filter_message
 
 # ==================== helper module-level (verbatim) ====================
@@ -60,6 +61,14 @@ COLUMNS = [
     ("IN", 96, "e"),               # = Penerimaan Sistem (42.05+32.24+99.01)
     ("Selisih IN", 100, "e"),      # v3.11.5 = BM − IN (rumus lama;
                                       # v3.10..3.11.4 sempat ΔSO − IN)
+    # v3.23.42 — KOLOM PRESENTASI "Selisih IN (Satuan Besar)": uraian
+    # nilai Selisih IN ke kemasan terbesar valid ("3 KARTON" /
+    # "1 KARTON 200 GR") dari conversion map audit — TEKS, bukan
+    # pengganti kolom numerik (sort/analisa/export angka tetap pakai
+    # kolom asli). Satuan baris divalidasi == satuan dasar peta dulu;
+    # tak valid → nilai asli + satuan baris (tanpa konversi ngarang —
+    # lihat src/business/satuan_besar.py).
+    (KOLOM_SATUAN_BESAR, 132, "w"),
     ("Saldo", 100, "e"),           # saldo kumulatif audit (basis baru)
     ("PO Menunggu", 96, "e"),      # v3.9.30 — qty PO 32.43 'Menunggu diproses'
     ("Kode IT/RI", 150, "w"),      # v3.12.4 — nomor dokumen IN (IT/RI/PI),
@@ -456,6 +465,21 @@ class InSelisihEngineMixin:
                                norm_nama_resto_key(r)), "-")
                           for b, r in zip(out["Nama Barang"],
                                           out["Resto"])]
+        # v3.23.42 — kolom presentasi "Selisih IN (Satuan Besar)"
+        # (TEKS; task §3/§6): ambil nilai selisih ASLI lalu uraikan ke
+        # kemasan terbesar valid via conversion map
+        # audit_result['konversi_map'] (satuan baris divalidasi ==
+        # satuan dasar peta dulu — tak valid → nilai asli + satuan
+        # baris; rasio HANYA dari peta, per-barang, tanpa hardcode).
+        # Kolom numerik "Selisih IN" TIDAK disentuh — perhitungan
+        # saldo/analisa/export numerik tetap memakai angka asli.
+        # Tk legacy: getattr default None → jalur fallback jujur
+        # (Tk load_data kini juga menyimpan audit_result — parity).
+        out[KOLOM_SATUAN_BESAR] = build_satuan_besar_column(
+            out["Selisih IN"].tolist(), out["Nama Barang"].tolist(),
+            out["Satuan"],
+            (getattr(self, "audit_result", None) or {})
+            .get("konversi_map"))
         # v3.9.23 (poin B) — CATATAN AUDIT OTOMATIS: catatan app
         # (RI Balancing · Nomor Dobel · Selisih IN · BM kosong)
         # di-APPEND ke catatan engine VBA (" | "); catatan VBA asli
@@ -672,8 +696,9 @@ class InSelisihEngineMixin:
         kategori)} urut |selisih| \u2193 + ringkasan (n_total, n_selisih,
         sum_abs, n_resto, n_barang). tgl_label = _fmt_tgl_ui ('25\u2022'
         / '5') — paritas tabel utama."""
-        out: dict = {"rows": [], "n_total": 0, "n_selisih": 0,
-                     "sum_abs": 0.0, "n_resto": 0, "n_barang": 0}
+        out: dict = {"rows": [], "rows_besar": [], "n_total": 0,
+                     "n_selisih": 0, "sum_abs": 0.0,
+                     "n_resto": 0, "n_barang": 0}
         if f is None or f.empty or "Selisih IN" not in f.columns:
             return out
         out["n_total"] = len(f)
@@ -701,6 +726,12 @@ class InSelisihEngineMixin:
         tgl_lab = [_fmt_tgl_ui(v) for v in tgl_raw.tolist()]
         selisih = fa["_sel"].astype(float).tolist()
         out["rows"] = list(zip(resto, tgl_lab, barang, selisih, kategori))
+        # v3.23.42 — baris satuan-besar SEJAJAR rows (key terpisah:
+        # Tk legacy membongkar rows sbg 5-tuple — kontrak payload lama
+        # DIPERTAHANKAN; view Qt mem-zip keduanya utk kolom analisa).
+        out["rows_besar"] = (fa[KOLOM_SATUAN_BESAR].astype(str).tolist()
+                             if KOLOM_SATUAN_BESAR in _have
+                             else [""] * len(fa))
         out["n_selisih"] = len(fa)
         out["sum_abs"] = float(fa["_abs"].sum())
         out["n_resto"] = (fa["Resto"].nunique()
@@ -871,6 +902,10 @@ class InSelisihEngineMixin:
         for c in col_ids:
             if c in f.columns:
                 formatted[c] = _format_col_values(c, f[c]).tolist()
+            elif c == KOLOM_SATUAN_BESAR:
+                # v3.23.42 — defensif: base lama/test tanpa kolom
+                # presentasi → '-' (jangan KeyError → tabel mati total).
+                formatted[c] = ["-"] * len(f)
 
         status_s = f["Hasil Audit"].astype(str).tolist()
 
