@@ -161,6 +161,7 @@ jobs:
             test_find_v32331.py test_saldo_source_v32332.py \
             test_kategori_stale_v32341.py test_worker_inflight_v32341.py \
             test_satuan_besar_v32342.py test_rasio_satuan_v32343.py \
+            test_rasio_presisi_v32344.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -348,6 +349,24 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: |
           QT_QPA_PLATFORM=offscreen .venv/bin/python -u test_rasio_satuan_v32343.py
+
+      # v3.23.44 — GERBANGKAN test_rasio_presisi_v32344.py (pola FIX-F
+      # v3.23.36: fix baru WAJIB teruji tiap push): presisi tampilan
+      # rasio pecahan MULTI-DESIMAL — temuan user pasca-merge PR #31:
+      # _fmt_qty 1-desimal menampilkan rasio sampel 32.24 real
+      # 500000.004 sebagai '500.000,0' (bukan nilai presisi). 34 cek:
+      # unit _fmt_rasio (bulat/1-desimal paritas/multi-desimal tanpa
+      # pembulatan/honest repr/batasan _fmt_qty tetap 1-desimal utk
+      # qty) · kolom (dekomposisi rasio ASLI · multi-tingkat · guard
+      # konflik · paritas v3.23.43) · end-to-end header asli kedua
+      # format → peta round-trip → kolom · integrasi payload/analisa/
+      # export IDENTIK · render Qt offscreen jalur worker penuh.
+      - name: 'Regression presisi rasio v3.23.44 (rasio pecahan multi-desimal 500000.004 tampil 500.000,004 tanpa pembulatan; perhitungan tetap rasio asli; UI == Analisa == export; qty/sisa tetap 1 desimal)'
+        timeout-minutes: 12
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python -u test_rasio_presisi_v32344.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

@@ -43,7 +43,10 @@ Penguraian (task §3 — nilai absolut, tanda dipertahankan):
 - higien floating-point: sisa ~±ε relatif rasio dinolkan / dinaikkan
   ke kemasan penuh (anti ``0.00000001``);
 - presisi mengikuti data: sisa bulat ditulis bulat (fmt ribuan
-  Indonesia), pecahan 1 desimal (paritas _fmt_num engine).
+  Indonesia), pecahan 1 desimal (paritas _fmt_num engine);
+- RASIO (v3.23.44 fix presisi): rasio datang LANGSUNG dari data
+  sumber (bukan hasil hitung) → ditampilkan TANPA pembulatan
+  (``500.000,004``); qty/sisa (hasil hitung) tetap 1 desimal.
 """
 from __future__ import annotations
 
@@ -86,6 +89,34 @@ def _fmt_qty(v: float) -> str:
         return fmt_int_id(v)
     return f"{v:,.1f}".replace(",", "\u00a0").replace(".", ",") \
         .replace("\u00a0", ".")
+
+
+def _fmt_rasio(v: float) -> str:
+    """Rasio TANPA pembulatan (fix presisi v3.23.44): bulat → ribuan
+    titik ('5.400'); pecahan → SEMUA digit nilai sumber, koma desimal
+    ('500.000,004' — sampel 32.24 real memuat rasio 500000.004;
+    _fmt_qty 1-desimal menampilkannya '500.000,0' ≠ nilai presisi).
+
+    Rasio datang LANGSUNG dari data sumber (kolom 'Rasio Satuan' —
+    bukan hasil pengurangan) sehingga bebas artefak floating-point;
+    repr = shortest round-trip → tampil PERSIS nilai file (jangan
+    menebak/membulatkan). Sisa/qty (hasil hitung a−n·rasio) TETAP
+    memakai _fmt_qty 1-desimal — paritas _fmt_num engine + penahan
+    residu float ('0,1' bukan '0,0999999999998').
+    """
+    v = float(v)
+    if v == int(v):
+        return fmt_int_id(v)
+    s = repr(v)
+    # defensif: notasi ilmiah/inf/nan tak teramati di jalur rasio
+    # (kemasan terpilih selalu rasio > 1) → jatuh ke format lama.
+    if "e" in s or "E" in s or "inf" in s or "nan" in s:
+        return _fmt_qty(v)
+    int_part, _, frac = s.partition(".")
+    sign = "-" if int_part.startswith("-") else ""
+    if sign:
+        int_part = int_part[1:]
+    return f"{sign}{fmt_int_id(int(int_part))},{frac}"
 
 
 def _pilih_kemasan(kmap: dict | None, b_key: str):
@@ -272,7 +303,10 @@ def build_satuan_besar_columns(selisih, barang, satuan, kmap) -> tuple:
             continue
         _, terkecil, s_besar, r = state
         besar.append(_urai(selisih[i], s_row, terkecil, s_besar, r))
-        rasio.append(f"1 {s_besar} = {_fmt_qty(r)} {terkecil}")
+        # v3.23.44 — presisi penuh utk rasio (fix _fmt_qty 1-desimal:
+        # rasio sumber 500000.004 tampil '500.000,004', bukan
+        # '500.000,0'); rasio tetap HANYA dari peta — tanpa hardcode.
+        rasio.append(f"1 {s_besar} = {_fmt_rasio(r)} {terkecil}")
     return besar, rasio
 
 

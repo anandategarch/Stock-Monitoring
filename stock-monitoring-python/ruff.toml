@@ -233,3 +233,11 @@
 # per-seksi utk melaporkan FAIL dgn detail) menangkap Exception lebar
 # supaya cek melaporkan FAIL dgn detail, bukan crash di tengah suite.
 "test_rasio_satuan_v32343.py" = ["BLE001", "S110"]
+
+# test_rasio_presisi_v32344.py (regresi fix presisi v3.23.44: rasio
+# pecahan multi-desimal tanpa pembulatan — 500000.004 tampil
+# '500.000,004') — gaya sama dengan suite regresi lain: harness
+# defensif (guard crash per-seksi + harness Qt best-effort) menangkap
+# Exception lebar supaya cek melaporkan FAIL dgn detail, bukan crash
+# di tengah suite.
+"test_rasio_presisi_v32344.py" = ["BLE001", "S110"]
