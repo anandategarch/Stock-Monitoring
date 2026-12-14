@@ -725,6 +725,14 @@ def main() -> int:
         barang0 = cv._kat_rows[0]["barang"]
         ok_save = cv._kategori_manual_save({barang0: "BEBAN GAS - RESTO"})
         n_live = cv._apply_kategori_manual_live()
+        # v3.23.46 CI-2 — kontrak anti-race: _kategori_manual_save kini
+        # MURNI persist (worker rows_4217 tidak boleh membaca
+        # ctx.append1_df saat GUI thread memutasi KATEGORI in-place);
+        # pemanggil produksi (_kategori_identify/_kategori_edit) yang
+        # me-refresh kartu SETELAH mutasi — tes jalur-langsung ini
+        # meniru pemanggil itu (parity v3.23.6: "refresh card kini
+        # via FunctionWorker → tunggu done").
+        cv._refresh_kategori_manual_card()
         saved = _km.manual_map(mock_cfg)
         mutated = win.ctx.append1_df[
             win.ctx.append1_df["Nama Barang"].astype(str).str.strip()
@@ -925,7 +933,14 @@ def main() -> int:
 
         # --- R8: hapus mapping kategori men-broadcast ke view --------
         cv._kategori_manual_save({barang0: "BEBAN GAS - RESTO"})
-        spin(40)
+        # v3.23.46 CI-2 — kontrak anti-race (parity §O): save murni
+        # persist → refresh kartu eksplisit SETELAH mutasi apply/revert;
+        # tunggu worker done DETERMINISTIK (spin(40) terlalu ketat utk
+        # isi async ±50-85ms).
+        cv._refresh_kategori_manual_card()
+        wait_until(
+            lambda: cv._kat_map_tbl.model_().rowCount() >= 1,
+            timeout=10.0)
         cv._kat_map_tbl.selectRow(0)
         _ask_backup = _ASK_ANSWER["yes"]
         _ASK_ANSWER["yes"] = True
