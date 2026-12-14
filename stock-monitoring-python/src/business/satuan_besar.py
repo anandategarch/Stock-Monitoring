@@ -1,17 +1,20 @@
-"""satuan_besar.py — kolom presentasi "Selisih IN (Satuan Besar)" (v3.23.42).
+"""satuan_besar.py — kolom presentasi "Selisih IN (Satuan Besar)" (v3.23.42)
+dan "Rasio Satuan" (v3.23.43).
 
 Lapisan PRESENTASI tambahan untuk tab 📤 Rekap Selisih IN: menguraikan
 nilai ``Selisih IN`` (satuan dasar — GR, dsb.) menjadi jumlah KEMASAN
 TERBESAR yang valid + sisa satuan dasar (mis. ``3 KARTON``, ``1 KARTON
-200 GR``) supaya mudah dibaca user. Kolom numerik asli TIDAK disentuh —
-semua perhitungan downstream (saldo · analisa · export numerik · sort
-numerik) tetap memakai angka asli.
+200 GR``) supaya mudah dibaca user, dan menampilkan RASIO kemasan yang
+benar-benar dipakai (``1 KARTON = 5.200 GR``). Kolom numerik asli TIDAK
+disentuh — semua perhitungan downstream (saldo · analisa · export
+numerik · sort numerik) tetap memakai angka asli.
 
 SUMBER KONVERSI — SATU-SATUNYA: conversion map app
 (``audit_result["konversi_map"]`` ← ``konversi_satuan.build_konversi_map``
 dari baris IN 42.05 + 32.24; kunci ``{"rasio": {(barang, satuan): rasio},
-"terkecil": {barang: satuan_dasar}}``). TIDAK ada rasio baru/hardcode/
-tebakan satuan di modul ini — hanya membaca peta yang sudah ada.
+"terkecil": {barang: satuan_dasar}, "konflik": {(barang, satuan), ...}}``).
+TIDAK ada rasio baru/hardcode/tebakan satuan di modul ini — hanya membaca
+peta yang sudah ada.
 
 AUDIT KONSISTENSI SATUAN (task §2 — prasyarat konversi):
 rantai Selisih IN = BM(rekap resto, kolom SATUAN rekap) − IN(42.05
@@ -22,6 +25,12 @@ satuan dasar conversion map (``terkecil`` barang itu). Bila tidak cocok
 TIDAK dipaksakan: kolom menampilkan NILAI ASLI + satuan yang diketahui
 (fallback jujur — task: "jangan menampilkan angka kemasan yang
 keliru"/"jangan mengarang hasil konversi").
+
+RASIO MERAGUKAN (task §4 — v3.23.43): pasangan (barang, satuan) yang
+rasionya BEDA antar baris sumber dicatat build_konversi_map di set
+``"konflik"`` → kemasan tsb DIBUANG dari pemilihan (jangan menebak /
+memakai rasio yang meragukan — kolom "Rasio Satuan" menampilkan '-';
+bila kemasan valid lain tersedia, kemasan itulah yang dipakai).
 
 Penguraian (task §3 — nilai absolut, tanda dipertahankan):
 - jumlah kemasan = ⌊|selisih| / rasio⌋ ; sisa = |selisih| − n×rasio;
@@ -46,13 +55,22 @@ from ..pipeline.helpers import norm_nama_barang_key
 from ..pipeline.konversi_satuan import _norm_sat
 from .widgets_base import fmt_int_id
 
-__all__ = ["KOLOM_SATUAN_BESAR", "build_satuan_besar_column",
-           "uraikan_ke_satuan_besar"]
+__all__ = [
+    "KOLOM_RASIO_SATUAN",
+    "KOLOM_SATUAN_BESAR",
+    "build_satuan_besar_column",
+    "build_satuan_besar_columns",
+    "uraikan_ke_satuan_besar",
+]
 
 # Nama kolom tunggal — UI (COLUMNS/_ANALISA_COLS/priority) dan export
 # (SELISIH_EXPORT_COLUMNS) memakai konstanta INI supaya judul kolom UI
 # dan header Excel SELALU identik (task §5: "judul kolom konsisten").
 KOLOM_SATUAN_BESAR = "Selisih IN (Satuan Besar)"
+# v3.23.43 — kolom presentasi "Rasio Satuan" (task §3): rasio kemasan
+# yang BENAR-BENAR dipakai baris itu, format "1 KARTON = 5.200 GR";
+# data konversi tak lengkap / konflik → '-' (task §4).
+KOLOM_RASIO_SATUAN = "Rasio Satuan"
 
 # Toleransi floating-point relatif rasio (task §3 poin 10): sisa dalam
 # pita [−ε·rasio, +ε·rasio] dibaca 0; sisa dalam [rasio−ε·rasio, rasio)
@@ -76,13 +94,19 @@ def _pilih_kemasan(kmap: dict | None, b_key: str):
     NaN / non-finite dibuang (rasio 1 = satuan dok == dasar, bukan
     kemasan). Beberapa tingkat kemasan → rasio TERBESAR menang (task
     §3 poin 5); rasio antar barang TIDAK dicampur (kunci (barang,
-    satuan) peta sudah per-barang)."""
+    satuan) peta sudah per-barang).
+    v3.23.43 (task §4): pasangan di set "konflik" (rasio BEDA antar
+    baris sumber — meragukan) DIBUANG dari pemilihan — jangan menebak
+    / memakai rasio yang diragukan; kemasan valid lain tetap menang."""
     if not kmap:
         return None
     rasio_map = kmap.get("rasio") or {}
+    konflik = kmap.get("konflik") or frozenset()
     best = None
     for (b, s), r in rasio_map.items():
         if b != b_key or not s:
+            continue
+        if (b, s) in konflik:
             continue
         try:
             rf = float(r)
@@ -180,19 +204,24 @@ def uraikan_ke_satuan_besar(selisih, barang, satuan, kmap) -> str:
     return f"{sign}{int(n_pack)} {s_besar} {_fmt_qty(sisa)} {terkecil}"
 
 
-def build_satuan_besar_column(selisih, barang, satuan, kmap) -> list:
-    """Bangun SELURUH kolom (list[str]) utk frame base engine.
+def build_satuan_besar_columns(selisih, barang, satuan, kmap) -> tuple:
+    """Bangun DUA kolom presentasi sekaligus (satu pass — v3.23.43):
+    (list "Selisih IN (Satuan Besar)", list "Rasio Satuan").
 
-    Vektor-aman utk 10^4..10^5 baris: normalisasi barang HANYA atas
-    nilai UNIK (factorize — pola build_konversi_map v3.16.0 E-8), cache
-    hasil per (b_key, satuan_row) — baris berulang (pasangan resto×
-    barang lintas tanggal dgn selisih sama) tidak membayar ulang
-    penguraian, dan validasi audit satuan berjalan sekali per pasangan
+    Kolom "Rasio Satuan" (task §3): rasio kemasan yang BENAR-BENAR
+    dipakai utk baris itu — format "1 KARTON = 5.200 GR" (angka gaya
+    Indonesia paritas _fmt_qty; rasio HANYA dari peta, tanpa hardcode).
+    Data konversi tak lengkap / pasangan konflik (task §4) → '-'.
+
+    Vektor-aman utk 10^4..10^5 baris (pola build_satuan_besar_column):
+    normalisasi barang HANYA atas nilai UNIK (factorize), cache hasil
+    per (b_key, satuan_row), pre-compute terkecil + kemasan per barang
     unik. ``selisih``/``barang``/``satuan`` = list-like sejajar.
     """
+    besar, rasio = [], []
     n = len(selisih)
     if n == 0:
-        return []
+        return besar, rasio
     selisih = list(selisih)
     barang = list(barang)
     satuan = list(satuan)
@@ -220,7 +249,6 @@ def build_satuan_besar_column(selisih, barang, satuan, kmap) -> list:
             terkecil_of[bk] = ""
         pack_of[bk] = _pilih_kemasan(kmap, bk)
 
-    out: list[str] = []
     cache: dict = {}
     for i in range(n):
         bk = b_keys[i]
@@ -237,12 +265,30 @@ def build_satuan_besar_column(selisih, barang, satuan, kmap) -> list:
             cache[key] = state
         if state[0] == "fallback":
             # nilai tetap PER BARIS (angka beda); hanya validasi yang
-            # di-cache per pasangan (barang, satuan)
-            out.append(_fallback_val(selisih[i], s_row))
+            # di-cache per pasangan (barang, satuan). Rasio tak
+            # terverifikasi → '-' (task §4 — jangan tebak).
+            besar.append(_fallback_val(selisih[i], s_row))
+            rasio.append("-")
             continue
-        _, terkecil, s_besar, rasio = state
-        out.append(_urai(selisih[i], s_row, terkecil, s_besar, rasio))
-    return out
+        _, terkecil, s_besar, r = state
+        besar.append(_urai(selisih[i], s_row, terkecil, s_besar, r))
+        rasio.append(f"1 {s_besar} = {_fmt_qty(r)} {terkecil}")
+    return besar, rasio
+
+
+def build_satuan_besar_column(selisih, barang, satuan, kmap) -> list:
+    """Bangun SELURUH kolom "Selisih IN (Satuan Besar)" (list[str]) utk
+    frame base engine (API v3.23.42 — dipertahankan; engine kini
+    memakai build_satuan_besar_columns satu-pass utk DUA kolom).
+
+    Vektor-aman utk 10^4..10^5 baris: normalisasi barang HANYA atas
+    nilai UNIK (factorize — pola build_konversi_map v3.16.0 E-8), cache
+    hasil per (b_key, satuan_row) — baris berulang (pasangan resto×
+    barang lintas tanggal dgn selisih sama) tidak membayar ulang
+    penguraian, dan validasi audit satuan berjalan sekali per pasangan
+    unik. ``selisih``/``barang``/``satuan`` = list-like sejajar.
+    """
+    return build_satuan_besar_columns(selisih, barang, satuan, kmap)[0]
 
 
 def _fallback_val(selisih, s_row: str) -> str:

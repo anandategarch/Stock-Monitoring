@@ -11,6 +11,9 @@ ter-cover peta 42.05) ikut terbaca → dibakukan SATUAN DOK / RASIO
 SATUAN / SATUAN TERKECIL (peta konversi PO Menunggu → satuan terkecil
 — konversi_satuan.build_konversi_map; kolom ekstra TIDAK ikut pivot
 append1, pola 'SOURCE IN' v3.9.29).
+v3.23.43 — FIX MAPPING (task §1): satuan terkecil 32.24 kini dari kolom
+'Satuan (Unit#1)' (header ASLI export 32.24 real — kandidat UTAMA
+KOL_TERKECIL resolve_konversi_kolom; alias lama fallback first-match).
 v3.9.33 — AUDIT FIX (48-a): guard kolom — identitas ('Nama Barang'/
 'Nama Gudang') hilang → WARNING keras + baris dibuang (degradasi
 per-sumber, bukan KeyError total); VALUE ('Kts (Unit#1)'/'Tanggal')

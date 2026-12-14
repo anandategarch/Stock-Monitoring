@@ -226,3 +226,10 @@
 # best-effort) menangkap Exception lebar supaya cek melaporkan FAIL
 # dgn detail, bukan crash di tengah suite.
 "test_satuan_besar_v32342.py" = ["BLE001", "S110"]
+
+# test_rasio_satuan_v32343.py (regresi fix v3.23.43: mapping 32.24
+# 'Satuan (Unit#1)' + kolom "Rasio Satuan" + guard konflik) — gaya
+# sama dengan suite regresi lain: harness defensif (guard crash
+# per-seksi utk melaporkan FAIL dgn detail) menangkap Exception lebar
+# supaya cek melaporkan FAIL dgn detail, bukan crash di tengah suite.
+"test_rasio_satuan_v32343.py" = ["BLE001", "S110"]
