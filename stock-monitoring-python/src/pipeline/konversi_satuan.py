@@ -6,10 +6,19 @@ apple-to-apple dengan Selisih/Saldo di rantai IN (42.05/32.24/99.01).
 
 Peta dibangun DI MEMORI dari baris IN hasil query_in (tanpa file master
 excel — selalu segar mengikuti data transaksi). Sumber kolom: 42.05
-('#Sat. Kirim' + 'Rasio Satuan' + '#Sat. Terkecil') dan 32.24 ('Satuan' +
-'Rasio Satuan'), dibakukan ke kolom standar SATUAN DOK / RASIO SATUAN /
-SATUAN TERKECIL oleh resolve_konversi_kolom (first-match kandidat nama,
-beda versi export Accurate ditoleransi).
+('#Sat. Kirim' + 'Rasio Satuan' + '#Sat. Terkecil') dan 32.24 ('Satuan'
++ 'Rasio Satuan' + 'Satuan (Unit#1)'), dibakukan ke kolom standar
+SATUAN DOK / RASIO SATUAN / SATUAN TERKECIL oleh resolve_konversi_kolom
+(first-match kandidat nama, beda versi export Accurate ditoleransi).
+
+v3.23.43 — FIX MAPPING 32.24 (task §1): kolom sumber satuan terkecil
+export 32.24 yang benar adalah 'Satuan (Unit#1)' (label header ASLI
+file — dulu mapping kandidat hanya '#Sat. Terkecil'/'Sat. Terkecil'
+yang tidak pernah ada di export 32.24 real → terkecil hanya bisa
+di-INFER dari baris rasio==1). 'Satuan (Unit#1)' kini kandidat UTAMA
+KOL_TERKECIL utk sumber 3224; alias lama tetap fallback first-match.
+Mapping 42.05 ('#Sat. Kirim'/'Rasio Satuan'/'#Sat. Terkecil') TIDAK
+berubah (task §2 — sudah benar).
 
 Aturan lookup (lookup_rasio):
 1. exact (barang, satuan-PO) di peta → rasio;
@@ -19,9 +28,13 @@ Aturan lookup (lookup_rasio):
    penanda.
 
 Kebijakan data: konflik (barang, satuan) → nilai PERTAMA menang + dihitung
-utk log; rasio <= 0 / NaN dibuang; terkecil dari '#Sat. Terkecil' (42.05
-menang), baris rasio == 1 menginferensi satuan dasar. Kunci = (barang,
-satuan) — nama satuan sama ≠ rasio sama antar barang; rasio pecahan ada.
+utk log + pasangan dicatat di set "konflik" (v3.23.43 — konsumen
+presentasi Satuan Besar/Rasio Satuan MEMBUANG pasangan meragukan tsb,
+lookup_rasio PO Menunggu TIDAK berubah); rasio <= 0 / NaN dibuang;
+terkecil dari '#Sat. Terkecil' (42.05) / 'Satuan (Unit#1)' (32.24 —
+v3.23.43) menang, baris rasio == 1 menginferensi satuan dasar. Kunci =
+(barang, satuan) — nama satuan sama ≠ rasio sama antar barang; rasio
+pecahan ada.
 """
 import pandas as pd
 
@@ -42,10 +55,13 @@ _KANDIDAT_4205 = {
     KOL_RASIO: ["Rasio Satuan"],
     KOL_TERKECIL: ["#Sat. Terkecil", "Sat. Terkecil"],
 }
+# v3.23.43 — KOL_TERKECIL 32.24: kandidat UTAMA = 'Satuan (Unit#1)'
+# (header ASLI export 32.24 real — task §1); alias lama tetap fallback
+# (first-match resolve — file versi lain tak putus).
 _KANDIDAT_3224 = {
     KOL_SATUAN_DOK: ["Satuan"],
     KOL_RASIO: ["Rasio Satuan"],
-    KOL_TERKECIL: ["#Sat. Terkecil", "Sat. Terkecil"],
+    KOL_TERKECIL: ["Satuan (Unit#1)", "#Sat. Terkecil", "Sat. Terkecil"],
 }
 
 
@@ -92,15 +108,21 @@ def build_konversi_map(in_df: "pd.DataFrame | None") -> dict:
 
     Return {"rasio": {(barang, satuan): float},
             "terkecil": {barang: satuan_upper},
+            "konflik": {(barang, satuan), ...} — pasangan dgn rasio
+            BEDA antar baris (v3.23.43 — rasio meragukan; konsumen
+            presentasi membuangnya, kebijakan first-win utk lookup
+            PO Menunggu TIDAK berubah),
             "n_rasio": int, "n_barang": int, "n_conflict": int}.
 
     Kebijakan konflik (barang, satuan sama, rasio beda — tidak pernah
     teramati di data real 42.05 tapi 32.24 bisa beda versi): nilai
-    PERTAMA yang terlihat dipakai + dihitung utk log; rasio <= 0 / NaN
-    dibuang. Terkecil: kolom '#Sat. Terkecil' (42.05) menang; baris
-    rasio == 1 (satuan dokumen = satuan dasar) sebagai inferensi.
+    PERTAMA yang terlihat dipakai + dihitung utk log + pasangan
+    masuk set "konflik"; rasio <= 0 / NaN dibuang. Terkecil: kolom
+    '#Sat. Terkecil' (42.05) / 'Satuan (Unit#1)' (32.24 — v3.23.43)
+    menang; baris rasio == 1 (satuan dokumen = satuan dasar) sebagai
+    inferensi.
     """
-    out = {"rasio": {}, "terkecil": {}, "n_rasio": 0,
+    out = {"rasio": {}, "terkecil": {}, "konflik": set(), "n_rasio": 0,
            "n_barang": 0, "n_conflict": 0}
     if in_df is None or getattr(in_df, "empty", True):
         return out
@@ -144,7 +166,11 @@ def build_konversi_map(in_df: "pd.DataFrame | None") -> dict:
         if prev is None:
             out["rasio"][key] = float(r)
         elif abs(prev - float(r)) > 1e-9:
+            # v3.23.43 — pasangan rasio BEDA antar baris dicatat di set
+            # "konflik" (rasio meragukan — jangan ditebak; konsumen
+            # presentasi Satuan Besar/Rasio Satuan membuangnya).
             out["n_conflict"] += 1
+            out["konflik"].add(key)
         t = _norm_sat(terk[i])
         if t:
             out["terkecil"].setdefault(b, t)

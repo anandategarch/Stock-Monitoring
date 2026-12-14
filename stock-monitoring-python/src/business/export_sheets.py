@@ -37,7 +37,7 @@ import pandas as pd
 from .pivot_engine import (
     PivotEngineMixin as PivotTableView,  # v3.23.0 — DECOUPLING P1 (alias verbatim: isi file tak berubah)
 )
-from .satuan_besar import KOLOM_SATUAN_BESAR
+from .satuan_besar import KOLOM_RASIO_SATUAN, KOLOM_SATUAN_BESAR
 
 
 class ExportCancelled(RuntimeError):
@@ -80,6 +80,10 @@ SELISIH_EXPORT_COLUMNS = [
     # judul PERSIS kolom UI; nilai = string yg sama persis dgn yang
     # tampil di tabel — diambil LANGSUNG dari kolom base engine).
     "Selisih IN (Satuan Besar)",
+    # v3.23.43 — kolom presentasi "Rasio Satuan" (task §3): rasio
+    # kemasan yang dipakai ("1 KARTON = 5.200 GR") — di-copy dari
+    # kolom base (satu sumber kebenaran: UI == Analisa == export).
+    "Rasio Satuan",
 ]
 
 # v3.9: kolom hasil audit OPSIONAL (ditambahkan setelah Selisih bila
@@ -233,6 +237,14 @@ def build_selisih_export_df(base: pd.DataFrame, tgl_start: int = 1,
         "Selisih IN (Satuan Besar)": (
             f[KOLOM_SATUAN_BESAR].astype(str)
             if KOLOM_SATUAN_BESAR in f.columns else
+            pd.Series(["-"] * len(f), index=f.index, dtype="object")),
+        # v3.23.43 — kolom presentasi "Rasio Satuan": string TER-COPY
+        # dari kolom base engine (sumber tunggal — UI & export PASTI
+        # identik, task §5); base lama/test tanpa kolom → '-'
+        # (defensif — jangan mengarang rasio tanpa data).
+        "Rasio Satuan": (
+            f[KOLOM_RASIO_SATUAN].astype(str)
+            if KOLOM_RASIO_SATUAN in f.columns else
             pd.Series(["-"] * len(f), index=f.index, dtype="object")),
     })
 
