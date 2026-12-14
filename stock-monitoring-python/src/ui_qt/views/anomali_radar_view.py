@@ -727,6 +727,9 @@ class AnomaliRadarViewQt(QWidget):
         menu = QMenu(self._table)
         act = menu.addAction(f"Buka di Deviasi GR — {barang} · {resto}")
         chosen = menu.exec(self._table.viewport().mapToGlobal(pos))
+        # v3.23.46 — AUDIT DEEP FIX: menu dihapus usai exec (parity
+        # widgets.py _on_context_menu — QMenu bocor per klik-kanan).
+        menu.deleteLater()
         if chosen is not act:
             return
         win = self.window()

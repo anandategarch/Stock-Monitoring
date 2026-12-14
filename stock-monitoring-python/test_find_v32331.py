@@ -859,9 +859,16 @@ def main() -> int:
           f"({n_cold} match == expected {exp_perf})")
     print(f"  [PERF] scan ulang '{q2}': {t_warm:.2f}s "
           f"({n_warm} match == expected {exp_warm})")
+    # v3.23.46 — cap per-tabel 5000 kini AKTIF LINTAS-TICK (fix
+    # v3.23.46; dulu basi sejak v3.23.31: baseline per-tick) — kontrak
+    # kelas: berhenti di _MAX_PER_TABLE + transparan + muat-lanjut;
+    # §F di sini mengukur PERFORMA scan, kebenaran jumlah =
+    # min(ekspektasi, cap).
     check("F3a: tabel besar — KEBENARAN tetap (jumlah match == "
           "ekspektasi; ukuran & waktu dicatat di atas)",
-          done and done2 and n_cold == exp_perf and n_warm == exp_warm,
+          done and done2
+          and n_cold == min(exp_perf, TableFindPopup._MAX_PER_TABLE)
+          and n_warm == min(exp_warm, TableFindPopup._MAX_PER_TABLE),
           f"cold={n_cold}/{exp_perf} warm={n_warm}/{exp_warm}")
     check("F3b: tabel besar — scan ulang tetap responsif "
           f"(warm {t_warm:.2f}s < 3.0s)",

@@ -791,6 +791,10 @@ class ConfigViewQt(QWidget):
             return
         if self._kategori_manual_save({b: kat for b in items}):
             n = self._apply_kategori_manual_live()
+            # v3.23.46 — refresh kartu SETELAH mutasi in-place (lihat
+            # _kategori_manual_save): worker rows_4217 kini membaca
+            # KATEGORI hasil-mutasi, bukan tengah-mutasi.
+            self._refresh_kategori_manual_card()
             self.ctx.log(f"[KATEGORI MANUAL] {len(items)} barang → "
                          f"'{kat}' (config.json · {n:,} baris langsung "
                          "diterapkan ke tampilan aktif)")
@@ -816,6 +820,9 @@ class ConfigViewQt(QWidget):
             updates[name] = kat
         if updates and self._kategori_manual_save(updates):
             n = self._apply_kategori_manual_live()
+            # v3.23.46 — refresh kartu SETELAH mutasi (parity
+            # _kategori_identify).
+            self._refresh_kategori_manual_card()
             self.ctx.log(f"[KATEGORI MANUAL] {len(updates)} mapping "
                          f"diubah (config.json · {n:,} baris langsung "
                          "diterapkan)")
@@ -897,12 +904,20 @@ class ConfigViewQt(QWidget):
     # ------------------------------------------------------------
     def _kategori_manual_save(self, updates: dict, removes=()) -> bool:
         """Tulis mapping manual ke config.json (delegasi modul murni;
-        error → dialog). Refresh card saat sukses (parity Tk)."""
+        error → dialog).
+
+        v3.23.46 — AUDIT DEEP FIX: kartu TIDAK lagi di-refresh di sini.
+        _refresh_kategori_manual_card memulai worker rows_4217 yang
+        MEMBACA ctx.append1_df, sementara pemanggil sesudahnya menyentuh
+        df itu IN-PLACE di GUI thread (apply_live/revert_live menulis
+        kolom KATEGORI) → pandas dibaca+ditulis bersamaan satu objek
+        (pandas hanya reader-safe: app_map bisa setengah-lama/setengah-
+        baru, worker kadang gagal). Pemanggil kini refresh kartu SETELAH
+        mutasi selesai (urutan: save → apply/revert → refresh kartu)."""
         ok, err = _katman.manual_save(config_path(), updates, removes)
         if not ok:
             error_box(self, "Gagal Simpan", err)
             return False
-        self._refresh_kategori_manual_card()
         return True
 
     def _apply_kategori_manual_live(self) -> int:
@@ -1081,9 +1096,22 @@ class ConfigViewQt(QWidget):
                      f"Gagal menyimpan config.json: {e}")
             return
         changed = self.ctx.shared_resto_highlight.set(vals)
-        # v3.23.45 — Terapkan & Simpan BERHASIL → baseline dirty
-        # diperbarui (field resto kini = file — bukan dirty lagi).
-        self._snapshot_form_clean()
+        # v3.23.45 — Terapkan & Simpan BERHASIL → field resto kini =
+        # file — bukan dirty lagi.
+        # v3.23.46 — AUDIT DEEP FIX (P2): perbarui HANYA komponen
+        # resto_hl dari baseline — _snapshot_form_clean() MEMOTRET
+        # SELURUH form: edit yang belum disimpan di field LAIN
+        # (RootPath/folder deviasi/jumlah/mode saldo/file saldo) ikut
+        # ter-snapshot sebagai "bersih" → Reload Config berikutnya TIDAK
+        # konfirmasi & membuang edit itu SENYAP — mengalahkan tujuan
+        # dialog konfirmasi (v3.23.45 §D) utk 5 dari 6 field.
+        base = getattr(self, "_cfg_clean", None)
+        if base is not None:
+            base["resto_hl"] = ", ".join(vals)
+        # baseline belum terbentuk (pra _load_current) → JANGAN bentuk
+        # snapshot penuh di sini (bisa mengunci nilai belum-disimpan
+        # sbg "bersih"); _load_current/_save berikutnya yang membentuk
+        # baseline utuh.
         self._refresh_resto_hl_label()
         self.ctx.log(
             f"[HIGHLIGHT RESTO] {len(vals)} resto tersimpan & "

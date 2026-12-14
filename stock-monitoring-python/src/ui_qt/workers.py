@@ -25,31 +25,42 @@ from PySide6.QtCore import QThread, Signal
 
 
 class _LogTap(io.TextIOBase):
-    """Tap stdout worker → signal log_line (baris-utuh, buffered)."""
+    """Tap stdout worker → signal log_line (baris-utuh, buffered).
+
+    v3.23.46 — AUDIT DEEP FIX: sys.stdout/stderr adalah PROSES-GLOBAL —
+    print dari thread lain (FunctionWorker saldo-minus/followup/
+    config) ikut tertangkap tap pipeline SAAT pipeline berjalan, dan
+    ``self._buf += str(s)`` non-atomik → baris antar-thread bisa
+    tercampur/rusak. Lock per-operasi menjaga buffer utuh (routing
+    lintas thread tetap apa adanya — tap hanya menjamin TAK RUSAK).
+    """
 
     def __init__(self, emit) -> None:
         super().__init__()
         self._emit = emit
         self._buf = ""
+        self._lock = threading.Lock()
 
     def write(self, s) -> int:
         try:
-            self._buf += str(s)
-            while "\n" in self._buf:
-                line, self._buf = self._buf.split("\n", 1)
-                if line.strip():
-                    self._emit(line)
+            with self._lock:
+                self._buf += str(s)
+                while "\n" in self._buf:
+                    line, self._buf = self._buf.split("\n", 1)
+                    if line.strip():
+                        self._emit(line)
         except Exception:
             pass
         return len(s) if isinstance(s, str) else 0
 
     def flush(self) -> None:
-        if self._buf.strip():
-            try:
-                self._emit(self._buf)
-            except Exception:
-                pass
-            self._buf = ""
+        with self._lock:
+            if self._buf.strip():
+                try:
+                    self._emit(self._buf)
+                except Exception:
+                    pass
+                self._buf = ""
 
 
 class PipelineWorker(QThread):

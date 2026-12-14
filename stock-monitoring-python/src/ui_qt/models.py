@@ -750,7 +750,14 @@ class StockDataFrameModel(QAbstractTableModel):
         self._record_cache.pop(src, None)
         self._rowcolors_cache.pop(src, None)
         idx = self.index(row, idx_col)
-        self.dataChanged.emit(idx, idx)
+        # v3.23.46 — AUDIT DEEP FIX (P2): roles eksplisit (parity
+        # setData) — sinkronisasi ✓ antar-tab tak memicu rescan
+        # lompat-balik popup Find (hanya state+warna baris yg berubah;
+        # teks sel tak tersentuh).
+        self.dataChanged.emit(
+            idx, idx,
+            [Qt.ItemDataRole.CheckStateRole,
+             Qt.ItemDataRole.BackgroundRole])
 
     # ============================================================
     # Kontrak Qt
@@ -1034,7 +1041,20 @@ class StockDataFrameModel(QAbstractTableModel):
                 self._arr[src, self._check_col_index()] = bool(checked)
             except Exception:
                 pass
-        self.dataChanged.emit(index, index)
+        # v3.23.46 — AUDIT DEEP FIX (P2): bawa ROLES EKSPLISIT —
+        # toggle ✓ hanya mengubah CheckStateRole + pewarnaan baris
+        # (BackgroundRole); teks sel (sumber pencarian text_at)
+        # TIDAK berubah (DisplayRole sel ✓ selalu ""). Tanpa ini
+        # popup Find men-rescan lalu _show_current
+        # setCurrentIndex+scrollTo KEMBALI ke anchor hasil terakhir
+        # — menimpa posisi user (kelas bug "lompat balik" P1
+        # v3.23.45: klik ✓ di baris lain saat pencarian aktif).
+        # Popup memfilter peran ini (lihat _FIND_VISUAL_ROLES
+        # widgets.py).
+        self.dataChanged.emit(
+            index, index,
+            [Qt.ItemDataRole.CheckStateRole,
+             Qt.ItemDataRole.BackgroundRole])
         # v3.23.8 — state ✓ berubah → cache record/warna baris tsb basi
         self._record_cache.pop(src, None)
         self._rowcolors_cache.pop(src, None)
