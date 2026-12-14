@@ -48,10 +48,13 @@ from ..widgets import (
     DataTable,
     EmptyState,
     FlowLayout,
+    TableFullscreenHost,
+    close_active_find_popup,
     icon_header,
     make_busy_indicator,
     make_column_menu_button,
     make_find_button,
+    make_fullscreen_button,
     make_sort_menu_button,
 )
 from .common import payload_to_df
@@ -152,6 +155,22 @@ class NominalViewQt(QWidget):
         root.setSpacing(8)
         self._tabs = QTabWidget()
         root.addWidget(self._tabs, 1)
+        # v3.23.45 — AUDIT UX DEEP FIX P5: layar penuh Nominal Deviasi
+        # memasang tabel SUB-TAB AKTIF (master-prompt §6C — BUKAN
+        # sub-tab lain): satu host, widget_fn lazy-resolve sub-tab
+        # aktif saat tombol ditekan; objek tabel asli dipindah
+        # (reparent) — state utuh, tanpa duplikat. Sub-tab berpindah
+        # selama dialog terbuka tak mengacaukan pemulangan: host
+        # menyimpan widget yg dibuka (bukan re-resolve) — lihat
+        # TableFullscreenHost._w.
+        self._fs_host = TableFullscreenHost(
+            self, self._active_sub_table, self._active_sub_title)
+        # v3.23.45 — AUDIT UX DEEP FIX P3: pindah SUB-TAB menutup
+        # popup Find aktif (parity handler tab utama app.py — popup
+        # lama menyasar tabel sub-tab LAMA; highlight/timer/target
+        # basi dibersihkan; Ctrl+F berikutnya membuka popup utk
+        # tabel sub-tab yang kini aktif).
+        self._tabs.currentChanged.connect(self._on_subtab_changed)
 
         # --- sub-tab 1: Per Resto ----------------------------------
         self._t1 = QWidget()
@@ -186,6 +205,9 @@ class NominalViewQt(QWidget):
         # dipasang per sub-tab (Per Resto / Tanpa Harga / Saldo Minus).
         r1.addWidget(make_sort_menu_button(lambda: self._tbl1))
         r1.addWidget(make_find_button(lambda: self._tbl1))
+        # v3.23.45 — P5: layar penuh sub-tab AKTIF (helper tunggal;
+        # tombol tiap sub-tab → tabel sub-tab itu sendiri).
+        r1.addWidget(make_fullscreen_button(self._fs_host))
         # v3.23.20 — indikator lokal saat compute nominal berjalan
         # (deep audit loading SEMUA tab compute — pola v3.23.7 §5).
         # SATU worker menghitung TIGA sub-tab (resto/no-harga/minus) →
@@ -230,6 +252,8 @@ class NominalViewQt(QWidget):
         # v3.23.25 — urut + cari per sub-tab (konsistensi v3.23.25).
         r2.addWidget(make_sort_menu_button(lambda: self._tbl2))
         r2.addWidget(make_find_button(lambda: self._tbl2))
+        # v3.23.45 — P5: layar penuh sub-tab AKTIF.
+        r2.addWidget(make_fullscreen_button(self._fs_host))
         cl2.addLayout(r2)
         self._tbl2 = DataTable()
         self._tbl2.setup_header_filters(
@@ -266,6 +290,8 @@ class NominalViewQt(QWidget):
         # v3.23.25 — urut + cari per sub-tab (konsistensi v3.23.25).
         r3.addWidget(make_sort_menu_button(lambda: self._tbl3))
         r3.addWidget(make_find_button(lambda: self._tbl3))
+        # v3.23.45 — P5: layar penuh sub-tab AKTIF.
+        r3.addWidget(make_fullscreen_button(self._fs_host))
         cl3.addLayout(r3)
         self._tbl3 = DataTable()
         self._tbl3.double_clicked.connect(self._on_double_minus)
@@ -296,6 +322,45 @@ class NominalViewQt(QWidget):
         cb = getattr(self.ctx, "go_to_tab", None)
         if callable(cb):
             cb("proses")
+
+    # ------------------------------------------------------------
+    # v3.23.45 — AUDIT UX DEEP FIX P3/P5: sub-tab aktif
+    # ------------------------------------------------------------
+    def _active_sub_table(self):
+        """Tabel SUB-TAB AKTIF (P5 widget_fn; parity resolusi Ctrl+F
+        app.py _find_tables_active_tab — dgn fallback atribut utk
+        situasi page belum terpasang penuh saat dipanggil awal)."""
+        try:
+            page = self._tabs.currentWidget()
+        except RuntimeError:
+            return None
+        if page is not None:
+            tbls = page.findChildren(DataTable)
+            if tbls:
+                return tbls[0]
+        for attr in ("_tbl1", "_tbl2", "_tbl3"):
+            t = getattr(self, attr, None)
+            if t is not None:
+                return t
+        return None
+
+    def _active_sub_title(self) -> str:
+        """Judul sub-tab aktif utk jendela layar penuh (P5 title_fn)."""
+        try:
+            i = self._tabs.currentIndex()
+            if 0 <= i < self._tabs.count():
+                return (f"Nominal Deviasi — {self._tabs.tabText(i)}")
+        except RuntimeError:
+            pass
+        return "Nominal Deviasi"
+
+    def _on_subtab_changed(self, _idx: int) -> None:
+        """P3 — pindah SUB-TAB nominal: popup Find aktif global ditutup
+        BERSIH (closeEvent popup → _clear_all: highlight tabel sub-tab
+        LAMA dihapus, timer debounce/scan/rescan di-stop, generation
+        guard dinaikkan, referensi _ACTIVE dilepas). Popup menarget
+        tabel sub-tab lama tak boleh menempel di sub-tab baru."""
+        close_active_find_popup()
 
     def on_shown(self) -> None:
         # v3.23.38 — LAZY TABS: tuntaskan muat tertunda DULU.

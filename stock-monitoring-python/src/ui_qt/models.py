@@ -240,7 +240,12 @@ class StockDataFrameModel(QAbstractTableModel):
     def set_group_zebra(self, on: bool) -> None:
         """Pita latar per-GRUP (parity Tk _apply_group_zebra v3.11.32):
         seluruh baris satu grup warna sama, grup berikutnya bergantian
-        (bukan zebra per-indeks baris Qt default)."""
+        (bukan zebra per-indeks baris Qt default).
+
+        v3.23.45 — dataChanged kini membawa ROLES=[BackgroundRole]
+        (perubahan PURE-VISUAL): listener selektif (mis. TableFindPopup
+        _on_data_changed) tahu isi sel TIDAK berubah → TIDAK memicu
+        pencarian ulang. Kontrak tampilan tetap sama."""
         if self._group_zebra == bool(on):
             return
         self._group_zebra = bool(on)
@@ -248,7 +253,7 @@ class StockDataFrameModel(QAbstractTableModel):
             top = self.index(0, 0)
             bot = self.index(self.rowCount() - 1,
                              max(0, len(self._df.columns) - 1))
-            self.dataChanged.emit(top, bot)
+            self.dataChanged.emit(top, bot, [Qt.ItemDataRole.BackgroundRole])
 
     def is_separator(self, display_row: int) -> bool:
         return (display_row in self._sep_rows) if self._sep_rows else False
@@ -633,6 +638,11 @@ class StockDataFrameModel(QAbstractTableModel):
         berubah (mencegah dataChanged berantai ↔ rescan popup).
         Repaint via dataChanged SATU blok (bounding box sel lama+baru)
         — hanya sel terlihat yang benar-benar dilukis ulang oleh view.
+
+        v3.23.45 — emit kini membawa ROLES=[BackgroundRole] (murni
+        visual — parity set_active_row): rescan pencarian tidak
+        terpicu oleh penerapan highlight sendiri meski guard
+        ``_internal`` popup terlewat (defence-in-depth).
         """
         new_hits = {(int(r), int(c)) for r, c in (hits or ())}
         new_cur = (int(cur[0]), int(cur[1])) if cur else None
@@ -653,7 +663,8 @@ class StockDataFrameModel(QAbstractTableModel):
         top = min(rows) if rows else 0
         bot = max(rows) if rows else max(0, n_rows - 1)
         self.dataChanged.emit(self.index(top, 0),
-                              self.index(bot, n_cols - 1))
+                              self.index(bot, n_cols - 1),
+                              [Qt.ItemDataRole.BackgroundRole])
 
     def find_highlight(self) -> tuple[set[tuple[int, int]],
                                       tuple[int, int] | None]:
@@ -761,6 +772,19 @@ class StockDataFrameModel(QAbstractTableModel):
         Baris aktif diberi latar ACTIVE_ROW_BG pada SEMUA selnya
         (kecuali sel dgn highlight eksplisit & baris separator);
         TIDAK mengubah seleksi (salin per-sel tak tersentuh).
+
+        v3.23.45 — AUDIT UX DEEP FIX P1 (Ctrl+F → klik baris lain →
+        tabel MELONCAT KEMBALI ke hasil pencarian lama): emit kini
+        membawa ROLES=[BackgroundRole] — perubahan PURE-VISUAL (hanya
+        warna latar baris aktif), ISI DATA TIDAK berubah. Dulu emit
+        TANPA roles = "semua role mungkin berubah" → TableFindPopup
+        _on_data_changed menganggap konten berubah → rescan(preserve)
+        250 ms → _show_current() → setCurrentIndex+scrollTo KEMBALI
+        ke anchor hasil TERAKHIR — setiap klik baris = lompatan
+        balik (reproduksi: klik 3 baris berbeda → 3× lompat ke match
+        lama). Kontrak tampilan IDENTIK (peran yang berubah memang
+        hanya BackgroundRole); listener pencarian kini memfilter
+        roles — lihat TableFindPopup._on_data_changed.
         """
         row = row if (row is not None and 0 <= row) else -1
         if row >= self.rowCount():
@@ -773,7 +797,8 @@ class StockDataFrameModel(QAbstractTableModel):
         for r in {old, row}:
             if 0 <= r < self.rowCount():
                 self.dataChanged.emit(self.index(r, 0),
-                                      self.index(r, n_c - 1))
+                                      self.index(r, n_c - 1),
+                                      [Qt.ItemDataRole.BackgroundRole])
 
     def active_row(self) -> int:
         return self._active_row

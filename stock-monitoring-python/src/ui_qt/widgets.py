@@ -42,10 +42,12 @@ from PySide6.QtGui import (
     QGuiApplication,
     QKeySequence,
     QPen,
+    QShortcut,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -2546,6 +2548,232 @@ def make_find_button(
     return btn
 
 
+def make_fullscreen_button(host: TableFullscreenHost,
+                           parent=None) -> QPushButton:
+    """v3.23.45 — AUDIT UX DEEP FIX P5: tombol ⛶ Layar Penuh generik.
+
+    Satu factory utk SEMUA tab analisis (master-prompt §6A: helper
+    reusable — JANGAN tulis kode fullscreen terpisah per tab).
+    ``host`` = TableFullscreenHost milik view; klik = toggle buka/tutup.
+    Tooltip menjelak kontrak: Escape & ✕ mengembalikan tabel ke
+    halaman asal, semua state tabel (filter/kolom/sort/scroll/seleksi)
+    tetap — tabel TIDAK pernah diduplikasi, hanya dipindahkan."""
+    btn = QPushButton("⛶ Layar Penuh", parent)
+    btn.setToolTip(
+        "Perbesar tabel ke jendela layar penuh — Escape / tombol ✕ "
+        "jendela / tombol Kembali mengembalikan tabel ke halaman "
+        "asal. Filter, kolom, sort, posisi scroll, seleksi & "
+        "highlight tetap utuh (tabel yang sama, hanya dipindah).")
+    btn.clicked.connect(host.toggle)
+    return btn
+
+
+class TableFullscreenHost:
+    """v3.23.45 — AUDIT UX DEEP FIX P5: mode LAYAR PENUH REUSABLE.
+
+    Generalisasi _toggle_fullscreen DeviasiViewQt (v3.23.7 era reparent)
+    jadi helper lintas-tab — master-prompt §6A: hindari kode fullscreen
+    terpisah per view; §6B/§6C: PIVOT memasang KONTAINER (QSplitter
+    kedua pane — freeze-pane + sync scroll + sync seleksi tetap
+    berjalan di dalam jendela), NOMINAL memasang tabel SUB-TAB AKTIF
+    (bukan sub-tab lain).
+
+    Kontrak perilaku (master-prompt §6D/§6E):
+    - Widget TETAP OBJEK ASLI — reparent dialog ⇄ layout asal; tidak
+      pernah dibuat duplikat; state (filter, kolom tersembunyi, lebar
+      kolom, urutan kolom, sort, scroll, seleksi, highlight, popup
+      Find aktif) utuh karena objek sama.
+    - Jendela: non-modal + showMaximized; tombol "⤢ Kembali" + ✕ +
+      Escape menutup DAN mengembalikan widget ke posisi layout asal
+      (indeks + stretch yang dicatat saat dibuka).
+    - Popup Ctrl+F aktif DITUTUP saat masuk (Tool window tertinggal
+      DI BAWAH dialog maksimal — anchor & target basi) dan saat keluar
+      (popup yang menempel dialog jangan yatim saat dialog hancur);
+      Ctrl+F berikutnya menyangga jendela fullscreen — tabel tetap
+      bisa dicari.
+    - Idempoten: toggle saat terbuka = tutup; tutup saat tertutup =
+      no-op; buka berulang TIDAK menumpuk dialog.
+    """
+
+    def __init__(self, owner, widget_fn: Callable[[], QWidget],
+                 title_fn: Callable[[], str]) -> None:
+        self._owner = owner            # view pemilik (parent + fallback)
+        self._widget_fn = widget_fn    # zero-arg → tabel/kontainer target
+        self._title_fn = title_fn      # zero-arg → judul jendela
+        self._dlg: QDialog | None = None
+        self._w: QWidget | None = None   # widget yang SEDANG di dialog
+        self._prev_parent: QWidget | None = None
+        self._prev_lay = None         # QLayout asal (bila dalam layout)
+        self._prev_idx = -1
+        self._prev_stretch = 0
+
+    # -- API -------------------------------------------------------
+    def dialog(self) -> QDialog | None:
+        """Dialog aktif (None = mode normal)."""
+        return self._dlg
+
+    def is_open(self) -> bool:
+        return self._dlg is not None
+
+    def toggle(self, *_a) -> None:
+        if self._dlg is not None:
+            self.close()
+            return
+        self.open()
+
+    def open(self) -> None:
+        w = None
+        try:
+            w = self._widget_fn()
+        except RuntimeError:
+            w = None
+        if w is None or self._dlg is not None:
+            return
+        self._w = w   # SIMPAN widget yg dibuka — _restore memulangkan
+        #               OBJEK INI, bukan hasil widget_fn() ulang (widget_fn
+        #               Nominal = sub-tab AKTIF — bisa BERBEDA bila sub-tab
+        #               berganti saat dialog terbuka; memulangkan tabel
+        #               lain = korupsi layout dua tabel).
+        # popup Find aktif menyangga tab/halaman asal — dialog
+        # maksimal akan menutupnya; tutup BERSIH dulu (highlight &
+        # timer dibebaskan) — Ctrl+F di dalam layar penuh membuka
+        # popup baru yang menyangga dialog (lihat _find_host_window).
+        close_active_find_popup()
+        try:
+            title = str(self._title_fn())
+        except Exception:
+            title = "Layar Penuh"
+        dlg = QDialog(self._owner.window())
+        dlg.setWindowTitle(f"{title} — Layar Penuh")
+        dlg.setModal(False)
+        lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.setSpacing(4)
+        # bilah tipis: judul + tombol Kembali (tanpa toolbar berlebih)
+        bar = QHBoxLayout()
+        lbl = QLabel(f"<b>{title}</b>")
+        lbl.setObjectName("hint")
+        bar.addWidget(lbl, 1)
+        btn_back = QPushButton("⤢ Kembali")
+        btn_back.setToolTip(
+            "Kembalikan tabel ke halaman asal (Escape / ✕ jendela "
+            "sama)")
+        btn_back.clicked.connect(dlg.close)
+        bar.addWidget(btn_back)
+        lay.addLayout(bar)
+        # catat posisi layout asal (parent, indeks, stretch) SEBELUM
+        # reparent — dipakai _restore utk menaruh widget persis di
+        # posisi semula.
+        prev_parent = w.parentWidget()
+        prev_lay = prev_parent.layout() if prev_parent is not None else None
+        prev_idx = -1
+        prev_stretch = 0
+        if prev_lay is not None:
+            try:
+                prev_idx = prev_lay.indexOf(w)
+                if prev_idx >= 0 and hasattr(prev_lay, "stretch"):
+                    prev_stretch = int(prev_lay.stretch(prev_idx))
+            except RuntimeError:
+                prev_idx = -1
+        self._prev_parent = prev_parent
+        self._prev_lay = prev_lay
+        self._prev_idx = prev_idx
+        self._prev_stretch = prev_stretch
+        w.setParent(dlg)
+        lay.addWidget(w, 1)
+        dlg.resize(1400, 860)
+        dlg.show()
+        dlg.showMaximized()
+        dlg.finished.connect(self._restore)
+        # v3.23.45 — Ctrl+F DI DALAM jendela layar penuh: shortcut global
+        # MainWindow tidak menjangkau dialog (jendela terpisah) → pasang
+        # shortcut lokal utk tabel yang sedang di-host (DataTable tunggal;
+        # pivot = KEDUA pane via findChildren — urutan pane-nama dulu,
+        # parity _find_tables_active_tab).
+        self._fs_find_sc = QShortcut(QKeySequence("Ctrl+F"), dlg)
+        self._fs_find_sc.activated.connect(self._find_in_fullscreen)
+        self._dlg = dlg
+
+    def close(self) -> None:
+        dlg = self._dlg
+        if dlg is None:
+            return
+        self._dlg = None
+        sc = getattr(self, "_fs_find_sc", None)
+        if sc is not None:
+            try:
+                sc.setParent(None)
+                sc.deleteLater()
+            except RuntimeError:
+                pass
+            self._fs_find_sc = None
+        try:
+            dlg.close()       # finished → _restore (widget kembali)
+        except RuntimeError:
+            pass
+
+    # -- internal --------------------------------------------------
+    def _find_in_fullscreen(self) -> None:
+        """Ctrl+F di dalam jendela layar penuh → popup Find utk tabel
+        yang di-host (DataTable tunggal / KEDUA pane pivot — urutan
+        deklarasi: pane-nama dulu, parity _find_tables_active_tab).
+        Popup ber-parent ke DIALOG (jendela pemilik tabel saat ini —
+        lihat _find_host_window) sehingga tetap di atas."""
+        w = self._w
+        if w is None:
+            return
+        tables = ([w] if isinstance(w, DataTable)
+                  else list(w.findChildren(DataTable)))
+        if tables:
+            open_table_find(tables)
+
+    def _restore(self, *_a) -> None:
+        """finished(dialog) → kembalikan widget ke layout asal.
+
+        Urutan aman: popup Find ditutup DULU (masih hidup — menempel
+        dialog ini) supaya highlight dibersihkan & referensi _ACTIVE
+        dilepas SEBELUM dialog hancur; baru widget dipulangkan."""
+        self._dlg = None
+        close_active_find_popup()
+        w = self._w
+        self._w = None
+        if w is None:
+            return
+        try:
+            w.isVisible()   # probe wrapper C++ (view dihancurkan?)
+        except RuntimeError:
+            return
+        try:
+            w.setParent(self._prev_parent)
+        except RuntimeError:
+            # parent asal sudah hancur — sematkan ke view pemilik
+            try:
+                w.setParent(self._owner)
+            except RuntimeError:
+                pass
+            return
+        lay = self._prev_lay
+        if lay is not None:
+            try:
+                idx = self._prev_idx if self._prev_idx >= 0 else lay.count()
+                idx = min(idx, lay.count())
+                lay.insertWidget(idx, w, self._prev_stretch)
+            except RuntimeError:
+                pass
+        # fokus + AKTIVASI window kembali ke pemilik — shortcut
+        # MainWindow (Ctrl+F dst.) tetap hidup setelah keluar layar
+        # penuh (parity closeEvent popup Find; dialog non-modal yang
+        # ditutup tidak otomatis memulangkan aktivasi).
+        try:
+            w.setFocus()
+        except RuntimeError:
+            pass
+        try:
+            self._owner.window().activateWindow()
+        except RuntimeError:
+            pass
+
+
 # ============================================================
 # KPI + kontrol
 # ============================================================
@@ -2592,6 +2820,24 @@ class LogConsole(QPlainTextEdit):
 
 def make_log_console(parent=None) -> LogConsole:
     return LogConsole(parent)
+
+
+# ============================================================
+# v3.23.45 — AUDIT UX DEEP FIX P1: himpunan peran PURE-VISUAL.
+# dataChanged yang SELURUH roles-nya ada di himpunan ini tidak
+# pernah mengubah teks sel (sumber pencarian text_at) — contoh
+# emitter: StockDataFrameModel.set_active_row / set_group_zebra /
+# set_find_highlight (pewarnaan). TableFindPopup memakai himpunan
+# ini utk MEMISAHKAN perubahan presentasi dari perubahan isi data
+# (klik baris tak boleh memicu pencarian ulang → scrollTo balik
+# ke hasil lama — akar bug "tabel melompat kembali").
+# ============================================================
+_FIND_VISUAL_ROLES: frozenset[int] = frozenset({
+    int(Qt.ItemDataRole.BackgroundRole),     # latar baris aktif/zebra/find
+    int(Qt.ItemDataRole.ForegroundRole),     # warna font status (minus dsb.)
+    int(Qt.ItemDataRole.DecorationRole),     # ikon sel
+    int(Qt.ItemDataRole.FontRole),           # bold grup dsb.
+})
 
 
 class TableFindPopup(QWidget):
@@ -2774,11 +3020,43 @@ class TableFindPopup(QWidget):
         self._rescan.start()
 
     def _on_data_changed(self, *_args) -> None:
+        """v3.23.45 — AUDIT UX DEEP FIX P1: hanya rescan bila ISI DATA
+        berubah — EMISI VISUAL (roles subset peran-presentasi) diabaikan.
+
+        AKAR BUG (gejala: Ctrl+F → klik baris lain → tabel melompat
+        KEMBALI ke hasil pencarian lama): klik baris → currentChanged →
+        set_active_row → dataChanged TANPA roles ("semua role berubah")
+        → handler ini menyalakan _rescan 250 ms → _rescan_now →
+        _start_scan(preserve=True) → _scan_done: anchor match terakhir
+        ditemukan → _show_current() → setCurrentIndex+scrollTo — tabel
+        DIREBUT kembali ke hasil lama, menimpa klik user.
+
+        Kontrak pemisahan (master-prompt §2A):
+        - ``dataChanged(top, bot, roles)`` dgn roles NON-KOSONG dan
+          SELURUHNYA peran visual (Background/Foreground/Decoration/
+          Font — set_active_row, set_group_zebra, set_find_highlight)
+          → TIDAK rescan: text_at (sumber pencarian) tidak tersentuh.
+        - roles KOSONG / tidak dikirim → konvensi Qt "semua role
+          mungkin berubah" → rescan (kompatibilitas penuh dgn emitter
+          lama: edit H, ✓, notify_column_changed, refresh).
+        - roles berisi peran konten (DisplayRole/EditRole/CheckState…)
+          → rescan (perubahan sel relevan pencarian tetap diproses).
+        - modelReset/layoutChanged TETAP di-wire terpisah (reset data
+          di-handle jalurnya sendiri, dgn anchor stabil).
+        """
         m = self.sender()
         if m is None or not self._is_target_model(m):
             return
         if self._internal or not self.isVisible():
             return
+        if len(_args) >= 3 and _args[2]:
+            # roles eksplisit non-kosong — deteksi perubahan murni visual
+            try:
+                roles = {int(r) for r in _args[2]}
+            except (TypeError, ValueError):
+                roles = None
+            if roles is not None and roles <= _FIND_VISUAL_ROLES:
+                return          # presentasi saja — teks sel tak berubah
         # data berubah (edit H / ✓ / notify_column_changed / refresh):
         # validasi ulang hasil — murah (cache teks model hangat).
         self._rescan.start()
@@ -3201,25 +3479,105 @@ def open_table_find(table) -> TableFindPopup | None:
     v3.23.31 — SINGLE-ACTIVE GLOBAL: hanya SATU popup Find aktif di
     seluruh app — buka utk tabel/tab lain menutup popup lama (parity
     Tk v3.9.64 F-07; dulu popup per-tabel bisa koeksisten & menempel
-    pada tabel tak terlihat)."""
+    pada tabel tak terlihat).
+
+    v3.23.45 — AUDIT UX DEEP FIX P1/§C: popup kini BER-PARENT ke
+    jendela pemilik tabel (Tool window ber-parent SELALU dijaga di
+    atas pemiliknya): klik/aktifasi tabel tidak lagi "menelan" popup
+    ke belakang jendela utama (gejala user: "Popup Ctrl+F menghilang
+    dari tampilan"). Guard RuntimeError menutup popup LAMA yang
+    wrapper C++-nya sudah mati (parent dihancurkan, mis. dialog
+    fullscreen ditutup) — referensi _ACTIVE dibersihkan aman."""
     tables = (list(table) if isinstance(table, (list, tuple))
               else [table])
     tables = [t for t in tables if t is not None]
     if not tables:
         return None
     popup = getattr(tables[0], "_find_popup", None)
+    if popup is not None:
+        try:                      # wrapper C++ popup lama bisa sudah mati
+            popup.isVisible()
+        except RuntimeError:
+            tables[0]._find_popup = None
+            popup = None
     if popup is None:
-        popup = TableFindPopup(tables)
+        popup = TableFindPopup(tables, parent=_find_host_window(tables[0]))
         tables[0]._find_popup = popup
     else:
         # refresh target (mis. view di-recreate); anchor tetap tabel 0
         popup.set_tables(tables)
+        # v3.23.45 — RE-ATTACH popup ke jendela pemilik tabel TERKINI:
+        # popup bisa masih menempel jendela LAMA (mis. dialog layar
+        # penuh yang sudah ditutup → child dialog TERSEMBUNYI tidak
+        # pernah tampil lagi walau show() dipanggil). Tanpa ini,
+        # Ctrl+F setelah keluar layar penuh = popup "hilang".
+        try:
+            want_parent = _find_host_window(tables[0])
+            cur_parent = popup.parentWidget()
+            if cur_parent is not want_parent:
+                popup.setParent(want_parent)
+        except RuntimeError:
+            tables[0]._find_popup = None
+            popup = TableFindPopup(
+                tables, parent=_find_host_window(tables[0]))
+            tables[0]._find_popup = popup
     prev = TableFindPopup._ACTIVE
     if prev is not None and prev is not popup:
-        prev.close()
+        try:
+            prev.close()      # closeEvent popup → _ACTIVE dibersihkan
+        except RuntimeError:
+            # wrapper C++ mati (parent dihancurkan) — lepas referensi
+            if TableFindPopup._ACTIVE is prev:
+                TableFindPopup._ACTIVE = None
     TableFindPopup._ACTIVE = popup
     popup.start()
     return popup
+
+
+def _popup_alive(popup) -> object | None:
+    """v3.23.45 — probe aman: kembalikan popup bila wrapper C++ masih
+    hidup, None bila sudah dihancurkan (akses atribut Qt → RuntimeError)."""
+    try:
+        popup.isVisible()
+        return popup
+    except RuntimeError:
+        return None
+
+
+def _find_host_window(table):
+    """v3.23.45 — jendela PEMILIK tabel sbg parent popup Find.
+
+    Tool window ber-parent dijaga Qt selalu DI ATAS pemiliknya →
+    klik tabel (mengaktifkan jendela utama) tidak menyembunyikan
+    popup ke belakang. Bila tabel sendirian (tanpa window — unit
+    test offscreen), kembalikan None: popup tetap top-level mandiri
+    (perilaku lama), TIDAK dijadikan child tabel (child widget akan
+    terpotong di dalam viewport tabel)."""
+    try:
+        w = table.window()
+        return w if (w is not None and w is not table) else None
+    except RuntimeError:
+        return None
+
+
+def close_active_find_popup() -> None:
+    """v3.23.45 — tutup popup Find AKTIF global bila ada (aman dipanggil
+    kapan pun: popup mati / None → no-op; hidup → close() bersih: state,
+    timer, highlight semua dilen-yapkan lewat closeEvent popup).
+
+    Dipakai handler pergantian TAB utama (lifecycle popup — master-prompt
+    §4: popup dari tab lama TIDAK boleh menempel di tab baru) dan
+    helper fullscreen sebelum reparent tabel."""
+    popup = TableFindPopup._ACTIVE
+    if popup is None:
+        return
+    if _popup_alive(popup) is None:
+        TableFindPopup._ACTIVE = None
+        return
+    try:
+        popup.close()
+    except RuntimeError:
+        TableFindPopup._ACTIVE = None
 
 
 def install_iid_tooltip(table: DataTable, fn: Callable[[str], str]) -> None:

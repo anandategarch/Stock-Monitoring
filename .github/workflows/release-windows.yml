@@ -162,6 +162,7 @@ jobs:
             test_kategori_stale_v32341.py test_worker_inflight_v32341.py \
             test_satuan_besar_v32342.py test_rasio_satuan_v32343.py \
             test_rasio_presisi_v32344.py \
+            test_ux_deep_v32345.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -367,6 +368,29 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: |
           QT_QPA_PLATFORM=offscreen .venv/bin/python -u test_rasio_presisi_v32344.py
+
+      # v3.23.45 — GERBANGKAN test_ux_deep_v32345.py (pola FIX-F
+      # v3.23.36: fix baru WAJIB teruji tiap push): DEEP UX FIX — 93 cek:
+      # §A P1 Ctrl+F tak lompat balik saat klik baris lain (emitter
+      # visual roles=[BackgroundRole] + popup filter _FIND_VISUAL_ROLES;
+      # klik berulang; Enter/Shift+Enter; zebra tak rescan; reset dataset
+      # saat pencarian aktif; presisi filter roles) · §B P2 pivot sync
+      # seleksi dua arah (kiri→kanan/kanan→kiri; identitas __iid; guard
+      # tepat-1-sinyal; copy satu sel tetap satu sel) · §C P3 lifecycle
+      # popup pindah tab/sub-tab (tutup bersih: highlight+timer+query+
+      # _ACTIVE; Ctrl+F tabel tab aktif; pivot kedua panel; nominal
+      # sub-tab aktif) · §D P4 konfirmasi Reload Config (dirty akurat;
+      # autosave tak dirty; teks wajib; default Batal; Muat Ulang vs
+      # Batal; file rusak tak setengah-update) · §E P5 layar penuh 8 tab
+      # (objek asli reparent; state utuh; Escape/Kembali; idempoten;
+      # pivot dua panel satu jendela; nominal sub-tab aktif; popup
+      # Ctrl+F hidup di dalam & re-attach sesudah layar penuh).
+      - name: 'Regression DEEP UX v3.23.45 (Ctrl+F tak lompat balik · sinkron seleksi Pivot 2-panel · lifecycle popup antar-tab · konfirmasi Reload Config · layar penuh SEMUA tab — 93 cek offscreen)'
+        timeout-minutes: 15
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python -u test_ux_deep_v32345.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

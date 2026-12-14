@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 
 import pandas as pd
+from PySide6.QtCore import QItemSelectionModel
 from PySide6.QtCore import Qt as _Qt
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -53,10 +54,12 @@ from ..widgets import (
     DataTable,
     EmptyState,
     FlowLayout,
+    TableFullscreenHost,
     icon_header,
     info_box,
     make_column_menu_button,
     make_find_button,
+    make_fullscreen_button,
     warn_box,
 )
 
@@ -276,6 +279,15 @@ class PivotViewQt(QWidget):
         # (kontrak lama utuh — dan klik header kini NETRAL juga di sini).
         tb.addWidget(make_find_button(
             lambda: [self._tbl_name, self._tbl_main]))
+        # v3.23.45 — AUDIT UX DEEP FIX P5: layar penuh PIVOT memasang
+        # SPLITTER (kedua pane freeze BERSAMA dalam SATU jendela —
+        # master-prompt §6B: JANGAN pisah dua panel; hubungan freeze-
+        # pane, sinkronisasi scroll vertikal, & sinkronisasi seleksi
+        # (P2) berjalan utuh karena objek pane tak pernah dibuat ulang;
+        # handle splitter tetap bisa digeser di dalam jendela).
+        self._fs_host = TableFullscreenHost(
+            self, lambda: self._split, lambda: "Pivot Table")
+        tb.addWidget(make_fullscreen_button(self._fs_host))
         tb.addWidget(self._prog)
         tb.addWidget(self._lbl_busy)
         tb.addWidget(self._btn_export)
@@ -305,6 +317,20 @@ class PivotViewQt(QWidget):
             lambda v: self._sync_v(self._tbl_main, v))
         self._tbl_main.verticalScrollBar().valueChanged.connect(
             lambda v: self._sync_v(self._tbl_name, v))
+        # v3.23.45 — AUDIT UX DEEP FIX P2: SINKRONISASI BARIS AKTIF
+        # DUA ARAH (klik/keyboard satu pane → pane pasangan ikut
+        # disorot; dua panel terasa SATU tabel). Identitas = __iid
+        # (row_key — STABEL lintas re-render, bukan nomor indeks);
+        # guard reentrancy mencegah loop sinyal balik; current index
+        # pasangan dipasang dgn NoUpdate → seleksi SALIN per-sel &
+        # semantik copy TIDAK tersentuh, tanpa scroll otomatis.
+        # (Sinkronisasi scroll vertikal di atas TIDAK berubah.)
+        self._sel_lock = False
+        self._rows_by_iid: dict[str, int] = {}
+        self._tbl_name.selectionModel().currentChanged.connect(
+            self._on_pane_current)
+        self._tbl_main.selectionModel().currentChanged.connect(
+            self._on_pane_current)
         self._tbl_name.double_clicked.connect(self._on_double)
         self._tbl_main.double_clicked.connect(self._on_double)
         self._empty = EmptyState(
@@ -331,6 +357,84 @@ class PivotViewQt(QWidget):
             target.verticalScrollBar().setValue(value)
         finally:
             self._sync_lock = False
+
+    # ------------------------------------------------------------
+    # v3.23.45 — AUDIT UX DEEP FIX P2: sinkronisasi baris aktif
+    # ------------------------------------------------------------
+    def _on_pane_current(self, cur, _prev) -> None:
+        """currentChanged SALAH SATU pane → tandai baris pasangan di
+        pane SATU-NYA (guard reentrancy: setelan programatik kita di
+        bawah ikut memicu currentChanged pane pasangan — diblokir
+        _sel_lock, TANPA ping-pong / scroll berulang / fokus melompat).
+
+        Jalur pemicu: klik mouse (mousePressEvent → Qt set current),
+        navigasi keyboard (panah/PageUp-Down), fokus pencarian popup
+        (setCurrentIndex), dan selectRow programatik. """
+        if self._sel_lock:
+            return
+        src = self._tbl_name if self.sender() is \
+            self._tbl_name.selectionModel() else self._tbl_main
+        dst = self._tbl_main if src is self._tbl_name else self._tbl_name
+        row = cur.row() if cur.isValid() else -1
+        if row < 0:
+            return
+        partner = self._pane_partner_row(src, dst, row)
+        if partner is None or partner < 0:
+            return
+        self._sel_lock = True
+        try:
+            sm = dst.selectionModel()
+            if sm is None:
+                return
+            # Tint baris aktif di pane pasangan: setelan currentIndex
+            # memicu _on_current_row_changed → set_active_row → warna
+            # ACTIVE_ROW_BG — tapi DataTable MENGGATE tint pada
+            # _active_touched (interaksi user); interaksi user di pane
+            # SEBELAH adalah interaksi user yang sah (proxy).
+            dst._active_touched = True
+            col = dst.currentIndex().column()
+            n_cols = dst.model_().columnCount()
+            if not (0 <= col < n_cols):
+                col = 0
+            # NoUpdate: HANYA memindah current (baris aktif) —
+            # seleksi per-sel & semantik copy pane pasangan dijaga.
+            sm.setCurrentIndex(dst.model_().index(partner, col),
+                                QItemSelectionModel.SelectionFlag.NoUpdate)
+        finally:
+            self._sel_lock = False
+
+    def _pane_partner_row(self, src: DataTable, dst: DataTable,
+                          row: int) -> int | None:
+        """Display row PASANGAN di ``dst`` utk baris ``row`` di ``src``.
+
+        Identitas STABEL = __iid (row_key kedua model — dipasang di
+        _render), BUKAN nomor indeks (master-prompt §3B: jangan hanya
+        andalkan indeks bila urutan bisa berubah; sort per-pane
+        memang dimatikan di pivot, map ini tetap jalur KOREKTNES):
+        peta iid→row dibangun di _render dan DIVALIDASI ulang thd
+        row_key model tujuan (data basi → None, TIDAK menebak indeks).
+        Panel pivot selalu 1:1 (render satu payload, tanpa separator)
+        sehingga fallback indeks-identik aman hanya bila iid tak ada
+        (kolom row_key belum dipasang)."""
+        try:
+            m_src = src.model_()
+            m_dst = dst.model_()
+        except RuntimeError:
+            return None
+        if row >= m_dst.rowCount() and row >= m_src.rowCount():
+            return None
+        try:
+            iid = m_src.row_key(row)
+        except Exception:
+            iid = None
+        if iid is not None:
+            pr = self._rows_by_iid.get(str(iid))
+            if pr is not None and 0 <= pr < m_dst.rowCount() \
+                    and m_dst.row_key(pr) == iid:
+                return pr
+            return None          # identitas tak ditemukan — JANGAN tebak
+        # tanpa identitas row_key (render belum jalan): urutan 1:1
+        return row if 0 <= row < m_dst.rowCount() else None
 
     def _busy_on(self) -> None:
         """v3.23.7 — indikator lokal compute pivot (task §5)."""
@@ -616,6 +720,7 @@ class PivotViewQt(QWidget):
             # v3.23.11 — AUDIT UI (P2): jalur tabel penuh (fit header utk
             # tabel kosong; parity argumen render normal — freeze-pane
             # force_no_wrap tetap konsisten utk sync scroll 26px)
+            self._rows_by_iid = {}   # v3.23.45 — identitas baris basi
             self._tbl_name.set_dataframe(
                 pd.DataFrame(columns=["Nama Barang"]),
                 visible_cols=["Nama Barang"], force_no_wrap=True,
@@ -657,6 +762,11 @@ class PivotViewQt(QWidget):
         df_name = pd.DataFrame({"Nama Barang": names})
         df_name["__iid"] = iids
         df_main = pd.DataFrame(main_rows, columns=["__iid"] + columns)
+        # v3.23.45 — AUDIT UX DEEP FIX P2: peta identitas STABEL
+        # iid → display row utk sinkronisasi baris aktif dua pane
+        # (di-refresh TIAP render — filter/re-render tak menyisakan
+        # peta basi; kedua pane 1:1 baris, tanpa separator di pivot).
+        self._rows_by_iid = {str(iid): r for r, iid in enumerate(iids)}
         # peta utk double-click (resolve parent/jenis) — audit FIX
         self._barang_of = barang_of
         self._metric_of = metric_of

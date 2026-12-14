@@ -66,6 +66,7 @@ from ..widgets import (
     DataTable,
     EmptyState,
     FlowLayout,
+    TableFullscreenHost,
     WLabel,
     icon_header,
     make_find_button,
@@ -596,6 +597,12 @@ class DeviasiViewQt(QWidget):
         self._cek_sel: set[str] | None = None
         self._pending_focus: tuple | None = None
         self._fullscreen_dlg = None
+        # v3.23.45 — helper layar penuh reusable (master-prompt §6A);
+        # tabel dibuat DI BAWAH → widget_fn lazy-resolve self._table.
+        self._fs_host = TableFullscreenHost(
+            self,
+            lambda: getattr(self, "_table", None),
+            lambda: f"Deviasi {self.satuan_mode}")
         self._lalu_provider: Callable[[], pd.DataFrame | None] | None = None
 
         # Engine compute (method Tk terikat; store = follow-up bersama)
@@ -1999,36 +2006,19 @@ class DeviasiViewQt(QWidget):
 
     # ============================================================
     # Fullscreen (parity ⛶ clone Tk — reparent tabel asli)
+    # v3.23.45 — kini via helper REUSABLE TableFullscreenHost
+    # (master-prompt §6A: satu implementasi utk semua tab; kontrak
+    # lokal DIJAGA: _toggle_fullscreen tetap toggle, _fullscreen_dlg
+    # tetap dialog aktif/None — test G3 test_filter_column_deep &
+    # pemanggil lama tak berubah).
     # ============================================================
     def _toggle_fullscreen(self) -> None:
-        if self._fullscreen_dlg is not None:
-            self._close_fullscreen()
-            return
-        from PySide6.QtWidgets import QDialog
-        dlg = QDialog(self.window())
-        dlg.setWindowTitle(
-            f"Deviasi {self.satuan_mode} — Layar Penuh")
-        dlg.setModal(False)
-        lay = QVBoxLayout(dlg)
-        lay.setContentsMargins(6, 6, 6, 6)
-        self._fs_prev_parent = self._table.parentWidget()
-        self._table.setParent(dlg)
-        lay.addWidget(self._table)
-        dlg.resize(1400, 860)
-        dlg.show()
-        dlg.showMaximized()
-        self._fullscreen_dlg = dlg
-
-        def _restore(*_a):
-            self._table.setParent(self._fs_prev_parent)
-            self._table_card._lay.insertWidget(
-                self._table_card._lay.indexOf(self._footer), self._table)
-            self._fullscreen_dlg = None
-        dlg.finished.connect(_restore)
+        self._fs_host.toggle()
+        self._fullscreen_dlg = self._fs_host.dialog()
 
     def _close_fullscreen(self) -> None:
-        if self._fullscreen_dlg is not None:
-            self._fullscreen_dlg.close()
+        self._fs_host.close()
+        self._fullscreen_dlg = self._fs_host.dialog()
 
     # ============================================================
     # State helpers (parity capture/restore + focus_pair)

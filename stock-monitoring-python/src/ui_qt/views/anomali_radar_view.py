@@ -43,12 +43,14 @@ from ..widgets import (
     DataTable,
     EmptyState,
     FlowLayout,
+    TableFullscreenHost,
     WLabel,
     icon_header,
     install_iid_tooltip,
     make_busy_indicator,
     make_column_menu_button,
     make_find_button,
+    make_fullscreen_button,
     make_sort_menu_button,
 )
 from .common import payload_to_df
@@ -195,6 +197,12 @@ class AnomaliRadarViewQt(QWidget):
         # (satu sumber utk SEMUA tab — dulu tombol inline di sini).
         self._btn_find = make_find_button(lambda: self._table)
         row.addWidget(self._btn_find)
+        # v3.23.45 — AUDIT UX DEEP FIX P5: layar penuh Radar Anomali
+        # via helper reusable TableFullscreenHost (parity ⛶ Deviasi
+        # GR/PCS — master-prompt §6A; state tabel utuh, tanpa duplikat).
+        self._fs_host = TableFullscreenHost(
+            self, lambda: self._table, lambda: "Radar Anomali")
+        row.addWidget(make_fullscreen_button(self._fs_host))
         # v3.23.25 — tombol urut EKSPLISIT (klik header JANGAN sort —
         # permintaan user; sort kini lewat tombol khusus ini).
         row.addWidget(make_sort_menu_button(lambda: self._table))

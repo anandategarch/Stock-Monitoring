@@ -46,12 +46,14 @@ from ..widgets import (
     DataTable,
     EmptyState,
     FlowLayout,
+    TableFullscreenHost,
     WLabel,
     icon_header,
     info_box,
     make_busy_indicator,
     make_column_menu_button,
     make_find_button,
+    make_fullscreen_button,
     make_sort_menu_button,
     warn_box,
 )
@@ -215,6 +217,14 @@ class InSelisihViewQt(QWidget):
         # 190px + klik-baris = fokus — urut tak dibutuhkan).
         row.addWidget(make_sort_menu_button(lambda: self._table))
         row.addWidget(make_find_button(lambda: self._table))
+        # v3.23.45 — AUDIT UX DEEP FIX P5: layar penuh Rekap Selisih
+        # IN via helper reusable TableFullscreenHost (master-prompt
+        # §6A — parity ⛶ Deviasi GR/PCS; state tabel utuh, tanpa
+        # duplikat — hanya tabel UTAMA, bukan leaderboard skor resto).
+        self._fs_host = TableFullscreenHost(
+            self, lambda: self._table,
+            lambda: "Rekap Selisih IN")
+        row.addWidget(make_fullscreen_button(self._fs_host))
         # v3.23.20 — indikator lokal saat compute selisih berjalan
         # (user: "rekap selisih IN belum ada loading seperti tab
         # lainnya"; pola v3.23.7 task §5 pivot/deviasi).
