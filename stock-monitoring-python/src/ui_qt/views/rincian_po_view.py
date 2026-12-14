@@ -40,10 +40,12 @@ from ..widgets import (
     DataTable,
     EmptyState,
     FlowLayout,
+    TableFullscreenHost,
     icon_header,
     make_busy_indicator,
     make_column_menu_button,
     make_find_button,
+    make_fullscreen_button,
 )
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt.rincian_po")
@@ -121,6 +123,13 @@ class RincianPoViewQt(QWidget):
         # kosong — sorting flat memecah hierarki (kontrak lama utuh);
         # klik header JUGA tak lagi mengurutkan (permintaan user).
         row.addWidget(make_find_button(lambda: self._table))
+        # v3.23.45 — AUDIT UX DEEP FIX P5: layar penuh Rincian PO via
+        # helper reusable TableFullscreenHost (master-prompt §6A —
+        # parity ⛶ Deviasi GR/PCS; hierarki parent/anak, filter &
+        # state tabel utuh, tanpa duplikat objek).
+        self._fs_host = TableFullscreenHost(
+            self, lambda: self._table, lambda: "Rincian PO")
+        row.addWidget(make_fullscreen_button(self._fs_host))
         # v3.23.20 — indikator lokal saat compute rincian PO berjalan
         # (deep audit loading SEMUA tab compute — pola v3.23.7 §5).
         self._prog, self._lbl_busy = make_busy_indicator(

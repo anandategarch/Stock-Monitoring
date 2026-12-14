@@ -47,11 +47,13 @@ from ..widgets import (
     Card,
     DataTable,
     EmptyState,
+    TableFullscreenHost,
     ask_yes_no,
     icon_header,
     info_box,
     make_column_menu_button,
     make_find_button,
+    make_fullscreen_button,
     make_sort_menu_button,
     warn_box,
 )
@@ -120,6 +122,13 @@ class FollowUpViewQt(QWidget):
         # + tombol cari (konsistensi SEMUA tab — dulu hanya Deviasi/Radar).
         row.addWidget(make_sort_menu_button(lambda: self._table))
         row.addWidget(make_find_button(lambda: self._table))
+        # v3.23.45 — AUDIT UX DEEP FIX P5: layar penuh Follow Up via
+        # helper reusable TableFullscreenHost (master-prompt §6A —
+        # parity ⛶ Deviasi GR/PCS; state tabel utuh — filter/kolom/
+        # centang ✓/scroll/seleksi tak tersentuh, tanpa duplikat).
+        self._fs_host = TableFullscreenHost(
+            self, lambda: self._table, lambda: "Follow Up")
+        row.addWidget(make_fullscreen_button(self._fs_host))
         cl.addLayout(row)
         self._table = DataTable()
         model = self._table.model_()

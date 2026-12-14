@@ -46,7 +46,11 @@ from .views.nominal_view import NominalViewQt
 from .views.pivot_view import PivotViewQt
 from .views.process_view import ProcessViewQt
 from .views.rincian_po_view import RincianPoViewQt
-from .widgets import DataTable, open_table_find
+from .widgets import (
+    DataTable,
+    close_active_find_popup,
+    open_table_find,
+)
 from .zoom import DEFAULT_PCT, MAX_PCT, MIN_PCT, ZoomManager
 
 _LOG = logging.getLogger("stock_monitoring.ui_qt")
@@ -281,6 +285,23 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------
     def _on_tab_changed(self, _idx: int) -> None:
+        # v3.23.45 — AUDIT UX DEEP FIX P3: LIFECYCLE POPUP FIND saat
+        # pindah TAB UTAMA (master-prompt §4). Dulu handler hanya
+        # memanggil on_shown() — popup Ctrl+F dari tab LAMA tetap
+        # terbuka & MENEMPEL di atas tab baru, masih menyasar tabel
+        # tab lama (highlight + timer + target basi). Kini popup
+        # aktif global DITUTUP SEBELUM tab baru dirender:
+        #   • close() → closeEvent popup → _clear_all(): query,
+        #     highlight (SEMUA tabel target lama — termasuk KEDUA
+        #     pane pivot), state navigasi dibersihkan;
+        #   • timer debounce/scan/rescan di-stop + generation guard
+        #     dinaikkan (scan in-flight dibatalkan);
+        #   • referensi _ACTIVE dilepas (tanpa popup yatim);
+        #   • proteksi RuntimeError bila wrapper C++ popup sudah mati.
+        # Tab baru bersih: Ctrl+F berikutnya membuka popup BARU utk
+        # tabel tab AKTIF (pivot = kedua pane, nominal = sub-tab
+        # aktif — _find_tables_active_tab tak berubah).
+        close_active_find_popup()
         w = self._tabs.currentWidget()
         fn = getattr(w, "on_shown", None)
         if callable(fn):

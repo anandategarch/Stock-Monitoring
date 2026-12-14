@@ -170,8 +170,10 @@ class ConfigViewQt(QWidget):
             "belum disimpan). v3.23.16: mapping 'KategoriManual' yang "
             "diedit manual di config.json LANGSUNG diterapkan ke tab "
             "aktif (deviasi GR/PCS · pivot · nominal · rekap selisih IN) "
-            "— tanpa re-run pipeline — setelah tombol ini ditekan.")
-        b_reload.clicked.connect(self._load_current)
+            "— tanpa re-run pipeline — setelah tombol ini ditekan. "
+            "v3.23.45: bila ada perubahan yang belum disimpan, muncul "
+            "dialog konfirmasi sebelum form dimuat ulang.")
+        b_reload.clicked.connect(self._on_reload_clicked)
         row.addWidget(b_reload)
         b_save = QPushButton("💾 Simpan Config")
         b_save.setObjectName("accent")
@@ -236,7 +238,6 @@ class ConfigViewQt(QWidget):
         # Data pipeline baru → refresh card kategori (parity Tk
         # _on_pipeline_done → _refresh_kategori_manual_card).
         ctx.data_ready.connect(self._refresh_kategori_manual_card)
-
     # ============================================================
     # Card: Sumber Pengambilan Saldo SO (v3.23.32)
     # ============================================================
@@ -1080,6 +1081,9 @@ class ConfigViewQt(QWidget):
                      f"Gagal menyimpan config.json: {e}")
             return
         changed = self.ctx.shared_resto_highlight.set(vals)
+        # v3.23.45 — Terapkan & Simpan BERHASIL → baseline dirty
+        # diperbarui (field resto kini = file — bukan dirty lagi).
+        self._snapshot_form_clean()
         self._refresh_resto_hl_label()
         self.ctx.log(
             f"[HIGHLIGHT RESTO] {len(vals)} resto tersimpan & "
@@ -1096,99 +1100,215 @@ class ConfigViewQt(QWidget):
             if vals else "Aktif: — (tanpa highlight)")
 
     # ------------------------------------------------------------
+    # v3.23.45 — AUDIT UX DEEP FIX P4: perlindungan perubahan config
+    # yang BELUM DISIMPAN saat Reload Config (master-prompt §5)
+    # ------------------------------------------------------------
+    def _config_form_state(self) -> dict:
+        """Snapshot NILAI SEMUA field form yang menunggu TOMBOL
+        SIMPAN (audit master-prompt §5A — pemisahan field):
+
+        • Menunggu 💾 Simpan Config: RootPath, DeviasiBulananFolder,
+          DeviasiBulananJumlah, SaldoSOSourceMode, SaldoSORekapFile.
+        • Menunggu 💾 Terapkan & Simpan (kartu Highlight Resto):
+          RestoHighlight — disimpan LANGSUNG saat tombol itu
+          ditekan, tapi pengeditan TEKS sebelum tombol itu ditekan
+          adalah perubahan menunggu; reload MENGABAIKANNYA → ikut
+          dihitung dirty.
+        • BUKAN dirty: mutasi kategori manual (✏️/🗑/🎯 tersimpan
+          KE FILE saat aksinya — autosave disengaja) dan seluruh
+        key lain di config.json (tidak dikelola form ini).
+
+        Normalisasi: teks di-strip, resto diparse-dedup (urutan &
+        case dipertahankan persis seperti disimpan) supaya state
+        “kotor” hanya benar-benar berbeda dari baseline.
+        """
+        return {
+            "root": self._ed_root.text().strip(),
+            "dev": self._ed_dev.text().strip(),
+            "jumlah": int(self._spin_n.value()),
+            "saldo_mode": self._saldo_source_mode(),
+            "saldo_file": self._ed_saldo_file.text().strip(),
+            "resto_hl": ", ".join(self._resto_hl_values()),
+        }
+
+    def _snapshot_form_clean(self) -> None:
+        """Tandai form BERSIH (baseline dirty) — dipanggil SETELAH:
+        muat ulang berhasil (_load_current), simpan berhasil
+        (_save), Terapkan & Simpan resto berhasil
+        (_apply_resto_highlight). Master-prompt §5C: setelah reload
+        maupun penyimpanan berhasil, status dirty kembali bersih."""
+        self._cfg_clean = self._config_form_state()
+
+    def _config_dirty(self) -> bool:
+        """True bila ada field form yang berbeda dari baseline
+        tersimpan (belum disimpan). Baseline belum ada (awal hidup
+        ganjil) → dianggap BERSIH (jangan konfirmasi palsu)."""
+        base = getattr(self, "_cfg_clean", None)
+        if base is None:
+            return False
+        return self._config_form_state() != base
+
+    def _on_reload_clicked(self) -> None:
+        """Slot tombol ↻ Reload Config — KONFIRMASI dulu bila ada
+        perubahan belum disimpan (master-prompt §5B):
+
+        "Ada perubahan konfigurasi yang belum disimpan. Muat ulang
+        konfigurasi dari file dan buang perubahan tersebut?"
+
+        • Muat Ulang (default: Batal) → _load_current() — buang
+          perubahan form, baca ulang config.json;
+        • Batal → tetap di form, data yang sedang diedit UTUH.
+        Tanpa dirty → langsung muat ulang (perilaku lama — tak ada
+        konfirmasi palsu, master-prompt §5B akhir).
+        """
+        if self._config_dirty():
+            from PySide6.QtWidgets import QMessageBox
+
+            box = QMessageBox(self)
+            box.setWindowTitle("Reload Config")
+            box.setIcon(QMessageBox.Icon.Warning)
+            box.setText(
+                "Ada perubahan konfigurasi yang belum disimpan. "
+                "Muat ulang konfigurasi dari file dan buang perubahan "
+                "tersebut?")
+            box.setInformativeText(
+                "Pilih \u201cMuat Ulang\u201d untuk membuang perubahan form "
+                "dan membaca ulang config.json, atau \u201cBatal\u201d untuk "
+                "tetap mengedit nilai yang sedang Anda ubah.")
+            btn_reload = box.addButton(
+                "Muat Ulang", QMessageBox.ButtonRole.AcceptRole)
+            btn_cancel = box.addButton(
+                "Batal", QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(btn_cancel)   # aman: default = Batal
+            box.exec()
+            if box.clickedButton() is not btn_reload:
+                return        # Batal — form tak tersentuh
+        self._load_current()
+
+    # ------------------------------------------------------------
     # Lokasi Data (RootPath) + Reload
     # ------------------------------------------------------------
     def _load_current(self) -> None:
-        """Isi form dari config.json (juga tombol ↻ Reload Config —
-        parity Tk _load_config_to_form)."""
+        """Isi form dari config.json (juga jalur ↻ Reload Config —
+        parity Tk _load_config_to_form).
+
+        v3.23.45 — AUDIT UX DEEP FIX P4 (master-prompt §5C):
+        VALIDATE-THEN-APPLY — SELURUH nilai dibaca & divalidasi DULU;
+        kegagalan (file hilang / JSON rusak / tipe salah / konversi
+        gagal) TIDAK MENYENTUH SATU PUN widget: tidak ada lagi kondisi
+        setengah-diperbarui (dulu: RootPath sudah tertimpa → baru
+        int(DeviasiBulananJumlah) melempar → form setengah baru —
+        pelanggaran §5C "kegagalan membaca tidak membuat form
+        setengah diperbarui"). Setelah apply sukses → baseline dirty
+        di-snapshot BERSIH (§5C: setelah reload berhasil, status dirty
+        kembali bersih)."""
         try:
             with open(config_path(), encoding="utf-8") as f:
                 cfg = json.load(f)
-            self._ed_root.setText(str(cfg.get("RootPath", "")))
-            self._ed_dev.setText(str(cfg.get("DeviasiBulananFolder", "")))
-            self._spin_n.setValue(
-                int(cfg.get("DeviasiBulananJumlah", 1) or 1))
-            # v3.23.32 — kartu Sumber Pengambilan Saldo SO: radio mode
-            # + path file (defensif: key hilang → folder; tipe salah →
-            # default — validasi penuh di src/config.py).
+        except Exception as e:
+            warn_box(self, "Config", f"Gagal membaca config.json: {e}")
+            return
+        if not isinstance(cfg, dict):
+            warn_box(self, "Config", "config.json tidak valid: akar JSON "
+                     "bukan objek — form TIDAK diubah.")
+            return
+        # --- VALIDASI seluruh nilai SEBELUM menyentuh widget --------
+        try:
+            v_root = str(cfg.get("RootPath", ""))
+            v_dev = str(cfg.get("DeviasiBulananFolder", ""))
+            v_n = int(cfg.get("DeviasiBulananJumlah", 1) or 1)
             _ssm = cfg.get("SaldoSOSourceMode", "folder")
             _ssm = _ssm.strip().lower() if isinstance(_ssm, str) \
                 else "folder"
             if _ssm not in ("folder", "file"):
                 _ssm = "folder"
-            self._rb_saldo_file.setChecked(_ssm == "file")
-            self._rb_saldo_folder.setChecked(_ssm != "file")
-            _srf = cfg.get("SaldoSORekapFile", "")
-            self._ed_saldo_file.setText(
-                _srf if isinstance(_srf, str) else "")
-            self._saldo_source_mode_changed()
-            # v3.23.19 — kartu Highlight Resto: isi kolom teks dari
-            # config.json 'RestoHighlight' + LIVE-APPLY ke singleton
-            # (parity instant-apply KategoriManual): user yang mengedit
-            # config.json manual lalu menekan ↻ Reload Config mendapat
-            # highlight baru LANGSUNG di tab Deviasi GR/PCS — tanpa
-            # re-run pipeline. Key salah-tipe → diabaikan (validasi di
-            # src/config.py; tampilkan apa adanya bila string-list).
-            _resto_hl = cfg.get("RestoHighlight", [])
-            if isinstance(_resto_hl, list):
-                self._ed_resto_hl.setText(", ".join(
-                    str(x) for x in _resto_hl if isinstance(x, str)))
-                self.ctx.shared_resto_highlight.set(_resto_hl)
-            self._refresh_resto_hl_label()
-            rows = []
-            # v3.23.11 — AUDIT UI (P4): nilai JSON panah terpotong 200
-            # char dgn TANPA cara melihat nilai penuh (audit visual:
-            # string mentah terpotong dua sisi, tidak terbaca). Kini:
-            # (a) kolom '__iid' internal ( disembunyikan otomatis) sbg
-            # kunci tooltip baris; (b) hover baris = nilai JSON LENGKAP
-            # pretty-print indent=2 (dipotong 1200 char + penanda biar
-            # tooltip tak sepanjang layar); (c) display tetap 200 char.
-            full_of: dict[str, str] = {}
-            i = 0
-            for k, v in cfg.items():
-                if k == "KategoriManual":
-                    continue
-                iid = f"info_{i}"
-                full = json.dumps(v, ensure_ascii=False, indent=2)
-                if len(full) > 1200:
-                    full = full[:1200] + "\n…(dipotong — nilai > 1200 karakter)"
-                full_of[iid] = full
-                rows.append({"item": k,
-                             "Nilai": json.dumps(v, ensure_ascii=False)
-                             [:200],
-                             "__iid": iid})
-                i += 1
-            self._info.set_dataframe(pd.DataFrame(rows))
-            install_iid_tooltip(
-                self._info, lambda iid: full_of.get(iid, ""))
-            self._refresh_kategori_manual_card()
-            # v3.23.16 — FIX "manual key tidak ngelink" (user: "di "
-            # "config misal aku ketik manual key ... untuk tab deviasi "
-            # "gr dan deviasi pcs kenapa seperti tidak ngelink"): "
-            # "KategoriManual yang diedit MANUAL di config.json kini "
-            # "LIVE-DITERAPKAN saat config dimuat ulang (tombol ↻ Reload "
-            # "Config — parity instant-apply tombol 🎯 Identifikasi: "
-            # "mutasi KATEGORI append1_df in-place + notify SEMUA view "
-            # "ber-kategori). Dulu: mapping baru tampil di daftar kanan, "
-            # "TETAPI kolom Kategori (app) tab 📦/🧩 dsb. tetap nilai lama "
-            # "sampai pipeline di-run ulang — persis keluhan "
-            # "'tidak ngelink'. Saat startup (tanpa data) apply_live "
-            # "no-op 0 baris.
-            try:
-                n_applied = self._apply_kategori_manual_live()
-            except Exception:
-                _LOG.exception("live-apply KategoriManual saat reload gagal")
-                n_applied = 0
-            if n_applied:
-                self.ctx.log(
-                    f"[KATEGORI MANUAL] Config dimuat ulang — "
-                    f"{n_applied:,} baris KATEGORI langsung diterapkan "
-                    "ke tampilan aktif")
-                self.ctx.set_status(
-                    f"✓ Config dimuat ulang · {n_applied:,} baris "
-                    "kategori manual diterapkan", "done")
+            v_srf = cfg.get("SaldoSORekapFile", "")
+            if not isinstance(v_srf, str):
+                v_srf = ""
+            v_resto_raw = cfg.get("RestoHighlight", [])
+            v_resto = ([str(x) for x in v_resto_raw
+                        if isinstance(x, str)]
+                       if isinstance(v_resto_raw, list) else None)
         except Exception as e:
-            warn_box(self, "Config", f"Gagal membaca config.json: {e}")
+            warn_box(self, "Config", f"config.json tidak valid: {e} — "
+                     "form TIDAK diubah.")
+            return
+        # --- APPLY (seluruh widget dgn nilai tervalidasi) -----------
+        self._ed_root.setText(v_root)
+        self._ed_dev.setText(v_dev)
+        self._spin_n.setValue(v_n)
+        # v3.23.32 — kartu Sumber Pengambilan Saldo SO: radio mode
+        # + path file (defensif: key hilang → folder; tipe salah →
+        # default — validasi penuh di src/config.py).
+        self._rb_saldo_file.setChecked(_ssm == "file")
+        self._rb_saldo_folder.setChecked(_ssm != "file")
+        self._ed_saldo_file.setText(v_srf)
+        self._saldo_source_mode_changed()
+        # v3.23.19 — kartu Highlight Resto: isi kolom teks dari
+        # config.json 'RestoHighlight' + LIVE-APPLY ke singleton
+        # (parity instant-apply KategoriManual): user yang mengedit
+        # config.json manual lalu menekan ↻ Reload Config mendapat
+        # highlight baru LANGSUNG di tab Deviasi GR/PCS — tanpa
+        # re-run pipeline. Key salah-tipe → diabaikan (validasi di
+        # src/config.py; tampilkan apa adanya bila string-list).
+        if v_resto is not None:
+            self._ed_resto_hl.setText(", ".join(v_resto))
+            self.ctx.shared_resto_highlight.set(v_resto)
+        self._refresh_resto_hl_label()
+        # v3.23.45 — reload sukses → status dirty kembali BERSIH
+        self._snapshot_form_clean()
+        rows = []
+        # v3.23.11 — AUDIT UI (P4): nilai JSON panah terpotong 200
+        # char dgn TANPA cara melihat nilai penuh (audit visual:
+        # string mentah terpotong dua sisi, tidak terbaca). Kini:
+        # (a) kolom '__iid' internal ( disembunyikan otomatis) sbg
+        # kunci tooltip baris; (b) hover baris = nilai JSON LENGKAP
+        # pretty-print indent=2 (dipotong 1200 char + penanda biar
+        # tooltip tak sepanjang layar); (c) display tetap 200 char.
+        full_of: dict[str, str] = {}
+        i = 0
+        for k, v in cfg.items():
+            if k == "KategoriManual":
+                continue
+            iid = f"info_{i}"
+            full = json.dumps(v, ensure_ascii=False, indent=2)
+            if len(full) > 1200:
+                full = full[:1200] + "\n…(dipotong — nilai > 1200 karakter)"
+            full_of[iid] = full
+            rows.append({"item": k,
+                         "Nilai": json.dumps(v, ensure_ascii=False)
+                         [:200],
+                         "__iid": iid})
+            i += 1
+        self._info.set_dataframe(pd.DataFrame(rows))
+        install_iid_tooltip(
+            self._info, lambda iid: full_of.get(iid, ""))
+        self._refresh_kategori_manual_card()
+        # v3.23.16 — FIX "manual key tidak ngelink" (user: "di "
+        # "config misal aku ketik manual key ... untuk tab deviasi "
+        # "gr dan deviasi pcs kenapa seperti tidak ngelink"): "
+        # "KategoriManual yang diedit MANUAL di config.json kini "
+        # "LIVE-DITERAPKAN saat config dimuat ulang (tombol ↻ Reload "
+        # "Config — parity instant-apply tombol 🎯 Identifikasi: "
+        # "mutasi KATEGORI append1_df in-place + notify SEMUA view "
+        # "ber-kategori). Dulu: mapping baru tampil di daftar kanan, "
+        # "TETAPI kolom Kategori (app) tab 📦/🧩 dsb. tetap nilai lama "
+        # "sampai pipeline di-run ulang — persis keluhan "
+        # "'tidak ngelink'. Saat startup (tanpa data) apply_live "
+        # "no-op 0 baris.
+        try:
+            n_applied = self._apply_kategori_manual_live()
+        except Exception:
+            _LOG.exception("live-apply KategoriManual saat reload gagal")
+            n_applied = 0
+        if n_applied:
+            self.ctx.log(
+                f"[KATEGORI MANUAL] Config dimuat ulang — "
+                f"{n_applied:,} baris KATEGORI langsung diterapkan "
+                "ke tampilan aktif")
+            self.ctx.set_status(
+                f"✓ Config dimuat ulang · {n_applied:,} baris "
+                "kategori manual diterapkan", "done")
 
     def _browse(self) -> None:
         from PySide6.QtWidgets import QFileDialog
@@ -1238,6 +1358,11 @@ class ConfigViewQt(QWidget):
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(cfg, f, ensure_ascii=False, indent=2)
             tmp.replace(config_path())
+            # v3.23.45 — simpan BERHASIL → baseline dirty diperbarui
+            # (master-prompt §5C: setelah penyimpanan berhasil, status
+            # dirty kembali bersih — Reload berikutnya tak konfirmasi
+            # palsu atas nilai yang barusan tersimpan).
+            self._snapshot_form_clean()
             info_box(self, "Config", "config.json disimpan. Jalankan "
                      "ulang pipeline untuk data baru.")
             self.ctx.config_saved.emit()

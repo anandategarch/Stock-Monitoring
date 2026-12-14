@@ -241,3 +241,12 @@
 # Exception lebar supaya cek melaporkan FAIL dgn detail, bukan crash
 # di tengah suite.
 "test_rasio_presisi_v32344.py" = ["BLE001", "S110"]
+
+# test_ux_deep_v32345.py (regresi DEEP UX v3.23.45: Ctrl+F tak lompat
+# balik · sinkron seleksi Pivot 2-panel · lifecycle popup antar-tab ·
+# konfirmasi Reload Config · layar penuh SEMUA tab) — gaya sama dengan
+# suite regresi lain: harness defensif (bootstrap glvnd opsional +
+# cleanup popup/dialog best-effort + fake QMessageBox non-blok)
+# menangkap Exception lebar supaya cek melaporkan FAIL dgn detail,
+# bukan crash di tengah suite.
+"test_ux_deep_v32345.py" = ["BLE001", "S110"]
