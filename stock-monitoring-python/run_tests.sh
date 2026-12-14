@@ -203,6 +203,14 @@ QT_QPA_PLATFORM=offscreen "$PY" test_sort_find_v32325.py || _rc=$?
 # pernah di harness ini; mirror test_ui_qt.py: offscreen.
 echo "[test] menjalankan: $PY test_filter_qt.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_filter_qt.py || _rc=$?
+
+# v3.23.46 — suite DEEP AUDIT FIX (23 fix audit 3 arah + cap find
+# lintas-tick: salin display-rows separator ✓roles popup · resto
+# baseline dirty · re-attach flags · closeEvent anti-zombie ·
+# deleteLater menu/dialog/filter · pivot preserve/busy · kategori
+# order · Excel WinError 5 · LogTap lock · cap 5000 lintas-tick)
+echo "[test] menjalankan: $PY test_deep_audit_v32346.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_deep_audit_v32346.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

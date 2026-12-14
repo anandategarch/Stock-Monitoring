@@ -654,7 +654,15 @@ class MainWindow(QMainWindow):
             self.ctx.log(f"💾 Export Excel → {res['path']}")
 
         def on_fail(msg, _tb):
-            locked = "Permission denied" in msg or "being used" in msg
+            # v3.23.46 — AUDIT DEEP FIX: Windows PermissionError dari
+            # os.replace saat file dibuka Excel berteks "[WinError 5]
+            # Access is denied: '...'" — TIDAK memuat "Permission
+            # denied" (teks errno POSIX) / "being used" → pesan ramah
+            # "tutup dulu Excel" tak pernah muncul di Windows (jalur
+            # paling umum); user hanya dapat "Export gagal" generik.
+            locked = ("Permission denied" in msg
+                      or "being used" in msg
+                      or "access is denied" in msg.lower())
             if locked:
                 QMessageBox.warning(
                     self, "Export",
@@ -693,6 +701,28 @@ class MainWindow(QMainWindow):
         if getattr(self, "_closing_drain", False):
             event.ignore()
             return
+
+        # v3.23.46 — AUDIT DEEP FIX: jendela NON-MODAL aktif (dialog
+        # layar penuh TableFullscreenHost + popup Find Tool-window)
+        # TIDAK ikut tertutup saat MainWindow ditutup → dialog layar
+        # penuh tetap tampak & app.exec() tak pernah pulang (proses
+        # zombie; ctx.shutdown() sudah jalan = app limbo hidup tanpa
+        # pipeline). Tutup SEMUA host layar penuh + popup Find DI AWAL
+        # closeEvent — _restore memulangkan tabel & layout SEBELUM
+        # teardown; highlight/timer popup dibersihkan (kontrak lifecycle
+        # v3.23.45 §C penuh di jalur keluar aplikasi).
+        for view in self._views.values():
+            host = getattr(view, "_fs_host", None)
+            if host is not None:
+                try:
+                    if host.is_open():
+                        host.close()
+                except RuntimeError:
+                    pass
+        try:
+            close_active_find_popup()
+        except Exception:
+            pass
 
         def _alive(w) -> bool:
             try:

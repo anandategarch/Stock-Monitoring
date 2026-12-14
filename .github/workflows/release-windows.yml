@@ -163,6 +163,7 @@ jobs:
             test_satuan_besar_v32342.py test_rasio_satuan_v32343.py \
             test_rasio_presisi_v32344.py \
             test_ux_deep_v32345.py \
+            test_deep_audit_v32346.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -391,6 +392,35 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: |
           QT_QPA_PLATFORM=offscreen .venv/bin/python -u test_ux_deep_v32345.py
+
+      # v3.23.46 — GERBANGKAN test_deep_audit_v32346.py (pola FIX-F
+      # v3.23.36: fix baru WAJIB teruji tiap push): DEEP AUDIT FIX —
+      # 78 cek §A..§L: §A salin semua baris tampil iterasi DISPLAY
+      # rows pada tabel ber-separator (dulu: baris kosong di posisi
+      # separator + isi bergeser + baris EKOR terpotong senyap) +
+      # copied cap 20rb jujur · §B toggle ✓ emit roles [CheckState,
+      # Background] — popup Find tak rescan/lompat-balik saat
+      # pencarian aktif; filter tetap ketat (no-roles/DisplayRole
+      # rescan) · §C modelReset membatalkan scan chunked in-flight ·
+      # §D re-attach popup pertahankan flag Tool|Frameless (setParent
+      # 1-arg reset flags) · §E closeEvent tutup semua dialog layar
+      # penuh + popup Find (anti proses zombie) · §F dialog layar
+      # penuh deleteLater (anti bocor) + sinyal finished tepat-1x
+      # semua jalur + paritas _fullscreen_dlg · §G menu/tooltip/CEK
+      # popup dihapus usai dipakai (anti bocoran widget) · §H Terapkan
+      # resto tak menyapu dirty field lain (Reload tetap konfirmasi)
+      # · §I kartu kategori: worker baca df SETELAH mutasi (anti race
+      # pandas read+write) · §J pivot seleksi RESTO/SOURCE dipertahankan
+      # + busy guard kategori manual + pesan kunci Excel WinError 5 ·
+      # §K ✓Berubah vs baris folder hilang + _LogTap thread-safe ·
+      # §L cap 5000 match per-tabel AKTIF LINTAS-TICK (bug v3.23.31:
+      # baseline per-tick) + muat-lanjut checkpoint + multi-tabel.
+      - name: 'Regression DEEP AUDIT v3.23.46 (salin display-rows · ✓roles popup tak lompat · resto dirty-field · re-attach flags · closeEvent anti-zombie · deleteLater menu/dialog/filter · pivot preserve/busy · kategori order · Excel WinError 5 · LogTap lock · cap find lintas-tick — 78 cek offscreen)'
+        timeout-minutes: 15
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          QT_QPA_PLATFORM=offscreen .venv/bin/python -u test_deep_audit_v32346.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

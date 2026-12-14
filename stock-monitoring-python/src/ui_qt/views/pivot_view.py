@@ -528,10 +528,26 @@ class PivotViewQt(QWidget):
     def on_kategori_manual_changed(self) -> None:
         """Kategori manual berubah (tab ⚙️ Config instant-apply) —
         parity Tk pivot_view: segarkan dropdown kategori (nilai baru
-        bisa masuk) + re-render (kolom KATEGORI ter-filter ⧩ basi)."""
+        bisa masuk) + re-render (kolom KATEGORI ter-filter ⧩ basi).
+
+        v3.23.46 — AUDIT DEEP FIX: worker compute in-flight dibatalkan
+        saat kategori manual berubah (parity deviasi_view.py:997-1035) —
+        hasil pra-mutasi tak boleh dirender; _pending di-flush done()/
+        on_fail() → refresh penuh dgn data termutakhir."""
         if self.engine.data is None or self.engine.data.empty:
             return
         self._populate_filters()
+        if self._busy:
+            # v3.23.46 — AUDIT DEEP FIX (parity deviasi/nominal/radar):
+            # worker compute in-flight dibatalkan saat kategori manual
+            # berubah — compute-nya berbasis data PRA-mutasi (dan engine
+            # membaca KATEGORI di thread worker saat apply_live
+            # menulisnya in-place → hasil campur); hasilnya TIDAK boleh
+            # dirender. _pending di-flush done()/on_fail() → refresh
+            # penuh dgn data termutakhir.
+            self._gen = getattr(self, "_gen", 0) + 1   # buang worker basi
+            self._pending = True
+            return
         if self.isVisible():
             self._refresh()
         else:
@@ -548,12 +564,24 @@ class PivotViewQt(QWidget):
         for cb, col in ((self._cb_resto, "NAMA RESTO"),
                         (self._cb_source, "SOURCE KIRIMAN")):
             cb.blockSignals(True)
+            # v3.23.46 — AUDIT DEEP FIX (parity Tk 48-d: "seleksi valid
+            # TIDAK dilepas saat reload"): repopulate (re-run pipeline /
+            # kategori manual berubah / load ulang) dulu me-reset combo
+            # ke "(All)" walau nilai terpilih MASIH ada di data — filter
+            # user dibuang senyap + re-render kehilangan filter. Simpan
+            # seleksi & pulangkan bila masih valid; nilai hilang → jatuh
+            # ke "(All)" index 0.
+            cur = cb.currentData()
             cb.clear()
             cb.addItem("(All)", None)
             if df is not None and col in df.columns:
                 for v in sorted({str(x) for x in df[col].dropna().unique()
                                  if str(x).strip()}):
                     cb.addItem(v, v)
+            if cur is not None:
+                i = cb.findData(cur)
+                if i >= 0:
+                    cb.setCurrentIndex(i)
             cb.blockSignals(False)
         # KATEGORI — entri virtual gabungan HANYA bila data memuat nilai
         # rekap (kategori_has_default_values — tanpa gating, entry

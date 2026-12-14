@@ -499,6 +499,12 @@ class CekFilterButton(QPushButton):
             labels = None
         menu = CekFilterMenu(self._commit, self,
                              labels=labels)
+        # v3.23.46 — AUDIT DEEP FIX: popup dihapus saat tertutup (dulu
+        # tiap klik CEK ▾ membocorkan satu widget popup tersembunyi
+        # ber-anak tombol — pola _HeaderFilterMenu._open_hf_menu).
+        # _reset/_apply_and_close hanya close() → WA_DeleteOnClose yang
+        # menuntaskan; klik-luar (Qt.Popup auto-close) juga terhapus.
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         # pra-centang seleksi aktif
         if self._sel:
             for i in range(menu._list.count()):
@@ -603,6 +609,13 @@ class DeviasiViewQt(QWidget):
             self,
             lambda: getattr(self, "_table", None),
             lambda: f"Deviasi {self.satuan_mode}")
+        # v3.23.46 — AUDIT DEEP FIX: sinkron _fullscreen_dlg di SEMUA
+        # jalur tutup layar penuh. Dulu hanya _toggle_fullscreen/
+        # _close_fullscreen yang men-sync — tutup via Escape/✕ jendela/
+        # tombol ⤢ Kembali (finished → _restore) membiarkan atribut
+        # basi non-None (kontrak "dialog aktif/None" dilanggar; test
+        # lama G3 & pemanggil membaca nilai basi).
+        self._fs_host.finished.connect(self._on_fs_finished)
         self._lalu_provider: Callable[[], pd.DataFrame | None] | None = None
 
         # Engine compute (method Tk terikat; store = follow-up bersama)
@@ -2015,6 +2028,12 @@ class DeviasiViewQt(QWidget):
     def _toggle_fullscreen(self) -> None:
         self._fs_host.toggle()
         self._fullscreen_dlg = self._fs_host.dialog()
+
+    def _on_fs_finished(self) -> None:
+        """v3.23.46 — layar penuh ditutup (semua jalur) → null-kan
+        _fullscreen_dlg (kontrak: dialog aktif/None — parity
+        _toggle_fullscreen/_close_fullscreen)."""
+        self._fullscreen_dlg = None
 
     def _close_fullscreen(self) -> None:
         self._fs_host.close()

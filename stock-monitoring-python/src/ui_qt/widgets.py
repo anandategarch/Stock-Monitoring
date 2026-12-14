@@ -28,6 +28,7 @@ import pandas as pd
 from PySide6.QtCore import (
     QEvent,
     QModelIndex,
+    QObject,
     QPoint,
     QRect,
     QSize,
@@ -1616,7 +1617,15 @@ class DataTable(QTableView):
         if df is None or df.empty:
             return
         if rows is None:
-            rows = list(range(len(df)))
+            # v3.23.46 — AUDIT DEEP FIX (P1): "Salin Semua Baris Tampil"
+            # / Ctrl+C-tanpa-seleksi kini iterasi BARIS TAMPILAN
+            # (display) — dulu range(len(df)) memakai jumlah baris SUMBER
+            # sbg rentang display: pada tabel ber-separator grup
+            # (rowCount = len(df) + jumlah_separator) baris AKHIR
+            # terpotong & text_at salah-petakan (baris kosong di posisi
+            # separator, isi bergeser, data ekor hilang senyap).
+            rows = [r for r in range(model.rowCount())
+                    if not model.is_separator(r)]
         cols = [i for i in range(len(df.columns))
                 if not self.isColumnHidden(i)
                 and not str(df.columns[i]).startswith("__")]
@@ -1627,7 +1636,9 @@ class DataTable(QTableView):
         for r in rows[:20000]:
             lines.append("\t".join(model.text_at(r, c) for c in cols))
         QGuiApplication.clipboard().setText("\n".join(lines))
-        self.copied.emit(len(rows), len(cols))
+        # v3.23.46 — cap 20000 dilaporkan jujur (dulu emit len(rows)
+        # walau hanya 20000 yang benar-benar tersalin).
+        self.copied.emit(min(len(rows), 20000), len(cols))
 
     def _copy_selection_to_clipboard(self) -> None:
         """Ctrl+C — semantik EXCEL / parity Tk v3.9.35 cell-region:
@@ -1660,7 +1671,8 @@ class DataTable(QTableView):
         lines = ["\t".join(model.text_at(r, c) for c in cols)
                  for r in rows[:20000]]
         QGuiApplication.clipboard().setText("\n".join(lines))
-        self.copied.emit(len(rows), len(cols))
+        # v3.23.46 — cap 20000 dilaporkan jujur (parity _copy_rows_tsv).
+        self.copied.emit(min(len(rows), 20000), len(cols))
 
     def _on_context_menu(self, pos) -> None:
         if self.state() != QAbstractItemView.State.NoState:
@@ -1709,6 +1721,10 @@ class DataTable(QTableView):
                 and act.isCheckable():
             # toggle kolom dari submenu konteks
             self._toggle_column_from_action(act)
+        # v3.23.46 — AUDIT DEEP FIX: menu dihapus usai exec (dulu
+        # QMenu menumpuk sebagai anak tabel sepanjang sesi — pola
+        # _HeaderFilterMenu._open_hf_menu deleteLater sudah benar).
+        menu.deleteLater()
 
     # ------------------------------------------------------------
     # v3.23.7 — menu kolom generik (task §3: compact default + kolom
@@ -1784,6 +1800,9 @@ class DataTable(QTableView):
             from PySide6.QtGui import QCursor
             target = QCursor.pos()
         result = menu.exec(target)
+        # v3.23.46 — AUDIT DEEP FIX: menu dihapus usai exec (SEBELUM
+        # early-return — jalur batal pun tak bocor).
+        menu.deleteLater()
         if result is None:
             return
         self._apply_column_menu_choice(result, act_all, act_auto,
@@ -1927,6 +1946,9 @@ class DataTable(QTableView):
             from PySide6.QtGui import QCursor
             target = QCursor.pos()
         menu.exec(target)
+        # v3.23.46 — AUDIT DEEP FIX: menu dihapus usai exec (parity
+        # _on_context_menu/open_column_menu).
+        menu.deleteLater()
 
     def sort_once(self, logical: int, order) -> None:
         """Sort programatik TUNGGAL (set indikator tanpa memicu handler
@@ -2568,7 +2590,7 @@ def make_fullscreen_button(host: TableFullscreenHost,
     return btn
 
 
-class TableFullscreenHost:
+class TableFullscreenHost(QObject):
     """v3.23.45 — AUDIT UX DEEP FIX P5: mode LAYAR PENUH REUSABLE.
 
     Generalisasi _toggle_fullscreen DeviasiViewQt (v3.23.7 era reparent)
@@ -2595,8 +2617,15 @@ class TableFullscreenHost:
       no-op; buka berulang TIDAK menumpuk dialog.
     """
 
+    # v3.23.46 — dialog layar penuh selesai (tutup via Escape/✕/⤢
+    # Kembali/toggle/host.close()) — dipancar SETELAH widget dipulangkan;
+    # view pemilik (mis. DeviasiViewQt) menyinkronkan state paritas
+    # _fullscreen_dlg-nya di SEMUA jalur tutup.
+    finished = Signal()
+
     def __init__(self, owner, widget_fn: Callable[[], QWidget],
                  title_fn: Callable[[], str]) -> None:
+        super().__init__()   # v3.23.46 — QObject (Signal finished)
         self._owner = owner            # view pemilik (parent + fallback)
         self._widget_fn = widget_fn    # zero-arg → tabel/kontainer target
         self._title_fn = title_fn      # zero-arg → judul jendela
@@ -2684,7 +2713,8 @@ class TableFullscreenHost:
         dlg.resize(1400, 860)
         dlg.show()
         dlg.showMaximized()
-        dlg.finished.connect(self._restore)
+        dlg.finished.connect(
+            lambda *a, _d=dlg: self._restore(_d, *a))
         # v3.23.45 — Ctrl+F DI DALAM jendela layar penuh: shortcut global
         # MainWindow tidak menjangkau dialog (jendela terpisah) → pasang
         # shortcut lokal utk tabel yang sedang di-host (DataTable tunggal;
@@ -2727,21 +2757,43 @@ class TableFullscreenHost:
         if tables:
             open_table_find(tables)
 
-    def _restore(self, *_a) -> None:
+    def _restore(self, dlg=None, *_a) -> None:
         """finished(dialog) → kembalikan widget ke layout asal.
 
         Urutan aman: popup Find ditutup DULU (masih hidup — menempel
         dialog ini) supaya highlight dibersihkan & referensi _ACTIVE
-        dilepas SEBELUM dialog hancur; baru widget dipulangkan."""
+        dilepas SEBELUM dialog hancur; baru widget dipulangkan.
+
+        v3.23.46 — AUDIT DEEP FIX: dialog yang sudah finished DIHAPUS
+        (deleteLater). Dulu setiap siklus layar penuh membocorkan satu
+        QDialog tersembunyi (+layout/label/tombol Kembali) sebagai anak
+        jendela utama sampai aplikasi ditutup (5 siklus = 5 dialog
+        bocor). deleteLater ditangguhkan sampai kontrol kembali ke
+        event-loop — reparent widget di bawah selesai lebih dulu.
+        """
         self._dlg = None
+        if dlg is not None:
+            try:
+                dlg.deleteLater()
+            except RuntimeError:
+                pass
         close_active_find_popup()
         w = self._w
         self._w = None
         if w is None:
+            # v3.23.46 — pulangkan focus/aktivasi JUGA di jalur tanpa-
+            # widget (open() gagal pra-reparent); _fs_find_sc mati
+            # bersama dialog (anak dlg).
+            try:
+                self._owner.window().activateWindow()
+            except RuntimeError:
+                pass
+            self.finished.emit()
             return
         try:
             w.isVisible()   # probe wrapper C++ (view dihancurkan?)
         except RuntimeError:
+            self.finished.emit()
             return
         try:
             w.setParent(self._prev_parent)
@@ -2751,6 +2803,7 @@ class TableFullscreenHost:
                 w.setParent(self._owner)
             except RuntimeError:
                 pass
+            self.finished.emit()
             return
         lay = self._prev_lay
         if lay is not None:
@@ -2772,6 +2825,7 @@ class TableFullscreenHost:
             self._owner.window().activateWindow()
         except RuntimeError:
             pass
+        self.finished.emit()
 
 
 # ============================================================
@@ -2837,6 +2891,14 @@ _FIND_VISUAL_ROLES: frozenset[int] = frozenset({
     int(Qt.ItemDataRole.ForegroundRole),     # warna font status (minus dsb.)
     int(Qt.ItemDataRole.DecorationRole),     # ikon sel
     int(Qt.ItemDataRole.FontRole),           # bold grup dsb.
+    # v3.23.46 — AUDIT DEEP FIX (P2): toggle ✓ (setData/set_check_state
+    # kini emit roles=[CheckStateRole, BackgroundRole]). Kolom ✓ tak
+    # pernah punya teks bisa-dicari (text_at sel check selalu ""),
+    # DisplayRole-nya selalu "" → hasil pencarian MUSTAHIL berubah oleh
+    # toggle ✓ → rescan hanya memicu lompat-balik ke anchor lama tanpa
+    # manfaat. Ini bukan peran "warna", tapi anggota himpunan ini =
+    # "peran yang TIDAK pernah mengubah text_at".
+    int(Qt.ItemDataRole.CheckStateRole),     # state ✓ checkbox follow up
 })
 
 
@@ -2951,6 +3013,10 @@ class TableFindPopup(QWidget):
         self._scan_gen = -1          # generation scan yang berjalan
         self._scan_ti = 0            # indeks tabel scan berjalan
         self._scan_r = 0             # display row scan berjalan
+        # v3.23.46 — baseline match TABEL INI saat scan masuk tabel
+        # (fix cap lintas-tick — lihat komentar _scan_chunk). _start_scan
+        # me-reset; tak pernah dipakai pra-scan.
+        self._scan_base = 0
         self._preserve = False       # rescan: pertahankan posisi anchor
         # v3.23.31 — checkpoint resume per tabel (batas 5000): ti →
         # (display_row berikutnya, 0). Kosong = semua tabel selesai.
@@ -3017,6 +3083,15 @@ class TableFindPopup(QWidget):
             return
         # model reset = SEMUA indeks hasil lama invalid — jangan pakai;
         # debounce rebuild dari data terbaru (anchor dipertahankan).
+        # v3.23.46 — AUDIT DEEP FIX: scan chunked YANG SEDANG BERJALAN
+        # (timer _chunk aktif, "mencari…") harus DIBATALKAN dulu —
+        # QModelIndex pra-reset TIDAK di-invalidasi Qt oleh reset
+        # (isValid() tetap true) tapi menunjuk konten LAIN pasca-reset
+        # → _scan_done bisa commit daftar match campur basi/segar +
+        # _show_current setCurrentIndex/scroll ke sel SALAH (transien
+        # sampai rescan 250 ms — highlight salah tetap sempat tampil).
+        self._gen += 1
+        self._chunk.stop()
         self._rescan.start()
 
     def _on_data_changed(self, *_args) -> None:
@@ -3076,6 +3151,12 @@ class TableFindPopup(QWidget):
         q = text.strip().lower()
         self._gen += 1                    # scan berjalan dgn gen lama → abort
         self._chunk.stop()
+        # v3.23.46 — AUDIT DEEP FIX: rescan 250 ms TERJADWAL (data change
+        # pra-ketik) tak boleh menyala di sela ketikan — _rescan_now →
+        # _start_scan(preserve=True) utk query BARU memakai anchor LAMA
+        # = kilas lompat-balik ke hasil sebelumnya (kelas bug P1);
+        # debounce 160 ms di bawah yang memimpin scan bersih.
+        self._rescan.stop()
         if not q:
             # query dikosongkan → SEMUA status & penanda dibersihkan
             self._query = ""
@@ -3130,6 +3211,7 @@ class TableFindPopup(QWidget):
         self._truncated_any = False
         self._scan_ti = 0
         self._scan_r = 0
+        self._scan_base = 0          # _matches baru dikosongkan → base 0
         if not preserve:
             self._anchor = None
             self._apply_highlight()
@@ -3155,6 +3237,7 @@ class TableFindPopup(QWidget):
             except RuntimeError:
                 self._scan_ti += 1
                 self._scan_r = 0
+                self._scan_base = len(self._matches)  # tabel baru = base baru
                 continue
             # snapshot kolom TERLIHAT sekali per tabel (kolom tersembunyi
             # memang tak boleh ikut dicari — audit §7)
@@ -3163,7 +3246,22 @@ class TableFindPopup(QWidget):
                             if not table.isColumnHidden(c)]
             except RuntimeError:
                 vis_cols = list(range(n_cols))
-            base = len(self._matches)
+            # v3.23.46 — AUDIT DEEP FIX (cap lintas-tick tak pernah
+            # aktif, bug v3.23.31): dulu ``base = len(self._matches)``
+            # dihitung ULANG SETIAP TICK — scan chunked memproses
+            # maks ``_SCAN_BUDGET_ROWS`` (2000) baris per tick, jadi
+            # ``len(self._matches) - base`` per tick <= 2000 < 5000
+            # pada tabel 1-kolom-cocok → batas _MAX_PER_TABLE TIDAK
+            # PERNAH terpicu lintas tick (probe: tabel 60.000 baris
+            # all-match 1 kolom → 60000 match, checkpoint kosong,
+            # "1/60000 cocok" — kontrak v3.23.31: berhenti di 5000 +
+            # checkpoint "muat-lanjut"). FIX: baseline dicatat SEKALI
+            # PER TABEL PER SCAN (``_scan_base``, di-set _start_scan /
+            # saat masuk tabel berikutnya) — cap menghitung match tabel
+            # INI secara kumulatif lintas tick; tick tunggal yang sendiri
+            # menambah >5000 match tetap terpotong SAMA (cek per baris
+            # di dalam loop tak berubah).
+            base = self._scan_base
             capped = False
             while self._scan_r < n_rows and budget > 0:
                 r = self._scan_r
@@ -3185,9 +3283,12 @@ class TableFindPopup(QWidget):
                     capped = True
                     break
             if capped or self._scan_r >= n_rows:
-                # tabel selesai (habis / kena batas) → tabel berikutnya
+                # tabel selesai (habis / kena batas) → tabel berikutnya;
+                # baseline tabel BARU = total match saat ini (cap
+                # PER-TABEL, bukan global — tabel ke-2 mulai segar).
                 self._scan_ti += 1
                 self._scan_r = 0
+                self._scan_base = len(self._matches)
             else:
                 break   # budget tick habis di tengah tabel — lanjut tick
         if self._scan_ti < len(self._tables):
@@ -3515,7 +3616,18 @@ def open_table_find(table) -> TableFindPopup | None:
             want_parent = _find_host_window(tables[0])
             cur_parent = popup.parentWidget()
             if cur_parent is not want_parent:
-                popup.setParent(want_parent)
+                # v3.23.46 — AUDIT DEEP FIX (P2): setParent SATU-ARGUMEN
+                # ME-RESET window flags (perilaku Qt) → popup Tool|
+                # Frameless (kontrak __init__) menjadi widget CHILD
+                # polos: tertanam & terpotong di dalam jendela utama,
+                # tak bisa mengapung, _place mencampur koordinat global
+                # frame → posisi salah — PERMANEN utk tabel itu (reuse
+                # berikutnya skip setParent). Kembalikan flag Tool+
+                # Frameless eksplisit di setiap re-attach.
+                popup.setParent(
+                    want_parent,
+                    Qt.WindowType.Tool
+                    | Qt.WindowType.FramelessWindowHint)
         except RuntimeError:
             tables[0]._find_popup = None
             popup = TableFindPopup(
@@ -3629,6 +3741,14 @@ def install_iid_tooltip(table: DataTable, fn: Callable[[str], str]) -> None:
     viewport = table.viewport()
     if old is not None:
         viewport.removeEventFilter(old)
+        # v3.23.46 — AUDIT DEEP FIX: filter LAMA dihapus benar — dulu
+        # hanya dilepas dari rantai event tapi tetap hidup sebagai
+        # anak viewport (bocoran satu _IidTipFilter per render
+        # radar/config).
+        try:
+            old.deleteLater()
+        except RuntimeError:
+            pass
     filt = _IidTipFilter(viewport)
     viewport.installEventFilter(filt)
     table._iid_tip_filter = filt

@@ -339,6 +339,13 @@ class RefreshSourcesDialog(QDialog):
     def _check_changed(self) -> None:
         self._checked.clear()
         for i, e in enumerate(self._entries):
+            if e.get("missing"):
+                # v3.23.46 — AUDIT DEEP FIX (parity _check_all 2f-06 /
+                # _toggle_row): baris folder HILANG tak ber-checkbox —
+                # dulu ikut dicoret ☐ palsu (tampak bisa diceklis,
+                # klik dibekukan _toggle_row; merusak kontrak visual
+                # baris merah tanpa checkbox).
+                continue
             on = bool(e["changed"])
             if on:
                 self._checked.add(i)
