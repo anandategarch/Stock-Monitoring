@@ -33,8 +33,6 @@ CEK_LABEL_COLORS = {
     "Shift Deviasi": "#c026d3",
     "ACR to BOM": "#7c3aed",
     "BOM 0": "#475569",
-    "COM Tinggi": "#be123c",
-    "COM Rendah": "#0f766e",
     "Potensi PO belum dibuat": "#a21caf",
     "Beda dari Resto Lain": "#a21caf",
     "Peningkatan Qty": "#475569",
@@ -77,8 +75,8 @@ def _cek_segments(txt: str) -> list[str]:
 
 
 def _cek_segment_color(seg: str) -> str | None:
-    """Warna segmen teks CEK (prefix-match — 'COM Tinggi (+25)' →
-    warna 'COM Tinggi'; segmen detail ber-angka tak ber-warna khusus →
+    """Warna segmen teks CEK (prefix-match — 'ACR to BOM' →
+    warna 'ACR to BOM'; segmen detail ber-angka tak ber-warna khusus →
     None = fallback pemanggil)."""
     s = str(seg or "").strip()
     for lab, col in CEK_LABEL_COLORS.items():
@@ -90,11 +88,11 @@ def cek_label_hit(txt: str, lab: str) -> bool:
     """True bila teks CEK memuat segmen ber-label ringkasan ``lab``.
 
     Segmen = potongan teks ber-pisah ' · ' (label utama maupun segmen
-    analisa COM/PO/Bedaresto/lalu-kini). 'COM Tinggi (+25)' cocok
-    'COM Tinggi'; 'Peningkatan Qty +25,0%' cocok 'Peningkatan Qty';
-    segmen detail shift 'Level ×6,0 tgl 23 (…)' tak pernah cocok label
-    (tak disyaratkan). Case-insensitive (label kanonik & segmen
-    dinormalisasi lower).
+    analisa PO/Bedaresto/lalu-kini). 'Turun Drastis (SO Tidak
+    Diinput)' cocok 'Turun Drastis'; 'Peningkatan Qty +25,0%' cocok
+    'Peningkatan Qty'; segmen detail shift 'Level ×6,0 tgl 23 (…)' tak
+    pernah cocok label (tak disyaratkan). Case-insensitive (label
+    kanonik & segmen dinormalisasi lower).
     """
     # v3.23.5 — AUDIT FIX 1-d#2 + 1-g#3 (deep audit): split paren-aware
     # (segmen dgn ' · ' di dalam kurung utuh) + label dinormalisasi

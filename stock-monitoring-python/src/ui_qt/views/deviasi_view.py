@@ -190,7 +190,8 @@ class DeviasiEngine:
         self.in_detail: pd.DataFrame | None = None
         self.tanggal_h = 26
         self.acr_threshold = 80.0
-        self.com_ambang = 90.0
+        # v3.23.47 — self.com_ambang DIHAPUS (analisa COM dihapus —
+        # engine tak lagi membaca ambang COM).
         self.saldo_sistem_mode = "4217"
         self.saldo_sistem_map: dict = {}
         self.manual_ratio = 1.3
@@ -360,18 +361,9 @@ class DeviasiDetailDialog(QDialog):
                         f"{int(_avg_days)} hari valid")
                 except (TypeError, ValueError):
                     pass
-            _med_d = _attrs.get("med_d")
-            _d_h = _attrs.get("d_h")
-            if _med_d is not None and _d_h is not None:
-                _gap = float(_d_h) - float(_med_d)
-                _gap_txt = _n(abs(_gap))
-                if _gap > 0:
-                    _gap_txt = f"+{_gap_txt}"
-                elif _gap < 0:
-                    _gap_txt = f"-{_gap_txt}"
-                foot_bits.append(
-                    f"d(H) {_n(_d_h)} vs median {_n(_med_d)} "
-                    f"(selisih {_gap_txt})")
+            # v3.23.47 — footer median d(H) vs median DIHAPUS (bukti
+            # label CEK 'COM Tinggi/Rendah' — analisa COM dihapus total
+            # atas permintaan user; attrs med_d/d_h tak lagi diekspos).
             self._foot.setText(" · ".join(foot_bits))
         self.show()
         self.raise_()
@@ -623,7 +615,6 @@ class DeviasiViewQt(QWidget):
         # Shared state (lintas GR/PCS/Radar — sumber kebenaran sama dgn Tk)
         self._shared_h = ctx.shared_h
         self._shared_acr = ctx.shared_acr
-        self._shared_com = ctx.shared_com
         self._shared_saldo = ctx.shared_saldo_mode
         self._shared_drastis = ctx.shared_drastis
         self._shared_manual = ctx.shared_manual
@@ -638,7 +629,6 @@ class DeviasiViewQt(QWidget):
         self.engine.resto_highlight = self._shared_resto_hl.value
         self.engine.tanggal_h = self._shared_h.h
         self.engine.acr_threshold = self._shared_acr.pct
-        self.engine.com_ambang = self._shared_com.pct
         self.engine.saldo_sistem_mode = self._shared_saldo.mode
         self.engine.drastis_pct = self._shared_drastis.pct
         self.engine.manual_ratio = self._shared_manual.val
@@ -647,7 +637,6 @@ class DeviasiViewQt(QWidget):
         for singleton, cb in (
                 (self._shared_h, self._on_shared_h_changed),
                 (self._shared_acr, self._on_shared_acr_changed),
-                (self._shared_com, self._on_shared_com_changed),
                 (self._shared_saldo, self._on_shared_saldo_changed),
                 (self._shared_drastis, self._on_shared_drastis_changed),
                 (self._shared_manual, self._on_shared_manual_changed),
@@ -743,13 +732,8 @@ class DeviasiViewQt(QWidget):
         self._spin_acr.setToolTip("Ambang ACR to BOM (% ×BOM)")
         self._spin_acr.editingFinished.connect(self._on_acr_change)
         grid.addWidget(self._spin_acr)
-        grid.addWidget(QLabel("AMBANG COM ±"))
-        self._spin_com = QDoubleSpinBox()
-        self._spin_com.setRange(0, 500)
-        self._spin_com.setValue(self.engine.com_ambang)
-        self._spin_com.setToolTip("Ambang COM (% dari median)")
-        self._spin_com.editingFinished.connect(self._on_com_change)
-        grid.addWidget(self._spin_com)
+        # v3.23.47 — spinbox AMBANG COM DIHAPUS bersama analisa COM
+        # (permintaan user).
         grid.addWidget(QLabel("SALDO SISTEM"))
         self._cb_saldo = QComboBox()
         self._cb_saldo.addItems(["42.17", "Pivot"])
@@ -1259,10 +1243,6 @@ class DeviasiViewQt(QWidget):
             _merge_hl(iid, col, fg=NEG_FG)
         for iid, col in payload.get("zero_cells", []):
             _merge_hl(iid, col, fg=ZERO_FG)
-        for iid, col in payload.get("com_tinggi_cells", []):
-            _merge_hl(iid, col, fg="#be123c", bold=True)
-        for iid, col in payload.get("com_rendah_cells", []):
-            _merge_hl(iid, col, fg="#0f766e", bold=True)
         # v3.23.19 — RESTORE highlight resto terpilih-config (payload
         # resto_khusus_cells — bg amber #fef3c7 kontrak v3.11.40) di
         # kolom Resto; default set kosong → list [] → TIDAK ADA sel
@@ -1283,8 +1263,8 @@ class DeviasiViewQt(QWidget):
         # — sel di luar CEK menampilkan teks default (minus-merah/
         # zero-abu/warna-label-baris dimatikan di kolom lain; v3.23.16
         # minus-merah universal tetap hidup di tabel TAB LAIN). Kolom CEK
-        # tetap berwarna: com tinggi/rendah (bold + fg) & warna label
-        # utama. Latar (highlight amber/zebra/heat Rank) TIDAK tersentuh.
+        # tetap berwarna: warna label utama. Latar (highlight amber/
+        # zebra/heat Rank) TIDAK tersentuh.
         model.set_font_color_columns(("CEK",))
         # bg/fg per pasangan (dict multi) — model membaca via lookup:
 
@@ -1745,13 +1725,6 @@ class DeviasiViewQt(QWidget):
         self._spin_acr.blockSignals(False)
         self._invalidate_and_refresh()
 
-    def _on_shared_com_changed(self, new_pct) -> None:
-        self.engine.com_ambang = self._shared_com.pct
-        self._spin_com.blockSignals(True)
-        self._spin_com.setValue(self.engine.com_ambang)
-        self._spin_com.blockSignals(False)
-        self._invalidate_and_refresh()
-
     def _on_shared_saldo_changed(self, new_mode) -> None:
         self.engine.saldo_sistem_mode = self._shared_saldo.mode
         self._cb_saldo.blockSignals(True)
@@ -1820,9 +1793,6 @@ class DeviasiViewQt(QWidget):
     # Spin handlers (push ke shared + persist — parity Tk)
     def _on_acr_change(self) -> None:
         self._shared_acr.set(float(self._spin_acr.value()))
-
-    def _on_com_change(self) -> None:
-        self._shared_com.set(float(self._spin_com.value()))
 
     def _on_saldo_change(self, *_a) -> None:
         self._shared_saldo.set(

@@ -27,7 +27,6 @@ from ..pipeline.helpers import (
 )
 from .anomali_shift import detect_shift_anomalies, shift_segment_text
 from .cek_filter_base import TANPA_CEK, _cek_segments, cek_label_hit
-from .com_analisa import COM_RENDAH_LABEL, COM_TINGGI_LABEL, com_gap_map
 from .doc_codes import ri_balancing_docs
 from .followup import CHECK_OFF, CHECK_ON, row_fingerprint
 from .nominal_common import (
@@ -65,15 +64,6 @@ _COL_H_RE = re.compile(r"^(.*)_H([+-]\d+)?$")
 # _apply_check_state_filter (mask _followup_check_mask).
 CHECK_FILTER_ON = "☑ Sudah Dicentang"
 CHECK_FILTER_OFF = "☐ Belum Dicentang"
-
-def _fmt_selisih_gap(v: float) -> str:
-    """v3.11.7 — format selisih di atas median utk segmen "COM Tinggi":
-    bertanda, ribuan '.', desimal ',' (gaya format analisa lalu→kini —
-    3-replace konsisten formatter app). v3.11.8 — dipakai juga arah
-    "COM Rendah" (nilai dilaporkan NEGATIF: selisih di bawah median)."""
-    return (f"{float(v):+,.1f}"
-            .replace(",", "\u00a0").replace(".", ",")
-            .replace("\u00a0", "."))
 
 # v3.18.7 — kecocokan label ringkasan CEK (filter helper — user:
 # "isi nya ringkasan aja misal: ACR TO BOM / COM RENDAH / COM TINGGI /
@@ -222,16 +212,18 @@ class DeviasiEngineMixin:
     # v3.18.7 — LABEL RINGKASAN utk FILTER HELPER CEK (user: "terus coba
     # cek di kolom Cek tab deviasi gr dan pcs itu seperti nya perlu
     # helper filter. Buat filter seperti Akfit/non yaa jadi nama filter
-    # nya CEK dan isi nya ringkasan aja misal: ACR TO BOM / COM RENDAH /
-    # COM TINGGI / BEDA TANGGAL / SHIFT DEVIASI dan lain lain jadi gak
-    # perlu sebut angka nya kalau di filter helper ini"): 14 label utama
-    # kanonik (v3.20.0 +Tanpa Sistem) + segmen analisa yang bisa muncul
-    # di teks CEK — TANPA
-    # angka. Kecocokan: segmen teks CEK ber-prefiks label (lihat
-    # _cek_label_hit — 'COM Tinggi (+25)' cocok 'COM Tinggi'; label
-    # 'Turun Drastis' juga menampung varian '(SO Tidak Diinput)').
+    # nya CEK dan isi nya ringkasan aja misal: ACR TO BOM / BEDA
+    # TANGGAL / SHIFT DEVIASI dan lain lain jadi gak perlu sebut angka
+    # nya kalau di filter helper ini"): label utama kanonik
+    # (v3.20.0 14 label +Tanpa Sistem) + segmen analisa yang bisa muncul
+    # di teks CEK — TANPA angka. Kecocokan: segmen teks CEK ber-prefiks
+    # label (lihat _cek_label_hit; label 'Turun Drastis' juga menampung
+    # varian '(SO Tidak Diinput)').
+    # v3.23.47 — "COM Tinggi"/"COM Rendah" DIHAPUS dari opsi filter
+    # (analisa COM dihapus total atas permintaan user — opsi tanpa
+    # sumber data = dead option).
     _CEK_FILTER_LABELS = _CEK_CHECK_LABELS + (
-        "COM Tinggi", "COM Rendah", "Potensi PO belum dibuat",
+        "Potensi PO belum dibuat",
         "Beda dari Resto Lain", "Peningkatan Qty", "Penurunan Qty",
         "Berubah Arah")
 
@@ -1086,6 +1078,27 @@ class DeviasiEngineMixin:
             _so_h_pairs = pd.Index(_pair_sub(
                 (df["JENIS"] == "1.SO") & (tnum == h)).unique())
             _so_h_rec = _pk_pivot.isin(_so_h_pairs).to_numpy()
+        # v3.23.47 — presence SO(H−1) utk revisi "Naik Drastis": baris
+        # 1.SO pasangan di KUNCI KALENDER H−1 (H=1 → kunci penutupan
+        # bulan lalu _day_key(0) = _closing_key — saldo penutupan
+        # adalah rekaman SO hari TERAKHIR bulan lalu, bukan "tanpa
+        # data"). Mirror _so_h_rec: kunci SATUAN apa-adanya (fillna "")
+        # + subset kecil baris 1.SO saja (pola perf v3.23.4). Pivot
+        # fill-0 TIDAK dibaca sebagai "SO H−1 nol" — pasangan tanpa
+        # baris rekam = TANPA data → tak layak dibandingkan (jangan
+        # anggap nilai tak tersedia sebagai nol).
+        if "SATUAN" in df.columns:
+            _m_som1 = ((df["JENIS"] == "1.SO")
+                       & (tnum == _day_key(h - 1))).to_numpy()
+            _pk_som1 = (_nb[_m_som1] + "\x1f" + _nr[_m_som1]
+                        + "\x1f"
+                        + df["SATUAN"].fillna("").astype(str)[_m_som1])
+            _so_m1_rec = _pk_pivot_sat.isin(
+                pd.Index(_pk_som1.unique())).to_numpy()
+        else:
+            _so_m1_rec = _pk_pivot.isin(pd.Index(_pair_sub(
+                (df["JENIS"] == "1.SO")
+                & (tnum == _day_key(h - 1))).unique())).to_numpy()
         _saldo_only_rows = ~(_pk_pivot.isin(_window_pairs)
                              & _pk_pivot.isin(_saldo_h_pairs)).to_numpy()
         if _saldo_only_rows.any():
@@ -1393,15 +1406,32 @@ class DeviasiEngineMixin:
         _drastis_cut = float(self.drastis_pct) / 100.0
         _drastis_base = (so_m1 > 0) & (drop_ratio < _drastis_cut)
 
-        # v3.11.7 — kondisi "Naik Drastis" (user: "aku tertarik naik
-        # drastis"; mirror Turun Drastis): SO(H) melonjak > (1+ambang)
-        # dari SO(H−1) — v3.11.56 kini ikut ambang Drastis configurable
-        # (_drastis_cut — dulu konstan 50%). v3.13.0 — MERGE dgn Beda
-        # Tanggal cabang-2 (dihapus): kenaikan drastis — DENGAN maupun
-        # TANPA kiriman — cukup label ini SATU ambang configurable.
-        # so_m1 = 0 tak berlabel (barang baru / rekaman pertama ≠
-        # anomali — mirror guard so_m1 > 0 Turun Drastis).
-        cond_naik = (so_m1 > 0) & (so_h > so_m1 + _drastis_cut * so_m1)
+        # v3.23.47 — REVISI TOTAL KONDISI "NAIK DRASTIS" (user: ganti
+        # seluruh syarat lama). TIGA SYARAT KONJUNGSI (semua wajib):
+        #   (1) SO H > SO H−1 — kenaikan BERAPA PUN (ambang kenaikan
+        #       50% lama DIHAPUS utk sisi naik; _drastis_cut/ambang
+        #       Drastis TETAP dipakai Turun Drastis — konfigurasi ambang
+        #       global TIDAK dihapus);
+        #   (2) TIDAK ada transaksi 4.IN tanggal H (in_h == 0 — sumber
+        #       penerimaan yang diperiksa HANYA 4.IN, bukan 5.BARANG
+        #       MASUK/ACR/kiriman lain — mirror basis kolom In tabel;
+        #       nilai berbasis mutasi = konvensi cond_hilang: baris 4.IN
+        #       terekam 0 = tak ada barang datang);
+        #   (3) TIDAK ada transaksi 4.IN tanggal H−1 (in_m1 == 0; H=1 →
+        #       file bulan berjalan tak memuat 4.IN hari terakhir bulan
+        #       lalu → syarat terpenuhi apa adanya).
+        # GUARD DATA (user: "pastikan SO H dan H-1 benar-benar memiliki
+        # data tercatat; jangan menganggap data SO yang tidak tersedia
+        # sebagai nilai nol"): _so_h_rec & _so_m1_rec — baris 1.SO ADA
+        # di KEDUA tanggal (pivot fill-0 ≠ data). SO H−1 TERCATAT 0 +
+        # SO H > 0 tetap kenaikan sah → ber-label; pasangan tanpa
+        # rekaman SO H−1 (guard lama so_m1 > 0 tak bisa membedakan
+        # "tercatat 0" dari "tak direkam") kini dilindungi presence.
+        # Sejarah (dihapus oleh revisi ini): v3.11.7 mirror Turun
+        # Drastis SO(H) > (1+ambang)·SO(H−1); v3.13.0 merge cabang-2
+        # Beda Tanggal; v3.11.56 ikut ambang configurable.
+        cond_naik = (_so_h_rec & _so_m1_rec & (so_h > so_m1)
+                     & (in_h == 0) & (in_m1 == 0))
 
         # v3.11.7 — kondisi "Hilang dari Pencatatan" (user: "aku
         # tertarik ... Hilang dari pencatatan"): kemarin bersaldo (>0),
@@ -1728,56 +1758,15 @@ class DeviasiEngineMixin:
                 dtype=bool,
             )
 
-        # v3.11.7 — SEGME "COM Tinggi (+x)" (user: "coba eksplore terkait
-        # COM yang ditambahkan di kolom CEK ... selisih COM di tanggal 7
-        # dengan acr > dari selisih median nya nah tambahkan analisa COM
-        # Tinggi"): d(t) = COM(t) − ACR(t) per pasangan — COM = pemakaian
-        # aktual resto, ACR = pemakaian sistem; d(H) > median d(t)
-        # t=1..H−1 (≥3 hari valid, SO tercatat kedua ujung — anti label
-        # palsu data sparse v3.9.27) → pemakaian fisik melampaui sistem
-        # → pemicu deviasi stok. x = selisih di atas median. Modul
-        # com_analisa: matriks H-independen per identitas data + hasil
-        # per H — SharedPivotCache ber-key (data, h) menjamin tak basi;
-        # kegagalan → segmen kosong (fitur pelengkap ≠ tabel gagal —
-        # pola po_keterangan).
-        # v3.11.8 — DUA ARAH (user: "enggak hanya com tinggi ya com rendah
-        # juga masuk analisa"): d(H) < median → sistem mencatat pemakaian
-        # LEBIH BESAR dari fisik → segmen "COM Rendah (−x)" (x = selisih
-        # di bawah median; satu pasangan hanya satu arah — strict dua
-        # sisi di com_gap_map).
-        # v3.11.12 — AMBANG (user: "bisa gak set 50% > atau <"): min_pct
-        # dari self.com_ambang (spinbox kartu Filter, dibagi GR & PCS via
-        # SharedComAmbang) — gap wajib melampaui ambang% × |median|
-        # sebelum pasangan diberi label (0 = semua selisih, perilaku
-        # lama; default 50).
-        try:
-            _com_tmap = com_gap_map(data, int(h),
-                                    min_pct=float(self.com_ambang))
-        except Exception:
-            _LOG.debug("deviasi: peta COM Tinggi/Rendah gagal dibangun",
-                       exc_info=True)
-            _com_tmap = {}
-        _com_txt = np.full(n, "", dtype=object)
-        if _com_tmap:
-            # v3.13.0 — KUNCI SATUAN: peta COM kini ber-kunci
-            # (barang, resto, satuan-ternormalisasi) — mirror
-            # com_analisa._build_matrices ('GR'/'GR '/'gr' satu
-            # kelompok; pasangan GR+PCS dianalisa TERPISAH, paritas
-            # popup per-satuan & pivot tabel utama).
-            _sat_com = (pivot["SATUAN"].astype(str)
-                        .str.strip().str.upper().to_numpy())
-            for _i, (_b, _r) in enumerate(zip(
-                    barang_s.to_numpy(),
-                    pivot["NAMA RESTO"].astype(str).to_numpy())):
-                _ex = _com_tmap.get((_b, _r, _sat_com[_i]))
-                if _ex is not None:
-                    _side, _gap = _ex
-                    if _side == "tinggi":
-                        _com_txt[_i] = (f"{COM_TINGGI_LABEL} "
-                                        f"({_fmt_selisih_gap(_gap)})")
-                    else:
-                        _com_txt[_i] = (f"{COM_RENDAH_LABEL} "
-                                        f"({_fmt_selisih_gap(-_gap)})")
+        # v3.23.47 — SEGME CEK "COM Tinggi (+x)" / "COM Rendah (−x)"
+        # DIHAPUS TOTAL atas permintaan user ("hapus juga analisa Com
+        # tinggi atau Com rendah pada kolom Com"): dulu d(H)=COM−ACR
+        # dibandingkan median jendela 1..H−1 (modul com_analisa —
+        # ambang self.com_ambang). Modul pustaka com_analisa.py TETAP
+        # UTUH (pustaka murni teruj frozen di test_perf_parity §9) —
+        # engine/view TIDAK lagi memakainya; ambang/segmen/opsi filter/
+        # warna sel COM semuanya dibongkar bersama (lihat tugas
+        # v3.23.47).
 
         # v3.11.9 — SEGME "Beda dari Resto Lain" (user: "deviasi yang beda
         # dari resto lain (mis. surplus sendiri dan bulanan juga surplus)"):
@@ -1880,14 +1869,14 @@ class DeviasiEngineMixin:
                         f"Beda dari Resto Lain ({_side} \u00b7 "
                         f"{_opp}/{_opp + _same} resto lain {_oside})")
 
-        if any(ana) or _po_seg.any() or any(_com_txt) or any(_br_txt) \
+        if any(ana) or _po_seg.any() or any(_br_txt) \
                 or cond_shift.any():
             cek = np.array(
                 [" \u00b7 ".join(p for p in (c, sh,
                                              POTENSI_PO_LABEL if po else "",
-                                             ct, br, a) if p)
-                 for c, sh, po, ct, br, a in zip(cek, _sh_txt, _po_seg,
-                                                 _com_txt, _br_txt, ana)],
+                                             br, a) if p)
+                 for c, sh, po, br, a in zip(cek, _sh_txt, _po_seg,
+                                             _br_txt, ana)],
                 dtype=object)
 
         result = pd.DataFrame({
@@ -2095,8 +2084,8 @@ class DeviasiEngineMixin:
         # filter helper CEK bisa multi filter ya"): baris ditampilkan
         # bila SALAH SATU segmen teks CEK ber-prefiks SALAH SATU label
         # tercentang (match-ANY) — segmen = potongan teks ber-pisah ' · '
-        # (label utama maupun segmen analisa COM/PO/Bedaresto/lalu-kini);
-        # 'COM Tinggi (+25)' cocok 'COM Tinggi'; 'Turun Drastis (SO
+        # (label utama maupun segmen analisa PO/Bedaresto/lalu-kini);
+        # 'Peningkatan Qty +25,0%' cocok 'Peningkatan Qty'; 'Turun Drastis (SO
         # Tidak Diinput)' ikut label lebar 'Turun Drastis'; detail
         # 'Level ×N tgl X' segmen SHIFT tidak pernah cocok label
         # (angkanya justru yang tak disyaratkan — user). '(tanpa CEK)'
@@ -2208,9 +2197,6 @@ class DeviasiEngineMixin:
         neg_cells = []    # v3.9.2 — per-cell minus (kolom Deviasi)
         zero_cells = []   # v3.9.2 — per-cell deviasi == 0
         hl_cells = []     # v3.9.18 — highlight kolom Deviasi & SO_H
-        # v3.11.30 — sel CEK COM Tinggi/Rendah (warna — user).
-        com_tinggi_cells = []
-        com_rendah_cells = []
         # v3.23.19 — sel Resto resto TERPILIH-CONFIG (user: "tambahkan
         # fitur highlight nama resto ... supaya aku bisa pilih resto mana
         # yang mau aku highlight di kolom nama resto pada tab deviasi gr
@@ -2430,23 +2416,6 @@ class DeviasiEngineMixin:
                 tags.append("cek_acr")
             elif cek_val == "BOM 0":                     # v3.11.9
                 tags.append("cek_bom0")
-            # v3.11.30 — WARNA COM TINGGI/RENDAH (user: "kasih warna com
-            # tinggi atau com rendah"): sel CEK baris ber-segmen COM
-            # diwarnai via tag CELL (Tk 9 — menang atas tag baris utk sel
-            # itu saja; baris lain tetap warna label utamanya). Fallback
-            # Tk 8 (tanpa tag cell): tag BARIS hanya bila TANPA label
-            # utama (label utama tetap prioritas pewarna baris).
-            _cek_full30 = str(cek_series.iloc[i])
-            if COM_TINGGI_LABEL in _cek_full30:
-                if self._cell_tags:
-                    com_tinggi_cells.append((f"row_{i}", "CEK"))
-                elif not tags:
-                    tags.append("cek_com_tinggi")
-            elif COM_RENDAH_LABEL in _cek_full30:
-                if self._cell_tags:
-                    com_rendah_cells.append((f"row_{i}", "CEK"))
-                elif not tags:
-                    tags.append("cek_com_rendah")
             # v3.9.61 — tanpa tag band kelompok (sekat warna dihapus —
             # user: "hilangkan warna untuk sekat visual tiap grup nama
             # barang"); tag tersisa hanya pewarnaan afektif (minus/nol/
@@ -2532,8 +2501,6 @@ class DeviasiEngineMixin:
                 "cek_disp_map": cek_disp_map,
                 "neg_cells": neg_cells, "zero_cells": zero_cells,
                 "hl_cells": hl_cells,
-                "com_tinggi_cells": com_tinggi_cells,
-                "com_rendah_cells": com_rendah_cells,
                 "resto_khusus_cells": resto_khusus_cells}
 
     def _diag_nominal_kosong(self, filtered) -> tuple[int, int, int] | None:

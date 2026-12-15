@@ -26,13 +26,11 @@ from PySide6.QtWidgets import (
 
 from ..state import (
     load_acr_threshold,
-    load_com_ambang,
     load_drastis_ambang,
     load_h_preset,
     load_manual_ambang,
     load_saldo_sistem_mode,
     save_acr_threshold,
-    save_com_ambang,
     save_drastis_ambang,
     save_h_preset,
     save_manual_ambang,
@@ -167,13 +165,8 @@ class ProcessViewQt(QWidget):
             lambda: (ctx.shared_acr.set(float(self._spin_acr.value())),
                      save_acr_threshold(float(self._spin_acr.value()))))
         form.addRow("AMBANG ACR to BOM (%)", self._spin_acr)
-        self._spin_com = QDoubleSpinBox()
-        self._spin_com.setRange(0, 500)
-        self._spin_com.setValue(load_com_ambang())
-        self._spin_com.editingFinished.connect(
-            lambda: (ctx.shared_com.set(float(self._spin_com.value())),
-                     save_com_ambang(float(self._spin_com.value()))))
-        form.addRow("AMBANG COM ± (%)", self._spin_com)
+        # v3.23.47 — spin AMBANG COM DIHAPUS bersama analisa COM
+        # (permintaan user — segmen CEK COM Tinggi/Rendah tak ada lagi).
         self._spin_drastis = QDoubleSpinBox()
         self._spin_drastis.setRange(5, 95)
         self._spin_drastis.setValue(load_drastis_ambang())
@@ -207,7 +200,7 @@ class ProcessViewQt(QWidget):
         # sempit (1092×583) menekan spin/combo di bawah sizeHint hingga
         # 7px (internal qt_spinbox_lineedit matra-nol); QSS min-height
         # TIDAK dibaca perhitungan layout, minimumSize widget IYA.
-        for fld in (self._spin_h, self._spin_acr, self._spin_com,
+        for fld in (self._spin_h, self._spin_acr,
                     self._spin_drastis, self._spin_manual,
                     self._cb_saldo):
             fld.setMinimumHeight(28)
@@ -232,7 +225,6 @@ class ProcessViewQt(QWidget):
         # (dulu beku menampilkan nilai startup — stale).
         ctx.shared_h.subscribe(self._on_pre_h_sync)
         ctx.shared_acr.subscribe(self._on_pre_acr_sync)
-        ctx.shared_com.subscribe(self._on_pre_com_sync)
         ctx.shared_saldo_mode.subscribe(self._on_pre_saldo_sync)
         ctx.shared_drastis.subscribe(self._on_pre_drastis_sync)
         ctx.shared_manual.subscribe(self._on_pre_manual_sync)
@@ -307,9 +299,6 @@ class ProcessViewQt(QWidget):
 
     def _on_pre_acr_sync(self, _val) -> None:
         self._sync_spin_value(self._spin_acr, self.ctx.shared_acr.pct)
-
-    def _on_pre_com_sync(self, _val) -> None:
-        self._sync_spin_value(self._spin_com, self.ctx.shared_com.pct)
 
     def _on_pre_drastis_sync(self, _val) -> None:
         self._sync_spin_value(self._spin_drastis,
@@ -403,8 +392,6 @@ class ProcessViewQt(QWidget):
         try:
             self.ctx.shared_acr.set(float(self._spin_acr.value()))
             save_acr_threshold(float(self._spin_acr.value()))
-            self.ctx.shared_com.set(float(self._spin_com.value()))
-            save_com_ambang(float(self._spin_com.value()))
             self.ctx.shared_drastis.set(float(self._spin_drastis.value()))
             save_drastis_ambang(float(self._spin_drastis.value()))
             self.ctx.shared_manual.set(float(self._spin_manual.value()))

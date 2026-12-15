@@ -4,20 +4,19 @@ cek_filter.py — v3.19.1: HELPER FILTER MULTI-PILIH "CEK" utk tab
 
 Permintaan user: "di kolom Cek tab deviasi gr dan pcs itu seperti nya
 perlu helper filter. Buat filter seperti Aktif/non yaa jadi nama filter
-nya CEK dan isi nya ringkasan aja misal: ACR TO BOM, COM RENDAH, COM
-TINGGI, BEDA TANGGAL, SHIFT DEVIASI dan lain lain jadi gak perlu sebut
-angka nya kalau di filter helper ini" + "oiya filter helper CEK bisa
-multi filter ya".
+nya CEK dan isi nya ringkasan aja misal: ACR TO BOM, BEDA TANGGAL,
+SHIFT DEVIASI dan lain lain jadi gak perlu sebut angka nya kalau di
+filter helper ini" + "oiya filter helper CEK bisa multi filter ya".
 
 Bentuk: bar kecil ber-tombol "CEK ▾" (pola tombol Aktif/Non Aktif)
 → jendela daftar LABEL RINGKAS (checkbutton, MULTI-PILIH; domain =
 label kanonik view `_CEK_FILTER_LABELS` — label analisa dg angka
-('COM Tinggi (+25)') tetap cocok label induknya via kecocokan PREFIX
-`cek_label_hit`, jadi daftar TIDAK pernah memuat angka) → Terapkan:
-baris ditampilkan bila SALAH SATU labelnya tercentang (match-ANY —
-baris "COM Tinggi · BEDA TANGGAL" lolos bila salah satu dari dua itu
-tercentang). Opsi "(tanpa CEK)" utk baris tanpa label. Reset / tanpa
-seleksi = semua baris lolos (perilaku awal).
+('Peningkatan Qty +25,0%') tetap cocok label induknya via kecocokan
+PREFIX `cek_label_hit`, jadi daftar TIDAK pernah memuat angka) →
+Terapkan: baris ditampilkan bila SALAH SATU labelnya tercentang
+(match-ANY — baris "Beda Tanggal · Peningkatan Qty" lolos bila salah
+satu dari dua itu tercentang). Opsi "(tanpa CEK)" utk baris tanpa
+label. Reset / tanpa seleksi = semua baris lolos (perilaku awal).
 
 `cek_label_hit` (pindahan utuh dari deviasi_view v3.18.7 — kunci
 kecocokan prefix segmen) dipindah ke modul ini supaya TIDAK ada

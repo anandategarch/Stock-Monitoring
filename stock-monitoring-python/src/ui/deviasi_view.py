@@ -48,14 +48,10 @@ SEGMEN ANALISA TAMBAHAN di teks CEK (bergabung ' · '):
   |Deviasi(H)| vs |Dev bulan lalu| (selisih kecil = Stabil). v3.13.0 —
   label menyebut basis QTY eksplisit (kolom % tab 💰 Nominal Deviasi
   berbasis NOMINAL Rp — dua angka bisa berbeda arah, kini tak tertukar).
-- COM Tinggi (+x) / COM Rendah (−x): d(H)=COM−ACR melampaui median historis
-  ± ambang% × |median| per PASANGAN×SATUAN (v3.13.0 — kunci satuan; dulu
-  GR+PCS dijumlahkan lintas satuan) — default 90 (v3.11.30 user: "Default
-  90% aja";
-  SharedComAmbang; modul com_analisa). Sel CEK baris ber-segmen COM DIWARNAI
-  (tinggi rose #be123c / rendah teal #0f766e — tag cell CEK, Tk 9; fallback
-  Tk 8: tag baris bila tanpa label utama) + ganti ambang = LANGSUNG apply
-  (spinbox → listener → invalidasi cache pivot → re-render).
+- v3.23.47 — segmen analisa "COM Tinggi (+x)" / "COM Rendah (−x)"
+  DIHAPUS TOTAL atas permintaan user ("hapus analisa Com tinggi atau
+  Com rendah"); modul pustaka com_analisa.py tetap ada sebagai library
+  murni (tanpa konsumen engine/view).
 - Beda dari Resto Lain (v3.11.30 — DATA SAAT INI, TANPA file bulan lalu —
   user: "deviasi yang beda sendiri misal nilainya negatif padahal dalam
   1 grup nama barang dominan positif"): arah deviasi resto MINORITAS dalam
@@ -99,13 +95,11 @@ from ..business.deviasi_engine import (
     _LOG,
     DeviasiEngineMixin,  # v3.23.0 — engine murni (DECOUPLING P1)
     _cek_label_hit,
-    _fmt_selisih_gap,
 )
 from ..business.shared_state import (
     _SETTINGS_BASE,
     SharedACRThreshold,
     SharedCekRingkas,
-    SharedComAmbang,
     SharedDrastisAmbang,
     SharedKategori,
     SharedManualAmbang,
@@ -130,14 +124,6 @@ def load_acr_threshold():
 
 def save_acr_threshold(pct: float) -> None:
     _shared_state.save_acr_threshold(pct, p=acr_settings_path())
-
-
-def load_com_ambang():
-    return _shared_state.load_com_ambang(p=acr_settings_path())
-
-
-def save_com_ambang(pct: float) -> None:
-    _shared_state.save_com_ambang(pct, p=acr_settings_path())
 
 
 def load_saldo_sistem_mode():
@@ -352,7 +338,6 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
                  h_state: SharedTanggalH | None = None,
                  h_editable: bool = True,
                  acr_state: SharedACRThreshold | None = None,
-                 com_state: "SharedComAmbang | None" = None,
                  saldo_sistem_state: "SharedSaldoSistemMode | None" = None,
                  lalu_provider: Callable | None = None,
                  drastis_state: "SharedDrastisAmbang | None" = None,
@@ -374,16 +359,9 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
         # Total ACR); tanpa acr_state (standalone/test) → 80.0.
         self._acr_state = acr_state
         self.acr_threshold = acr_state.pct if acr_state is not None else 80.0
-        # v3.11.12 — ambang COM Tinggi/Rendah dibagi GR & PCS (persen
-        # selisih-dari-median — user: "set 50% > atau <"); tanpa
-        # v3.11.30 — standalone (tanpa com_state) → 90.0 (user:
-        # "Default 90% aja"; dulu 50.0).
-        self._com_state = com_state
-        self.com_ambang = (com_state.pct if com_state is not None
-                           else 90.0)
         # v3.11.40 — MODE SALDO SISTEM dibagi GR & PCS (user: "2 mode
         # saldo sistem — default 42.17 folder / opsi pivot saldo akhir").
-        # Pola SharedComAmbang: state bersama → listener kedua tab +
+        # Pola SharedACRThreshold: state bersama → listener kedua tab +
         # persist ke settings.json. Override file 42.17 hidup di pivot
         # ter-cache → ganti mode = invalidasi cache + recompute.
         self._saldo_sistem_state = saldo_sistem_state
@@ -391,7 +369,7 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
                                   if saldo_sistem_state is not None
                                   else "4217")
         # v3.11.56 — U6: ambang Drastis/Manual dibagi GR & PCS (dulu
-        # hardcoded 50/1.3 di compute CEK — kini paritas ACR/COM:
+        # hardcoded 50/1.3 di compute CEK — kini paritas ACR:
         # spinbox kartu Filter + kartu pra-pipeline tab Proses + persist
         # settings.json; ganti = invalidasi cache + recompute kedua tab).
         self._drastis_state = drastis_state
@@ -482,11 +460,6 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
         self._neg_cells: list = []   # [(iid, 'Deviasi')] — dipasang ulang
                                      # setelah insert / sort / clone
         self._zero_cells: list = []  # [(iid, 'Deviasi')] deviasi == 0
-        # v3.11.30 — sel CEK baris ber-segmen COM Tinggi/Rendah diwarnai
-        # (user: "kasih warna com tinggi atau com rendah") — tag cell
-        # (Tk 9), dipasang ulang pasca sort/clone (pola _neg_cells).
-        self._com_tinggi_cells: list = []   # [(iid, 'CEK')]
-        self._com_rendah_cells: list = []   # [(iid, 'CEK')]
         # v3.23.19 — RESTORE RESTO KHUSUS DRIVEN-CONFIG (user: "tambahkan
         # fitur highlight nama resto ... config di awal supaya aku bisa
         # pilih resto mana yang mau aku highlight"): sel Resto resto
@@ -642,15 +615,16 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
         # v3.19.1 — FILTER HELPER CEK MULTI-PILIH (user: "di kolom Cek
         # tab deviasi gr dan pcs itu seperti nya perlu helper filter.
         # Buat filter seperti Akfit/non yaa jadi nama filter nya CEK dan
-        # isi nya ringkasan aja misal: ACR TO BOM / COM RENDAH / COM
-        # TINGGI / BEDA TANGGAL / SHIFT DEVIASI dan lain lain jadi gak
-        # perlu sebut angka nya kalau di filter helper ini" + "oiya
+        # isi nya ringkasan aja misal: ACR TO BOM / BEDA TANGGAL / SHIFT
+        # DEVIASI dan lain lain jadi gak perlu sebut angka nya kalau di
+        # filter helper ini" + "oiya
         # filter helper CEK bisa multi filter ya"): bar tombol "CEK ▾"
         # (pola AKTIF/NON) + jendela checkbutton multi-pilih (CekFilterBar
         # — file baru cek_filter.py) — baris ditampilkan bila SALAH SATU
         # segmen teks CEK-nya ber-prefiks SALAH SATU label tercentang
-        # (match-ANY; 'COM Tinggi (+25)' cocok 'COM Tinggi' — angka tak
-        # perlu); opsi '(tanpa CEK)' utk baris tanpa label; tanpa seleksi
+        # (match-ANY; 'Turun Drastis (SO Tidak Diinput)' cocok 'Turun
+        # Drastis' — angka tak perlu); opsi '(tanpa CEK)' utk baris
+        # tanpa label; tanpa seleksi
         # = semua baris lolos (perilaku awal).
         self._cek_bar = CekFilterBar(
             r0b, labels=self._CEK_FILTER_LABELS,
@@ -676,26 +650,8 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
         tk.Label(r0b, text="% ×BOM", bg=C_CARD, fg=C_TEXT_MUTED,
                  font=font(8)).pack(side="left", padx=(3, 0))
 
-        # v3.11.12 — AMBANG COM TINGGI/RENDAH (user: "Di tab deviasi Gr
-        # dan PCS kolom Cek kan ada analisa COM nah itu bisa gak set
-        # 50% > atau < COM rendah atau COM tinggi nya?"): segmen COM
-        # terpicu bila selisih d(H) dari median MELAMPAUI ambang% ×
-        # |median|. Spinbox kedua tab sinkron (SharedComAmbang — pola
-        # AMBANG ACR); ubah → pivot cache dibersihkan + refresh (segmen
-        # COM hidup di pivot ter-cache). 0 = semua selisih (perilaku
-        # lama); default 50 (permintaan user).
-        tk.Label(r0b, text="AMBANG COM ±", bg=C_CARD, fg=C_TEXT_MUTED,
-                 font=font(8, "bold")).pack(side="left", padx=(18, 0))
-        self._com_var = tk.StringVar(value=self._fmt_threshold(
-            float(self.com_ambang)))
-        com_spin = ttk.Spinbox(
-            r0b, textvariable=self._com_var, from_=0, to=500,
-            increment=5, width=5, font=font(9),
-            command=self._on_com_ambang_change)
-        com_spin.pack(side="left", padx=(6, 0))
-        com_spin.bind("<Return>", lambda e: self._on_com_ambang_change())
-        tk.Label(r0b, text="% dr median", bg=C_CARD, fg=C_TEXT_MUTED,
-                 font=font(8)).pack(side="left", padx=(3, 0))
+        # v3.23.47 — spinbox AMBANG COM TINGGI/RENDAH DIHAPUS bersama
+        # analisa COM (permintaan user; lihat catatan docstring modul).
 
         # v3.11.40 — MODE SALDO SISTEM (user: "Di tab deviasi gr dan pcs aku
         # bisa pakai 2 mode saldo sistem yaitu ambil dari saldo akhir pivot
@@ -1008,15 +964,6 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
             ("ACR to BOM", "#7c3aed"),   # v3.9.6 — kondisi ke-5
             # v3.11.9 — label ke-10 BOM 0 (Total ACR 0 & SO(H) > 0).
             ("BOM 0", "#475569"),
-            # v3.11.7 — segmen COM Tinggi (pemakaian aktual > sistem).
-            # v3.11.12 — teks + ambang% dr median (spinbox kartu Filter).
-            # v3.11.30 — default ambang 90 (user: "Default 90% aja").
-            ("COM Tinggi · segmen CEK · sel berwarna (COM vs ACR · > ambang% dr median)",
-             "#be123c"),
-            # v3.11.8 — segmen COM Rendah (sistem mencatat pemakaian
-            # lebih besar dari fisik — arah bawah median).
-            ("COM Rendah · segmen CEK · sel berwarna (COM vs ACR · > ambang% dr median)",
-             "#0f766e"),
             # v3.11.9 — segmen Beda dari Resto Lain (v3.11.30 — data
             # saat ini tanpa file bulan lalu; resto minoritas arah
             # dalam grup nama barang; ambang rasio v3.11.22).
@@ -1068,10 +1015,7 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
         # unsubscribe defensif pola H (lihat _on_view_destroy).
         if self._acr_state is not None:
             self._acr_state.subscribe(self._on_shared_acr_changed)
-        # v3.11.12 — ambang COM dibagi GR & PCS (pola ambang ACR).
-        if self._com_state is not None:
-            self._com_state.subscribe(self._on_shared_com_changed)
-        # v3.11.40 — mode saldo sistem dibagi GR & PCS (pola ambang COM).
+        # v3.11.40 — mode saldo sistem dibagi GR & PCS (pola ambang ACR).
         if self._saldo_sistem_state is not None:
             self._saldo_sistem_state.subscribe(
                 self._on_shared_saldo_sistem_changed)
@@ -1091,7 +1035,6 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
         # view ber-store tanpa state bersama tak pernah melepas listener
         # store di _on_view_destroy).
         if (self._h_state is not None or self._acr_state is not None
-                or self._com_state is not None
                 or self._saldo_sistem_state is not None
                 or self._drastis_state is not None
                 or self._manual_state is not None
@@ -1147,9 +1090,7 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
             self._h_state.unsubscribe(self._on_shared_h_changed)
         if self._acr_state is not None:
             self._acr_state.unsubscribe(self._on_shared_acr_changed)
-        if self._com_state is not None:
-            self._com_state.unsubscribe(self._on_shared_com_changed)
-        # v3.11.40 — lepas listener mode saldo sistem (pola ambang COM).
+        # v3.11.40 — lepas listener mode saldo sistem (pola ambang ACR).
         if self._saldo_sistem_state is not None:
             self._saldo_sistem_state.unsubscribe(
                 self._on_shared_saldo_sistem_changed)
@@ -1217,50 +1158,8 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
         else:
             self._dirty = True
 
-    # v3.11.12 — handler spinbox AMBANG COM (dipanggil tombol spin /
-    # Enter; pola _on_acr_threshold_change).
-    def _on_com_ambang_change(self):
-        try:
-            val = float(str(self._com_var.get()).strip().replace(",", "."))
-        except ValueError:
-            self._com_var.set(self._fmt_threshold(self.com_ambang))
-            return
-        if not (0.0 <= val <= 500.0):
-            messagebox.showwarning(
-                "Ambang COM",
-                "Ambang harus angka 0–500 (persen dari |median| selisih "
-                "COM). 0 = semua selisih memicu label.",
-                parent=self.winfo_toplevel())
-            self._com_var.set(self._fmt_threshold(self.com_ambang))
-            return
-        if self._com_state is not None:
-            # jalur utama: state bersama → listener kedua tab + persist
-            self._com_state.set(val)
-            save_com_ambang(val)
-        else:
-            # standalone (tanpa shared state): refresh instance ini saja
-            self.com_ambang = val
-            self._cached_pivot = None
-            self._refresh()
-
-    # v3.11.12 — listener state bersama (dipanggil SharedComAmbang saat
-    # ambang COM diubah dari tab mana pun — termasuk tab ini sendiri;
-    # pola _on_shared_acr_changed).
-    def _on_shared_com_changed(self, new_pct):
-        self.com_ambang = float(new_pct)
-        if hasattr(self, "_com_var"):
-            self._com_var.set(self._fmt_threshold(self.com_ambang))
-        # segmen COM hidup di pivot ter-cache → invalidasi + recompute.
-        self._cached_pivot = None
-        if self._shared_cache is not None:
-            self._shared_cache.clear()
-        if self.winfo_ismapped():
-            self._refresh()
-        else:
-            self._dirty = True
-
     # v3.11.40 — handler combobox MODE SALDO SISTEM (pola
-    # _on_com_ambang_change). Dipanggil <<ComboboxSelected>>.
+    # _on_acr_threshold_change). Dipanggil <<ComboboxSelected>>.
     def _on_saldo_sistem_mode_change(self):
         raw = str(self._saldo_sistem_var.get()).strip()
         mode = ("pivot" if raw == "Pivot" else "4217")
@@ -1279,7 +1178,7 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
 
     # v3.11.56 — U6: listener state bersama (dipanggil SharedSaldoSistemMode
     # saat mode diubah dari tab mana pun — termasuk tab ini sendiri;
-    # pola _on_shared_com_changed).
+    # pola _on_shared_acr_changed).
     def _on_shared_saldo_sistem_changed(self, new_mode):
         self.saldo_sistem_mode = str(new_mode)
         if hasattr(self, "_saldo_sistem_var"):
@@ -1336,7 +1235,7 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
                       else "CEK: Lengkap"))
 
     # v3.11.56 — U6: handler spinbox AMBANG DRASTIS (dipanggil tombol
-    # spin / Enter; pola _on_com_ambang_change).
+    # spin / Enter; pola _on_acr_threshold_change).
     def _on_drastis_ambang_change(self):
         try:
             val = float(str(self._drastis_var.get()).strip()
@@ -1364,7 +1263,7 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
 
     # v3.11.56 — U6: listener state bersama (dipanggil SharedDrastisAmbang
     # saat ambang diubah dari tab mana pun — termasuk kartu pra-pipeline
-    # tab Proses; pola _on_shared_com_changed).
+    # tab Proses; pola _on_shared_acr_changed).
     def _on_shared_drastis_changed(self, new_pct):
         self.drastis_pct = float(new_pct)
         if hasattr(self, "_drastis_var"):
@@ -2017,18 +1916,10 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
         # v3.11.9 — kondisi ke-10 "BOM 0" (Total ACR 0 & SO(H) > 0):
         # slate — anomali data (nir-pemakaian) ≠ anomali pola angka.
         tree.tag_configure("cek_bom0", foreground="#475569")
-        # v3.11.30 — WARNA COM (user: "kasih warna com tinggi atau com
-        # rendah"): rose utk Tinggi · teal utk Rendah (sejalan legend).
-        # Tag CELL (Tk 9) mewarnai sel CEK saja; tag baris = fallback
-        # Tk 8 (dipakai _prepare_rows bila tanpa label utama).
-        tree.tag_configure("com_tinggi_cell", foreground="#be123c")
-        tree.tag_configure("com_rendah_cell", foreground="#0f766e")
         # v3.23.19 — RESTORE bg amber sel Resto resto terpilih-config
         # (kontrak v3.11.40 #fef3c7 — amber-100; menang atas zebra utk
         # sel Resto itu saja). Default payload kosong = tanpa efek.
         tree.tag_configure("resto_khusus_cell", background="#fef3c7")
-        tree.tag_configure("cek_com_tinggi", foreground="#be123c")
-        tree.tag_configure("cek_com_rendah", foreground="#0f766e")
 
 
     def _update_headings(self):
@@ -2356,10 +2247,6 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
         # v3.9.2 — cell minus per-cell (dipasang ulang juga setelah sort/clone)
         self._neg_cells = payload.get("neg_cells", [])
         self._zero_cells = payload.get("zero_cells", [])
-        # v3.11.30 — sel CEK COM Tinggi/Rendah (dipasang ulang pasca
-        # sort/clone — pola _neg_cells).
-        self._com_tinggi_cells = payload.get("com_tinggi_cells", [])
-        self._com_rendah_cells = payload.get("com_rendah_cells", [])
         # v3.23.19 — RESTORE sel Resto resto terpilih-config (dipasang
         # ulang pasca sort/clone — pola _neg_cells; engine meng-emisi
         # payload 'resto_khusus_cells' bila self.resto_highlight terisi —
@@ -2435,9 +2322,9 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
 
         Berlaku utk tabel utama + clone ⛶ (tree dilewatkan param). Tag
         evenrow/oddrow sudah di-configure di _setup_tags (slate halus
-        #ffffff / #f8fafc). Tag per-cell (com_tinggi_cell etc.) hanya
-        set foreground → bg zebra tembus (Tk precedence bg cell > bg row
-        HANYA bila cell tag set background — com_*_cell tidak)."""
+        #ffffff / #f8fafc). Tag per-cell fg-only (neg_cell/zero_cell)
+        membiarkan bg zebra tembus (Tk precedence bg cell > bg row
+        HANYA bila cell tag set background — neg/zero tidak)."""
         try:
             children = list(tree.get_children(""))
         except (tk.TclError, AttributeError):
@@ -2475,12 +2362,8 @@ class DeviasiView(DeviasiEngineMixin, tk.Frame):
         apply_cell_tag(tree, "zero_cell", self._zero_cells)
         # v3.9.18 — highlight kolom Deviasi & SO_H (Tk 9; no-op Tk 8)
         apply_cell_tag(tree, "hl_cell", self._hl_cells)
-        # v3.11.30 — warna sel CEK COM Tinggi/Rendah (Tk 9; no-op Tk 8 —
-        # fallback tag baris sudah dibawa items payload render).
-        apply_cell_tag(tree, "com_tinggi_cell", self._com_tinggi_cells)
-        apply_cell_tag(tree, "com_rendah_cell", self._com_rendah_cells)
         # v3.23.19 — sel Resto resto terpilih-config (Tk 9; no-op Tk 8 —
-        # pola com_* cell).
+        # pola neg/zero cell).
         apply_cell_tag(tree, "resto_khusus_cell", self._resto_khusus_cells)
 
 
