@@ -263,6 +263,26 @@ class Config:
             _dbj = 1
         self.DeviasiBulananJumlah = _dbj
 
+        # v3.23.48 — NARASI CERDAS EXPORT FOLLOW UP (key
+        # "FollowUpNarasi": {"aktif": true/false, "ambang": {…},
+        # "teks": {kondisi: template}} — teks kolom Keterangan EXPORT
+        # per kondisi anomali bisa di-custom user; istilah default
+        # "kiriman" utk barang datang). Config lama tanpa key tetap
+        # jalan (narasi memakai default); tipe salah → PERINGATAN +
+        # kosong (pola KategoriManual/RestoHighlight audit 61-a F1).
+        # Validasi detail + merge default dilakukan
+        # followup_narasi.resolve_narasi_cfg (satu sumber kebenaran —
+        # key ambang/template tak dikenal diperlakukan ramah di sana).
+        _fnr = data.get("FollowUpNarasi", {})
+        if not isinstance(_fnr, dict):
+            if _fnr not in (None, ""):
+                print("[PERINGATAN] config 'FollowUpNarasi' harus objek "
+                      "{\"aktif\": …, \"ambang\": {…}, \"teks\": {…}} — "
+                      "diabaikan (narasi memakai default; lihat contoh "
+                      "di config.json)")
+            _fnr = {}
+        self.FollowUpNarasi = _fnr
+
     # --- Helper: gabungkan RootPath + subfolder ---
     def folder(self, key: str) -> str:
         """Return full path untuk folder key (e.g., 'RekapBerjalan')."""

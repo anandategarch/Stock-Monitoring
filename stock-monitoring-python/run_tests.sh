@@ -220,6 +220,19 @@ QT_QPA_PLATFORM=offscreen "$PY" test_deep_audit_v32346.py || _rc=$?
 # CEK lain tanpa regresi · §I COM dihapus total + pustaka tetap hidup.
 echo "[test] menjalankan: $PY test_naik_drastis_v32347.py"
 "$PY" test_naik_drastis_v32347.py || _rc=$?
+# v3.23.48 — NARASI CERDAS EXPORT FOLLOW UP (8 kondisi + teks custom
+# config "FollowUpNarasi" + istilah "kiriman" + presence-blanking
+# kolom tanggal export): §A kontrak module/config · §B kasus user
+# PERSIS (SO 225→500 tgl 12 tanpa kiriman — tanggal PERTAMA,
+# bukan 14) · §C presence-blanking (tanggal tanpa baris 1.SO → sel
+# kosong ≠ 0; baris ADA bernilai 0 tetap 0) · §D back-compat tanpa
+# append1_df identik perilaku lama · §E roundtrip impor + idempoten
+# (narasi dibuang _cek_from_export; _soft sel kosong ≡ 0) · §F custom
+# template + fallback rusak + aktif:false · §G GR/PCS kunci satuan ·
+# §H kondisi turun/arah/lompat/konstan/tanpa-sistem/tidak-diinput ·
+# §I helper format. Murni pandas + openpyxl — tanpa display.
+echo "[test] menjalankan: $PY test_followup_narasi_v32348.py"
+"$PY" test_followup_narasi_v32348.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

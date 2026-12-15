@@ -473,11 +473,21 @@ class FollowUpViewQt(QWidget):
         closing = self._closing_key()
 
         def work():
+            # v3.23.48 — NARASI CERDAS + presence-blanking: dataset
+            # pipeline (ctx.append1_df) + block config "FollowUpNarasi"
+            # (teks Keterangan export per kondisi bisa di-custom user
+            # di config.json; istilah default "kiriman") diteruskan ke
+            # export. Tanpa dataset (pra-pipeline) / config tanpa key
+            # → None → export perilaku lama (back-compat penuh).
+            _cfg = getattr(self.ctx, "config", None)
             return {"msg": store.export_xlsx(
                         path, closing_key=closing,
                         harga_map=getattr(self.ctx, "harga_map", None) or {},
                         konversi_map=getattr(self.ctx, "konversi_map",
-                                             None) or {}),
+                                             None) or {},
+                        append1_df=getattr(self.ctx, "append1_df", None),
+                        narasi_cfg=(getattr(_cfg, "FollowUpNarasi", None)
+                                    if _cfg is not None else None)),
                     "path": path}
 
         def done(res):

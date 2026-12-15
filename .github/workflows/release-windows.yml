@@ -165,6 +165,7 @@ jobs:
             test_ux_deep_v32345.py \
             test_deep_audit_v32346.py \
             test_naik_drastis_v32347.py \
+            test_followup_narasi_v32348.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -446,6 +447,26 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: |
           .venv/bin/python -u test_naik_drastis_v32347.py
+
+      # v3.23.48 — GERBANGKAN test_followup_narasi_v32348.py (pola
+      # FIX-F v3.23.36: revisi baru WAJIB teruji tiap push): NARASI
+      # CERDAS EXPORT FOLLOW UP — 8 kondisi (naik tanpa kiriman ·
+      # turun tanpa keluaran · turun drastis · deviasi berubah arah ·
+      # lompatan · muncul tanpa sistem · SO tidak diinput · konstan)
+      # + sufiks berlanjut · istilah "kiriman" · teks CUSTOM via
+      # config.json key "FollowUpNarasi" (aktif/ambang/template per
+      # kondisi + fallback template rusak) · PRESENCE-BLANKING kolom
+      # tanggal export (tanggal tanpa baris 1.SO → sel KOSONG ≠ 0;
+      # baris ADA bernilai 0 tetap 0 — mirror guard v3.23.47) ·
+      # roundtrip impor bersih (_cek_from_export potong narasi;
+      # _soft sel kosong ≡ 0 → idempoten) · back-compat penuh tanpa
+      # append1_df · GR/PCS kunci satuan. Murni pandas + openpyxl.
+      - name: 'Regression NARASI EXPORT FOLLOW UP v3.23.48 (8 kondisi + teks custom config FollowUpNarasi + istilah kiriman + presence-blanking tanggal ≠ 0 + roundtrip impor idempoten — murni pandas)'
+        timeout-minutes: 10
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          .venv/bin/python -u test_followup_narasi_v32348.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

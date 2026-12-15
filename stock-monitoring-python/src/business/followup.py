@@ -62,6 +62,11 @@ from ..pipeline.helpers import (
     norm_nama_resto_key_series,
 )
 
+# v3.23.48 — NARASI CERDAS EXPORT (lapisan analisis tambahan di atas
+# snapshot; import di top-level aman — module murni pandas, tak ada
+# dependensi UI/Qt).
+from .followup_narasi import NarasiExportContext
+
 _LOG = logging.getLogger("stock_monitoring.followup")
 
 # Snapshot row keys (persis kolom tabel Follow Up, tanpa ✓/status TL).
@@ -273,8 +278,20 @@ def _cek_from_export(v) -> str:
     Keterangan file EXPORT → snapshot 'cek' MENTAH ('-' (tampilan kosong
     export) → ''; prefiks 'Analisa: ' dibuang (export menambahkannya);
     label kanonik/apa adanya tetap). Roundtrip bersih: cek mentah →
-    export (``_cek_display_text``) → impor → cek mentah kembali."""
+    export (``_cek_display_text``) → impor → cek mentah kembali.
+
+    v3.23.48 — NARASI EXPORT dibuang saat impor: sejak v3.23.48 kolom
+    Keterangan = "<label CEK> — <narasi analisis>" (narasi cerdas per
+    kondisi). Parser memotong pada PEMISAH ' — ' (em-dash ber-spasi —
+    label kanonik/segmen Analisa TIDAK pernah memuat urutan itu)
+    supaya cek hasil impor == label ASLI: fingerprint md5 9-field
+    (ikut field cek) tetap stabil & impor file sama dua kali tetap
+    idempoten (soft-key cek tak ternoda narasi). File EXPORT lama tanpa
+    narasi tak memuat ' — ' → perilaku identik.
+    """
     t = str(v or "").strip()
+    if " — " in t:
+        t = t.split(" — ", 1)[0].strip()
     if t in ("", "-", "—"):
         return ""
     if t.startswith("Analisa: "):
@@ -1035,7 +1052,8 @@ class FollowUpStore:
     # -- export ------------------------------------------------------------------
     def export_xlsx(self, path: str, closing_key: int | None = None,
                     harga_map: dict | None = None,
-                    konversi_map: dict | None = None) -> str:
+                    konversi_map: dict | None = None,
+                    append1_df=None, narasi_cfg=None) -> str:
         """Tulis sheet 'FOLLOW UP' — FORMAT FILE SAMPLE (v3.9.6 → v3.11.4).
 
         Urutan kolom v3.11.4 (user: "Setelah kolom keterangan kapus aja")
@@ -1075,6 +1093,28 @@ class FollowUpStore:
         (1.0053) tampil "100.53%" (2 desimal — paritas presisi Dev to
         BOM% tab Deviasi). Snapshot lama tanpa field tanggal → sel
         string kosong (tak ter-format). Freeze + autofilter + ATOMIK.
+
+        v3.23.48 — NARASI CERDAS + PRESENCE-BLANKING (user: kolom
+        Keterangan export menjelaskan anomali + tindakan pengecekan;
+        istilah "kiriman"; tanggal kosong ≠ nol — bukti export user
+        kolom 15/16 tampil 0 padahal tanpa baris 1.SO):
+        - ``append1_df`` (dataset pipeline) + ``narasi_cfg`` (block
+          "FollowUpNarasi" config.json — aktif/ambang/template teks per
+          kondisi) → kolom Keterangan = "<label CEK> — <narasi>"
+          (label tetap DI DEPAN supaya filter mental terjaga); tanpa
+          kondisi/aktif:false → label saja (perilaku lama).
+        - PRESENCE-BLANKING: 5 kolom tanggal (H-2..H+2) → sel KOSONG
+          bila baris 1.SO pasangan×satuan TIDAK ADA di tanggal itu
+          (mirror guard presence _so_h_rec v3.23.47 — pivot fill-0 ≠
+          data); baris ADA bernilai 0 tetap tampil 0; pasangan tanpa
+          baris 1.SO sama sekali (IMPORT lama) tidak di-blank (tak
+          bisa diverifikasi — jujur). so_m2 saat H==1 = artifisial
+          engine → sel kosong.
+        - ``append1_df`` None/kosong → KEDUA fitur OFF → byte-output
+          IDENTIK perilaku lama (back-compat penuh jalur pra-pipeline
+          / pemanggil lama). Impor (``_cek_from_export``) membuang
+          segmen narasi → roundtrip cek bersih (lihat docstring
+          sana).
         """
         from openpyxl import Workbook
         from openpyxl.styles import Alignment, Font
@@ -1120,27 +1160,83 @@ class FollowUpStore:
         _pct_pos = {header.index(c) for c in ("Loss Surplus to BOM",)
                     if c in header}
 
+        # v3.23.48 — konteks narasi + presence-blanking dibangun
+        # SEKALI per export (agregat append1 per pasangan×satuan×tanggal
+        # — 6 groupby subset satu kali, bukan per baris). Gagal
+        # membangun (kolom kontrak absen / frame aneh) → KEDUA fitur
+        # OFF senyap + log — export TIDAK boleh gagal karenanya.
+        narasi_ctx = None
+        if append1_df is not None \
+                and not getattr(append1_df, "empty", True):
+            try:
+                narasi_ctx = NarasiExportContext(
+                    append1_df, narasi_cfg=narasi_cfg,
+                    closing_key=closing_key)
+            except Exception as e:  # export anti-crash — fitur OFF senyap
+                _LOG.warning("konteks narasi gagal dibangun (%s) — "
+                             "export lanjut perilaku lama", e)
+                narasi_ctx = None
+
+        def _so_cell(snap, field, off, nr, nb, sat):
+            """Nilai sel satu kolom tanggal — v3.23.48 PRESENCE-
+            BLANKING: tanggal TANPA baris 1.SO di rekap → sel KOSONG
+            (bukan 0 palsu); baris ADA bernilai 0 tetap 0 (data sah).
+            Tanpa konteks / tanpa h sah / H<1 → nilai snapshot apa
+            adanya (perilaku lama). so_m2 H==1 = 0 artifisial engine
+            (np.zeros deviasi_engine) → sel kosong."""
+            v = snap.get(field, "")
+            if narasi_ctx is None or v in ("", None):
+                return v
+            try:
+                h_i = round(float(snap.get("h")))
+            except (TypeError, ValueError):
+                return v
+            if h_i < 1:
+                return v
+            if off == -2 and h_i == 1:
+                return ""
+            raw = h_i + off
+            if raw == 0:
+                key = closing_key   # pemetaan _day_key deviasi_engine
+            else:
+                key = raw
+            if key is None:
+                return v
+            if narasi_ctx.tanggal_tanpa_data(nr, nb, sat, key):
+                return ""
+            return v
+
         order = list(self.rows.values())
         for i, snap in enumerate(order):
             r = i + 2
+            # kunci pasangan ternormalisasi (mirror auto_resolve
+            # v3.11.59 FIX BUG 2) + satuan apa-adanya (mirror kunci
+            # satuan engine v3.13.1) — utk lookup presence narasi.
+            nr = norm_nama_resto_key(str(snap.get("resto", "") or ""))
+            nb = norm_nama_barang_key(str(snap.get("barang", "") or ""))
+            sat = str(snap.get("satuan", "") or "")
+            ket_txt = _cek_display_text(snap.get("cek", ""))
+            if narasi_ctx is not None:
+                _nar = narasi_ctx.narasi_untuk(snap)
+                if _nar:
+                    ket_txt = (f"{ket_txt} — {_nar}"
+                               if ket_txt != "-" else _nar)
             vals = [
                 snap.get("resto", ""), snap.get("barang", ""),
-                snap.get("so_m2", ""), snap.get("so_m1", ""),
-                snap.get("so", ""), snap.get("so_p1", ""),
-                snap.get("so_p2", ""),
+                _so_cell(snap, "so_m2", -2, nr, nb, sat),
+                _so_cell(snap, "so_m1", -1, nr, nb, sat),
+                _so_cell(snap, "so", 0, nr, nb, sat),
+                _so_cell(snap, "so_p1", 1, nr, nb, sat),
+                _so_cell(snap, "so_p2", 2, nr, nb, sat),
                 snap.get("sistem", ""), snap.get("deviasi", ""),
                 # v3.23.14 — Nominal (peta harga aktif; None → sel
                 # kosong, 0.0/angka → number-format Rp).
                 fu_nominal_value(snap, harga_map, konversi_map),
                 snap.get("loss_bom", ""),
-                # v3.11.59 — FIX BUG 3 (LOW): kolom Keterangan memakai
-                # _cek_display_text — fungsi yang SAMA dgn UI tabel
-                # (hidup di modul ini) supaya segmen ANALISA ('Peningkatan
-                # Tertinggi +p%' dst) ber-prefiks "Analisa: " juga di
-                # Excel (regresi FIX 6d1-04: UI sudah ber-prefiks, export
-                # masih RAW → baris analisa tampak seperti label anomali;
-                # label kanonik/kosong tetap wajar "-"/apa adanya).
-                _cek_display_text(snap.get("cek", "")),
+                # v3.23.48 — Keterangan = label CEK (tetap DI DEPAN)
+                # + segmen narasi setelah pemisah ' — ' (dibuang
+                # bersih oleh _cek_from_export saat impor).
+                ket_txt,
             ]
             for j, v in enumerate(vals):
                 cell = ws.cell(row=r, column=j + 1, value=v)
@@ -1327,18 +1423,30 @@ class FollowUpStore:
             # heading utk semua baris — baris dgn H beda tak bisa
             # dibedakan dari file); _norm_num menyetarakan int/float
             # (openpyxl membaca '1234567.0' sebagai int 1234567).
+            # v3.23.48 — kolom tanggal pakai _soft_date: sel KOSONG ≡ 0.
+            # Export presence-blanking menulis tanggal TANPA baris 1.SO
+            # sebagai sel KOSONG (bukan 0 palsu — pivot fill-0 lama tetap
+            # 0), sedangkan snapshot pivot lama/RADAR menyimpan 0/"" utk
+            # tanggal tak tercatat — utk tujuan DEDUP soft-key itu data
+            # yang sama ("" == 0 == "0"); tanpa ini, impor file export
+            # sendiri menambah DUPLIKAT (kontrak idempoten v3.12.2).
+            # _norm_num/fingerprint TIDAK tersentuh (identitas stabil).
+            def _soft_date(v) -> str:
+                t = _norm_num(v)
+                return "0" if t in ("", "-", "—") else t
+
             def _soft(snap) -> tuple:
                 return (
                     str(snap.get("resto", "") or "").strip(),
                     str(snap.get("barang", "") or "").strip(),
-                    _norm_num(snap.get("so")),
+                    _soft_date(snap.get("so")),
                     _norm_num(snap.get("sistem")),
                     _norm_num(snap.get("deviasi")),
                     str(snap.get("cek", "") or "").strip(),
-                    _norm_num(snap.get("so_m2")),
-                    _norm_num(snap.get("so_m1")),
-                    _norm_num(snap.get("so_p1")),
-                    _norm_num(snap.get("so_p2")),
+                    _soft_date(snap.get("so_m2")),
+                    _soft_date(snap.get("so_m1")),
+                    _soft_date(snap.get("so_p1")),
+                    _soft_date(snap.get("so_p2")),
                     _norm_num(snap.get("loss_bom")),
                 )
 
