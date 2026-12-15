@@ -167,6 +167,7 @@ jobs:
             test_naik_drastis_v32347.py \
             test_followup_narasi_v32348.py \
             test_followup_narasi_v32349.py \
+            test_deviasi_mode_rows_v32350.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -485,6 +486,32 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           .venv/bin/python -u test_followup_narasi_v32349.py
+
+      # v3.23.50 — GERBANGKAN test_deviasi_mode_rows_v32350.py (pola
+      # FIX-F v3.23.36): AUDIT DAFTAR BARANG TAB DEVIASI GR/PCS —
+      # pertanyaan user "nama barang tab deviasi gr/pcs berdasarkan apa —
+      # dbs kategori atau bukan? kalau mode pivot gimana? (aku cek di
+      # mode pivot ada barang di dbs kategori gak muncul; belum coba
+      # mode 42.17)": §A paritas ROW-SET antar mode saldo sistem 42.17
+      # vs pivot (daftar barang IDENTIK — mode hanya mengganti nilai
+      # kolom Sistem; pivot df + _prepare_rows items/row_snaps) · §B
+      # dbs kategori BUKAN sumber baris (master hanya mensuplai kolom
+      # KATEGORI/AKTIF-NON + filter; barang master-only absen kedua
+      # mode) · §C saldo-only 42.17 tampil kedua mode (fix v3.9.32)
+      # · §D fokus resto v3.9.18 kedua mode · §E semantik Sistem per
+      # mode (override 42.17 / running-stock H / keep-zero 0.0 /
+      # fallback tak-di-peta; Deviasi ikut mode) · §F jendela H±2
+      # (IN dalam window tampil; luar window absen) · §G "Tanpa
+      # Sistem" hanya hidup mode 42.17 (baris tetap ada di pivot) ·
+      # §H ganti mode = invalidasi SharedPivotCache (clear → recompute
+      # mode baru; put epoch basi DITOLAK) · §I peta kosong → kedua
+      # mode identik + tanpa tuduhan Tanpa Sistem. Murni pandas.
+      - name: 'Regression AUDIT MODE ROWS v3.23.50 (daftar barang tab Deviasi GR/PCS = data pipeline bukan dbs kategori · mode 42.17 vs Pivot identik row-set · invalidasi cache ganti mode — 46 cek, murni pandas)'
+        timeout-minutes: 10
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          .venv/bin/python -u test_deviasi_mode_rows_v32350.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

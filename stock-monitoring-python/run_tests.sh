@@ -247,6 +247,19 @@ echo "[test] menjalankan: $PY test_followup_narasi_v32348.py"
 # ditolak/baseline per-komponen/Kembalikan Default). Offscreen utk §D.
 echo "[test] menjalankan: $PY test_followup_narasi_v32349.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_followup_narasi_v32349.py || _rc=$?
+# v3.23.50 — AUDIT DAFTAR BARANG TAB DEVIASI GR/PCS (pertanyaan user:
+# "nama barang tab deviasi gr/pcs berdasarkan apa — dbs kategori atau
+# bukan? kalau mode pivot gimana?"): §A paritas ROW-SET antar mode
+# saldo sistem 42.17 vs pivot (daftar barang identik — mode hanya
+# mengganti nilai kolom Sistem) · §B dbs kategori BUKAN sumber baris
+# (master hanya mensuplai kolom KATEGORI/AKTIF-NON + filter) · §C
+# saldo-only 42.17 tampil kedua mode · §D fokus resto v3.9.18 kedua
+# mode · §E semantik Sistem per mode (override/running-stock/keep-zero/
+# fallback) · §F jendela H±2 · §G "Tanpa Sistem" hanya mode 42.17 ·
+# §H ganti mode = invalidasi SharedPivotCache (epoch basi ditolak) ·
+# §I peta kosong kedua mode identik. Murni pandas — tanpa display.
+echo "[test] menjalankan: $PY test_deviasi_mode_rows_v32350.py"
+"$PY" test_deviasi_mode_rows_v32350.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi
