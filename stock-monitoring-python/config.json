@@ -45,5 +45,27 @@
   "_comment_9901": "30. 9901 = mutasi barang tanpa nomor penerimaan, dipakai sebagai sumber IN tambahan. Filter: Nomor # Penerimaan Barang = blank, Jenis = Persediaan. Kolom: #Prime.Qty, Nama barang, Nama cabang, Tanggal.",
   "_comment_resto": "RestoHighlight = daftar code resto yang sel kolom Resto tab Deviasi GR/PCS di-highlight amber (pilih via kartu Highlight Resto tab Config; [] = tanpa highlight).",
   "SaldoSOSourceMode": "folder",
-  "SaldoSORekapFile": ""
+  "SaldoSORekapFile": "",
+  "_comment_narasi": "FollowUpNarasi = teks kolom Keterangan EXPORT Follow Up. aktif=false untuk mematikan narasi (Keterangan kembali hanya label CEK). ambang: turun_pct = % penurunan SO untuk 'turun drastis'; dev_delta_ratio/dev_delta_abs = batas perubahan deviasi signifikan; stabil_min = jumlah tanggal untuk pola stabil/konstan; max_kondisi = maksimum kondisi per baris. teks = template per kondisi; placeholder: {tgl} {tgl_awal} {tgl_akhir} {tgl_h} {so} {so_lama} {so_baru} {delta} {dev} {dev_lalu} {dev_baru} {dev_delta}; tanggal bulan lalu tampil '31 lalu'. Kondisi: naik_tanpa_kiriman, turun_tanpa_keluaran, turun_drastis, deviasi_berubah_arah, deviasi_lompatan, muncul_tanpa_sistem, so_tidak_diinput, deviasi_konstan, lanjut (sufiks pola berlanjut).",
+  "FollowUpNarasi": {
+    "aktif": true,
+    "ambang": {
+      "turun_pct": 50,
+      "dev_delta_ratio": 0.5,
+      "dev_delta_abs": 1,
+      "stabil_min": 3,
+      "max_kondisi": 2
+    },
+    "teks": {
+      "naik_tanpa_kiriman": "Hasil SO tgl {tgl} meningkat tanpa ada kiriman ({so_lama} → {so_baru}; +{delta})",
+      "turun_tanpa_keluaran": "Hasil SO tgl {tgl} turun drastis tanpa ada mutasi keluar ({so_lama} → {so_baru})",
+      "turun_drastis": "Hasil SO tgl {tgl} turun drastis ({so_lama} → {so_baru})",
+      "deviasi_berubah_arah": "Deviasi berubah arah pada tgl {tgl} (dari {dev_lalu} menjadi {dev_baru})",
+      "deviasi_lompatan": "Deviasi berubah signifikan pada tgl {tgl} (dari {dev_lalu} menjadi {dev_baru}; perubahan {dev_delta})",
+      "muncul_tanpa_sistem": "Stok fisik {so} tercatat tgl {tgl} tetapi saldo sistem 0 — periksa pencatatan sistem",
+      "so_tidak_diinput": "SO terakhir terekam tgl {tgl}; hasil SO tgl {tgl_h} belum diinput",
+      "deviasi_konstan": "Deviasi konstan {dev} sejak tgl {tgl_awal} hingga {tgl_akhir} — kemungkinan selisih tetap",
+      "lanjut": "pola masih berlanjut hingga tgl {tgl_akhir}"
+    }
+  }
 }

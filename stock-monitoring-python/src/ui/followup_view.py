@@ -34,6 +34,7 @@ from ..business.followup_engine import (
     COLUMNS,
     FollowUpEngineMixin,  # v3.23.0 — engine murni (DECOUPLING P1)
 )
+from ..business.followup_narasi import load_narasi_block  # v3.23.48
 
 # v3.23.0 — RE-EXPORT jaga-jalur-lama: nama berikut kini hidup di
 # src/business (engine murni); pemanggil lama (suite Tk, test,
@@ -848,10 +849,20 @@ class FollowUpView(FollowUpEngineMixin, tk.Frame):
             # SAMA dgn heading tabel UI ('31•'/'lalu', bukan '0'/'−1').
             # v3.23.14 — peta harga aktif diteruskan utk kolom Nominal
             # (parity jalur Qt).
+            # v3.23.48 — NARASI CERDAS + presence-blanking (parity
+            # jalur Qt): dataset pipeline (get_data = append1) +
+            # block config "FollowUpNarasi" (baca ringan langsung dari
+            # config.json — view Tk tidak memegang objek Config)
+            # diteruskan ke export. get_data tak tersedia (suite test
+            # lama) → None → export perilaku lama (back-compat).
             return self.store.export_xlsx(
                 filepath, closing_key=self._closing_so_key_cached(),
                 harga_map=self._harga_map,
-                konversi_map=self._konversi_map)
+                konversi_map=self._konversi_map,
+                append1_df=(self.get_data()
+                            if callable(getattr(self, "get_data", None))
+                            else None),
+                narasi_cfg=load_narasi_block())
 
         def done(path):
             # FIX C-06 (audit 2-c): frasa instruksi "Kolom PIC / ...
