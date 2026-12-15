@@ -1115,6 +1115,19 @@ class FollowUpStore:
           / pemanggil lama). Impor (``_cek_from_export``) membuang
           segmen narasi → roundtrip cek bersih (lihat docstring
           sana).
+
+        v3.23.49 — WINDOW BULAN INI + ANGKA SATUAN BESAR (user:
+        "keterangan tidak perlu hitung pada bulan lalu hanya perlu
+        hitung di bulan ini dari tgl 1 sampai tanggal H" + "angkanya
+        dikonversi dulu pakai satuan dari rekap selisih in ke satuan
+        besar"): narasi menganalisa HANYA tanggal 1..H bulan berjalan
+        (kunci penutupan bulan lalu dikecualikan) dan seluruh angka
+        placeholder ({so}/{so_lama}/{so_baru}/{delta}/{dev}/…) diformat
+        "N KEMASAN sisa DASAR" via ``konversi_map`` (peta konversi
+        pipeline — param lama utk Nominal, kini diteruskan ke konteks
+        narasi; None/{} → angka polos v3.23.48). Kedua perilaku HIDUP
+        di dalam NarasiExportContext — export_xlsx TANPA perubahan
+        kontrak.
         """
         from openpyxl import Workbook
         from openpyxl.styles import Alignment, Font
@@ -1171,7 +1184,8 @@ class FollowUpStore:
             try:
                 narasi_ctx = NarasiExportContext(
                     append1_df, narasi_cfg=narasi_cfg,
-                    closing_key=closing_key)
+                    closing_key=closing_key,
+                    konversi_map=konversi_map)
             except Exception as e:  # export anti-crash — fitur OFF senyap
                 _LOG.warning("konteks narasi gagal dibangun (%s) — "
                              "export lanjut perilaku lama", e)

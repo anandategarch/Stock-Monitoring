@@ -76,12 +76,38 @@ PLACEHOLDER FORMAT NILAI:
   {dev_delta}               → "+275" / "-275"
   {tgl}/{tgl_lalu}          → "12" / "31 lalu" (penutupan bulan lalu)
   {tgl_awal}/{tgl_akhir}/{tgl_h} → angka tanggal
+
+v3.23.49 — DUA permintaan user:
+(1) WINDOW BULAN INI SAJA (user: "keterangan tidak perlu hitung
+    pada bulan lalu hanya perlu hitung di bulan ini dari tgl 1
+    sampai tanggal H"): seluruh deteksi (naik/turun/arah/lompatan/
+    konstan/tanpa-sistem/SO-tidak-diinput) memakai HANYA tanggal
+    1..H bulan berjalan; kunci penutupan bulan lalu (negatif
+    −25..−31) DIKELUARKAN dari jendela analisis — perubahan yang
+    melompati batas bulan (mis. saldo penutupan → SO tgl 2) TIDAK
+    dinarasikan (ceritanya bulan lalu, bukan bulan ini). Data
+    bulan lalu tetap tampil di kolom tanggal export ("31•") —
+    hanya NARASI yang membatasi jendela.
+(2) ANGKA SATUAN BESAR (user: "angkanya dikonversi dulu pakai
+    satuan dari rekap selisih in ke satuan besar — misal 0 → 10
+    karton, atau 10 karton 5 pack"): seluruh placeholder kuantitas
+    ({so}/{so_lama}/{so_baru}/{delta}/{dev}/{dev_lalu}/{dev_baru}/
+    {dev_delta}) diformat "N KEMASAN sisa DASAR" memakai SATU
+    sumber kebenaran uraikan_ke_satuan_besar (identik dgn kolom
+    "Selisih IN (Satuan Besar)" — rasio/pemilihan kemasan/audit
+    satuan) via konversi_map pipeline (export_xlsx param lama
+    konversi_map diteruskan ke NarasiExportContext). Konversi tak
+    terverifikasi (barang tanpa peta / satuan baris ≠ dasar /
+    tanpa kemasan) → fallback JUJUR fungsi itu: nilai asli +
+    satuan yang diketahui; TANPA konversi_map → angka gaya ID
+    polos (perilaku v3.23.48 persis — back-compat pemanggil lama).
 """
 from __future__ import annotations
 
 import json
 import logging
 from pathlib import Path
+from string import Formatter
 
 import pandas as pd
 
@@ -91,11 +117,13 @@ from ..pipeline.helpers import (
     norm_nama_resto_key,
     norm_nama_resto_key_series,
 )
+from .satuan_besar import uraikan_ke_satuan_besar
 from .widgets_base import fmt_int_id
 
 __all__ = [
     "DEFAULT_AMBANG", "DEFAULT_TEKS", "NARASI_KONDISI",
-    "NarasiExportContext", "load_narasi_block", "resolve_narasi_cfg",
+    "NARASI_PLACEHOLDER", "NarasiExportContext", "load_narasi_block",
+    "resolve_narasi_cfg", "validate_narasi_teks",
 ]
 
 _LOG = logging.getLogger("stock_monitoring.followup_narasi")
@@ -129,6 +157,23 @@ NARASI_KONDISI = (
     "so_tidak_diinput",
     "deviasi_konstan",
 )
+
+# v3.23.49 — placeholder yang DIKENAL per kondisi (satu sumber
+# kebenaran utk hint UI config + validasi template user
+# validate_narasi_teks; ctx analisis() menyediakan TEPAT key ini).
+NARASI_PLACEHOLDER = {
+    "naik_tanpa_kiriman": ("tgl", "so_lama", "so_baru", "delta"),
+    "turun_tanpa_keluaran": ("tgl", "so_lama", "so_baru"),
+    "turun_drastis": ("tgl", "so_lama", "so_baru"),
+    "deviasi_berubah_arah": ("tgl", "dev_lalu", "dev_baru",
+                              "dev_delta"),
+    "deviasi_lompatan": ("tgl", "dev_lalu", "dev_baru",
+                          "dev_delta"),
+    "muncul_tanpa_sistem": ("tgl", "so"),
+    "so_tidak_diinput": ("tgl", "tgl_h"),
+    "deviasi_konstan": ("dev", "tgl_awal", "tgl_akhir"),
+    "lanjut": ("tgl_akhir",),
+}
 
 # Template default — istilah "kiriman" (bukan "IN") per permintaan
 # user; kalimat aktif + angka pembuktian supaya bisa langsung dibaca
@@ -221,6 +266,66 @@ def _tgl(v) -> str:
     except (TypeError, ValueError):
         return str(v)
     return f"{abs(t)} lalu" if t < 0 else str(t)
+
+
+# ==================== format nilai SATUAN BESAR (v3.23.49) ====================
+#
+# SATU sumber kebenaran konversi = satuan_besar.uraikan_ke_satuan_besar
+# (kolom "Selisih IN (Satuan Besar)" rekap selisih IN) — rasio/pemilihan
+# kemasan terbesar/audit satuan baris==dasar/konflik rasio dibuang:
+# identik per angka, tanpa implementasi kedua.
+
+def _fmt_qty_satuan(v, barang, satuan, kmap) -> str:
+    """Kuantitas → 'N KEMASAN sisa DASAR' (mis. '10 KARTON 478 GR',
+    '5 PCS') bila konversi TERVERIFIKASI; fallback JUJUR
+    uraikan_ke_satuan_besar (nilai asli + satuan yang DIKETAHUI —
+    satuan kosong → angka saja); TANPA kmap → angka gaya ID polos
+    _fmt_qty (perilaku v3.23.48 — back-compat pemanggil lama).
+    NaN → '0' (kontrak _fmt_qty lama); negatif → KURUNG
+    (konvensi tabel app — minus di depan hasil diberi fungsi ini
+    bila konversi aktif, ABS untuk kurung konsisten _fmt_qty)."""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return str(v)
+    if pd.isna(f):
+        return "0"
+    if not kmap:
+        return _fmt_qty(f)
+    s = uraikan_ke_satuan_besar(abs(f), barang, satuan, kmap)
+    if not s or s == "-":
+        # non-finite defensive — jangan tampil '-' di tengah kalimat
+        s = _fmt_qty(abs(f))
+    return f"({s})" if f < 0 else s
+
+
+def _fmt_dev_satuan(v, barang, satuan, kmap) -> str:
+    """Deviasi BERARAH kata + angka satuan besar: -75 → 'kekurangan
+    10 KARTON'; 0 → '0' (mirror _fmt_dev; ABS — arah kata yang
+    menyampaikan tanda, bukan minus)."""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return str(v)
+    if pd.isna(f) or abs(f) < 1e-9:
+        return "0"
+    if f > 0:
+        return f"surplus {_fmt_qty_satuan(f, barang, satuan, kmap)}"
+    return f"kekurangan {_fmt_qty_satuan(-f, barang, satuan, kmap)}"
+
+
+def _fmt_delta_satuan(v, barang, satuan, kmap) -> str:
+    """Perubahan bertanda ASCII + angka satuan besar:
+    '+10 KARTON 478 GR' / '-5 PCS' (mirror _fmt_delta)."""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return str(v)
+    if pd.isna(f):
+        return "0"
+    sign = "+" if f >= 0 else "-"
+    q = _fmt_qty_satuan(abs(f), barang, satuan, kmap)
+    return f"{sign}{q}"
 
 
 def _falsy_num(v) -> bool:
@@ -320,6 +425,50 @@ def load_narasi_block(config_path=None) -> dict:
     return blk if isinstance(blk, dict) else {}
 
 
+# ==================== validasi template user (v3.23.49) ====================
+
+def validate_narasi_teks(teks_map) -> list[str]:
+    """Validasi template teks user SEBELUM disimpan dari UI config
+    (kata-kata bebas, tapi placeholder harus dikenal supaya export
+    tidak senyap jatuh ke fallback default). Return list pesan
+    masalah (Bahasa Indonesia, siap tampil); [] = seluruh template
+    sah.
+
+    Cek: kondisi tak dikenal · template bukan string/kosong ·
+    kurung kurawal { } tak seimbang · placeholder di luar daftar
+    NARASI_PLACEHOLDER[kondisi] (satu sumber kebenaran). Template
+    LECIH KETAT diterima — placeholder dikenal sudah menjamin
+    format() berhasil di export; teks sisanya bebas user."""
+    if not isinstance(teks_map, dict):
+        return ["'teks' harus objek {kondisi: template}"]
+    problems: list[str] = []
+    for k, tpl in teks_map.items():
+        if k not in NARASI_PLACEHOLDER:
+            problems.append(
+                f"kondisi '{k}' tidak dikenal (yang tersedia: "
+                + ", ".join(NARASI_PLACEHOLDER) + ")")
+            continue
+        if not isinstance(tpl, str) or not tpl.strip():
+            problems.append(
+                f"'{k}': template kosong — kosongkan tombol "
+                "'Kembalikan Default' atau isi teks")
+            continue
+        try:
+            fields = sorted({fname for _, fname, _, _ in
+                             Formatter().parse(tpl) if fname})
+        except ValueError:
+            problems.append(
+                f"'{k}': kurung kurawal {{ }} tidak seimbang")
+            continue
+        known = set(NARASI_PLACEHOLDER[k])
+        bad = [f for f in fields if f not in known]
+        if bad:
+            problems.append(
+                f"'{k}': placeholder {' '.join(bad)} tidak dikenal — "
+                f"yang tersedia: {', '.join(sorted(known))}")
+    return problems
+
+
 # ==================== agregat append1 per (pasangan, satuan) ====================
 
 def _agg_pair_satuan(sub: pd.DataFrame, jenis: str) -> dict:
@@ -365,7 +514,8 @@ class NarasiExportContext:
     """
 
     def __init__(self, append1_df, narasi_cfg=None,
-                 closing_key: int | None = None):
+                 closing_key: int | None = None,
+                 konversi_map: dict | None = None):
         need = {"Nama Barang", "NAMA RESTO", "Tanggal", "JENIS",
                 "NILAI"}
         cols = set(getattr(append1_df, "columns", []))
@@ -375,6 +525,11 @@ class NarasiExportContext:
                              f"(butuh: {sorted(need)})")
         self.cfg = resolve_narasi_cfg(narasi_cfg)
         self.closing_key = closing_key
+        # v3.23.49 — peta konversi satuan (audit_result['konversi_map']
+        # pipeline — SAMU dgn kolom Selisih IN Satuan Besar) utk format
+        # angka narasi "N KEMASAN sisa DASAR"; None/{} → angka polos
+        # gaya ID (back-compat pemanggil lama persis v3.23.48).
+        self.kmap = konversi_map or None
         _jenis = ("1.SO", "2.SALDO AKHIR", "3.DEVIASI", "4.IN",
                   "8.BARANG KELUAR", "9.ACR")
         _jn = append1_df["JENIS"].astype(str).str.strip()
@@ -452,6 +607,19 @@ class NarasiExportContext:
             return empty          # tanpa riwayat 1.SO — tak ada cerita
 
         amb = self.cfg["ambang"]
+        # v3.23.49 — format angka SATUAN BESAR: satu sumber kebenaran
+        # uraikan_ke_satuan_besar (kolom Selisih IN Satuan Besar) via
+        # helper _fmt_qty_satuan/_fmt_dev_satuan/_fmt_delta_satuan;
+        # barang mentah snapshot (normalisasi di dalam fungsi —
+        # idempotent) + satuan baris + kmap ctx.
+        _braw = str(snap.get("barang", "") or "")
+        _km = self.kmap
+        def _qs(v):
+            return _fmt_qty_satuan(v, _braw, s, _km)
+        def _dv(v):
+            return _fmt_dev_satuan(v, _braw, s, _km)
+        def _dl(v):
+            return _fmt_delta_satuan(v, _braw, s, _km)
         h_raw = snap.get("h")
         try:
             h_int = (round(float(h_raw))
@@ -466,8 +634,17 @@ class NarasiExportContext:
         if h_ref is None:
             _pos = [t for t in keys if t >= 1.0]
             h_ref = (int(max(_pos)) if _pos else None)
+        # v3.23.49 — WINDOW BULAN INI SAJA (user: "keterangan tidak
+        # perlu hitung pada bulan lalu hanya perlu hitung di bulan ini
+        # dari tgl 1 sampai tanggal H"): tanggal bulan lalu (kunci
+        # penutupan negatif −25..−31) DIKELUARKAN dari jendela —
+        # perubahan yang melompati batas bulan (penutupan → SO tgl
+        # awal bulan) TIDAK dinarasikan. Pasangan tanpa satu pun baris
+        # 1.SO bulan ini → jendela kosong → tanpa kondisi (jujur:
+        # cerita bulan ini tak bisa diceritakan dari data bulan lalu).
         keys_le_h = [t for t in keys
-                     if h_ref is None or t <= float(h_ref)]
+                     if t >= 1.0
+                     and (h_ref is None or t <= float(h_ref))]
 
         trig: dict[str, dict] = {}   # key → ctx (≤1 per kondisi)
 
@@ -501,17 +678,17 @@ class NarasiExportContext:
         if rise is not None:
             t0, t1, v0, v1 = rise
             trig["naik_tanpa_kiriman"] = {
-                "tgl": _tgl(t1), "so_lama": _fmt_qty(v0),
-                "so_baru": _fmt_qty(v1),
-                "delta": _fmt_qty(v1 - v0)}
+                "tgl": _tgl(t1), "so_lama": _qs(v0),
+                "so_baru": _qs(v1),
+                "delta": _qs(v1 - v0)}
             lanjut_key = ("naik_tanpa_kiriman", t1, v1)
         if drop is not None:
             t0, t1, v0, v1, keluar = drop
             key = ("turun_tanpa_keluaran" if keluar <= 1e-9
                    else "turun_drastis")
             trig.setdefault(key, {
-                "tgl": _tgl(t1), "so_lama": _fmt_qty(v0),
-                "so_baru": _fmt_qty(v1)})
+                "tgl": _tgl(t1), "so_lama": _qs(v0),
+                "so_baru": _qs(v1)})
             if lanjut_key is None:
                 lanjut_key = (key, t1, v1)
 
@@ -527,7 +704,9 @@ class NarasiExportContext:
             if keys_le_h[idx] > t1:
                 lanjut_tgl = _tgl(keys_le_h[idx])
 
-        # ---- seri deviasi: baris 3.DEVIASI bila ada, else SO − SA
+        # ---- seri deviasi: baris 3.DEVIASI bila ada, else SO − SA.
+        # v3.23.49 — window BULAN INI juga di seri deviasi (kunci
+        # penutupan bulan lalu dikecualikan — kontrak user).
         dev_s = self._series("dev_map", r, b, s)
         if not dev_s:
             sa_s = self._series("sa_map", r, b, s)
@@ -535,7 +714,8 @@ class NarasiExportContext:
                      for t in so_s if t in sa_s}
         devkeys = sorted(dev_s.keys())
         devkeys = [t for t in devkeys
-                   if h_ref is None or t <= float(h_ref)]
+                   if t >= 1.0
+                   and (h_ref is None or t <= float(h_ref))]
 
         # ---- C4 berubah arah + C5 lompatan (kejadian PERTAMA)
         for i in range(1, len(devkeys)):
@@ -546,24 +726,27 @@ class NarasiExportContext:
             if (d0 * d1 < 0 and abs(d1) >= amb["dev_delta_abs"]
                     and "deviasi_berubah_arah" not in trig):
                 trig["deviasi_berubah_arah"] = {
-                    "tgl": _tgl(t1), "dev_lalu": _fmt_dev(d0),
-                    "dev_baru": _fmt_dev(d1),
-                    "dev_delta": _fmt_delta(d1 - d0)}
+                    "tgl": _tgl(t1), "dev_lalu": _dv(d0),
+                    "dev_baru": _dv(d1),
+                    "dev_delta": _dl(d1 - d0)}
             cut = max(amb["dev_delta_ratio"] * abs(d0),
                       amb["dev_delta_abs"])
             if (abs(d1 - d0) > cut
                     and "deviasi_lompatan" not in trig):
                 trig["deviasi_lompatan"] = {
-                    "tgl": _tgl(t1), "dev_lalu": _fmt_dev(d0),
-                    "dev_baru": _fmt_dev(d1),
-                    "dev_delta": _fmt_delta(d1 - d0)}
+                    "tgl": _tgl(t1), "dev_lalu": _dv(d0),
+                    "dev_baru": _dv(d1),
+                    "dev_delta": _dl(d1 - d0)}
             if ("deviasi_berubah_arah" in trig
                     and "deviasi_lompatan" in trig):
                 break
 
-        # ---- C6 muncul_tanpa_sistem (tanggal acuan ≤ H)
+        # ---- C6 muncul_tanpa_sistem (tanggal acuan ≤ H; tanggal
+        # acuan = H snapshot bila TERCATAT di bulan ini, else tanggal
+        # 1.SO terakhir bulan ini — kunci bulan lalu dikecualikan).
         t_ref = (float(h_int) if (h_int is not None
-                                  and float(h_int) in so_s)
+                                  and float(h_int) in so_s
+                                  and h_int >= 1)
                  else (max(keys_le_h) if keys_le_h else None))
         if t_ref is not None:
             sa_s = self._series("sa_map", r, b, s)
@@ -571,7 +754,7 @@ class NarasiExportContext:
             if (v_ref > 1e-9 and _falsy_num(snap.get("sistem"))
                     and abs(sa_s.get(float(t_ref), 1.0)) < 1e-9):
                 trig["muncul_tanpa_sistem"] = {
-                    "tgl": _tgl(t_ref), "so": _fmt_qty(v_ref)}
+                    "tgl": _tgl(t_ref), "so": _qs(v_ref)}
 
         # ---- C7 so_tidak_diinput: SO berhenti SEBELUM tanggal
         # acuan, sementara rekap GLOBAL masih ber-SO di tanggal itu.
@@ -606,7 +789,7 @@ class NarasiExportContext:
             if best is not None and (best[1] - best[0] + 1) \
                     >= amb["stabil_min"]:
                 trig["deviasi_konstan"] = {
-                    "dev": _fmt_dev(dev_s[devkeys[best[0]]]),
+                    "dev": _dv(dev_s[devkeys[best[0]]]),
                     "tgl_awal": _tgl(devkeys[best[0]]),
                     "tgl_akhir": _tgl(devkeys[best[1]])}
 

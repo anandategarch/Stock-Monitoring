@@ -689,11 +689,16 @@ def section_d(app, pump, tmpdir: Path) -> None:
               cv._config_dirty() is False)
 
         # D4 — field AUTOSAVE (kategori manual) TIDAK dianggap dirty
+        # v3.23.49 — kontrak diperluas: komponen "narasi" (kartu
+        # Narasi Export Follow Up — field menunggu 💾 Terapkan &
+        # Simpan, pola resto_hl) kini ikut dirty-tracking; intent D4
+        # tetap: autosave kategori TIDAK masuk snapshot.
         state_keys = set(cv._config_form_state().keys())
         check("D4: snapshot dirty HANYA field form (autosave kategori "
               "tak masuk)", state_keys == {
                   "root", "dev", "jumlah", "saldo_mode",
-                  "saldo_file", "resto_hl"}, f"keys={state_keys}")
+                  "saldo_file", "resto_hl", "narasi"},
+              f"keys={state_keys}")
         ok_saved = cv._kategori_manual_save({"ZZUX45": "KATTEST"})
         pump(10)
         check("D4b: mutasi kategori manual tersimpan KE FILE (autosave)",
