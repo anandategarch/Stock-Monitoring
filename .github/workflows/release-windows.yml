@@ -166,6 +166,7 @@ jobs:
             test_deep_audit_v32346.py \
             test_naik_drastis_v32347.py \
             test_followup_narasi_v32348.py \
+            test_followup_narasi_v32349.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -467,6 +468,23 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: |
           .venv/bin/python -u test_followup_narasi_v32348.py
+
+      # v3.23.49 — GERBANGKAN test_followup_narasi_v32349.py (pola
+      # FIX-F v3.23.36): NARASI 3 LANJUTAN — WINDOW BULAN INI (tgl
+      # 1..H; anomali "tgl 30 lalu"/"tgl 26 lalu" bukti user tidak
+      # dinarasikan; lompatan batas bulan dikecualikan) + ANGKA SATUAN
+      # BESAR (uraikan_ke_satuan_besar — identik kolom Selisih IN
+      # Satuan Besar; user case 0→10.478 & 11.889→5.650; tanpa kmap →
+      # polos back-compat) + KARTU UI CONFIG Qt (aktif/ambang/teks +
+      # Terapkan & Simpan live-apply + validasi placeholder ditolak +
+      # baseline per-komponen). §D offscreen; §A-§C murni pandas.
+      - name: 'Regression NARASI v3.23.49 (window bulan ini tgl 1..H + angka satuan besar rekap selisih IN + kartu UI config FollowUpNarasi + validasi placeholder — pandas + Qt offscreen)'
+        timeout-minutes: 10
+        env:
+          PYTHONUNBUFFERED: "1"
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          .venv/bin/python -u test_followup_narasi_v32349.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

@@ -233,6 +233,20 @@ echo "[test] menjalankan: $PY test_naik_drastis_v32347.py"
 # §I helper format. Murni pandas + openpyxl — tanpa display.
 echo "[test] menjalankan: $PY test_followup_narasi_v32348.py"
 "$PY" test_followup_narasi_v32348.py || _rc=$?
+# v3.23.49 — NARASI 3 LANJUTAN (window bulan ini + angka satuan besar
+# + kartu UI config): §A WINDOW BULAN INI (anomali "tgl 30 lalu"/
+# "tgl 26 lalu" bukti user TIDAK dinarasikan; lompatan batas bulan
+# dikecualikan; pasangan hanya-bulan-lalu tanpa narasi; naik/turun/
+# konstan/SO-tidak-diinput dlm bulan ini tetap terpicu) · §B ANGKA
+# SATUAN BESAR (uraikan_ke_satuan_besar satu sumber kebenaran; N
+# KEMASAN sisa DASAR; konflik rasio dibuang; tanpa kmap → polos
+# back-compat; user case 0→10.478 & 11.889→5.650; NARASI_PLACEHOLDER
+# + validate_narasi_teks) · §C export integration (kmap → Keterangan
+# satuan besar; window end-to-end; roundtrip impor; presence tetap) ·
+# §D KARTU UI CONFIG Qt offscreen (load/apply/live-apply/validasi
+# ditolak/baseline per-komponen/Kembalikan Default). Offscreen utk §D.
+echo "[test] menjalankan: $PY test_followup_narasi_v32349.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_followup_narasi_v32349.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

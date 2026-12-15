@@ -14,6 +14,14 @@ v3.22.1 — PARITY PENUH fitur Config Tk (deep-audit finalisasi):
   kategori_seen.json (penanda BARU per-run).
 - Info Config (read-only, tanpa key KategoriManual).
 
+v3.23.49 — KARTU NARASI EXPORT FOLLOW UP (user: "ini tampilkan di
+ui config dong biar aku bisa edit dari situ"): edit aktif/ambang/
+teks template block config 'FollowUpNarasi' + 💾 Terapkan & Simpan
+(atomic write + LIVE-APPLY ctx.config — export berikutnya langsung
+pakai teks baru, tanpa restart) + ↺ Kembalikan Default + validasi
+placeholder (validate_narasi_teks — satu sumber kebenaran modul
+business) + field ikut dirty-tracking Reload Config (pola resto).
+
 Logika murni = src/ui/kategori_manual.py (SATU sumber kebenaran —
 dipakai bersama UI Tk; hasil data identik, tanpa implementasi kedua).
 """
@@ -41,6 +49,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+# v3.23.49 — kartu NARASI EXPORT FOLLOW UP: satu sumber kebenaran
+# kontrak/validasi/merge = src.business.followup_narasi (dipakai
+# bersama export — tanpa implementasi kedua).
+from src.business.followup_narasi import (
+    DEFAULT_AMBANG,
+    DEFAULT_TEKS,
+    NARASI_PLACEHOLDER,
+    resolve_narasi_cfg,
+    validate_narasi_teks,
+)
 from src.ui import kategori_manual as _katman
 
 from ..icons import make_qicon
@@ -66,6 +84,20 @@ _LOG = logging.getLogger("stock_monitoring.ui_qt.config")
 # weekly/saldo/status).
 _KAT_COLS = ["Nama Barang", "Kategori 42.17", "Kategori (app)",
              "Di Deviasi Weekly", "Saldo", "Status"]
+
+# Label ramah kondisi narasi (urut NARASI_PLACEHOLDER; kunci = key
+# config 'FollowUpNarasi.teks' — JANGAN diterjemahkan kuncinya).
+_NARASI_LABEL = {
+    "naik_tanpa_kiriman": "Naik tanpa kiriman",
+    "turun_tanpa_keluaran": "Turun tanpa mutasi keluar",
+    "turun_drastis": "Turun drastis (ada mutasi keluar)",
+    "deviasi_berubah_arah": "Deviasi berubah arah",
+    "deviasi_lompatan": "Deviasi berubah signifikan",
+    "muncul_tanpa_sistem": "Stok fisik tanpa saldo sistem",
+    "so_tidak_diinput": "SO berhenti diinput",
+    "deviasi_konstan": "Deviasi konstan (selisih tetap)",
+    "lanjut": "Sufiks pola berlanjut",
+}
 
 
 class _KategoriDialog(QDialog):
@@ -219,6 +251,12 @@ class ConfigViewQt(QWidget):
         # pcs" — pilihan resto → sel kolom Resto tab 📦/🧩 bg amber
         # (resto_khusus_cells engine), persist config.json 'RestoHighlight'.
         root_v.addWidget(self._build_resto_highlight_card())
+
+        # --- Narasi Export Follow Up (v3.23.49) ------------------------
+        # user: "ini tampilkan di ui config dong biar aku bisa edit
+        # dari situ" — kartu edit block config 'FollowUpNarasi'
+        # (aktif/ambang/teks template per kondisi) + Terapkan & Simpan.
+        root_v.addWidget(self._build_narasi_card())
 
         # --- Identifikasi Kategori Manual (v3.22.1 — parity Tk) ----
         root_v.addWidget(self._build_kategori_card(), 1)
@@ -1128,6 +1166,260 @@ class ConfigViewQt(QWidget):
             if vals else "Aktif: — (tanpa highlight)")
 
     # ------------------------------------------------------------
+    # v3.23.49 — NARASI EXPORT FOLLOW UP (user: "ini tampilkan di ui
+    # config dong biar aku bisa edit dari situ"): kartu edit config
+    # 'FollowUpNarasi' (aktif/ambang/teks template per kondisi).
+    # Persist = config.json key itu (atomic write pola resto highlight);
+    # LIVE-APPLY = ctx.config.FollowUpNarasi diperbarui in-memory →
+    # export follow up BERIKUTNYA langsung memakai teks baru (view Qt
+    # membaca ctx.config saat export — tanpa restart app).
+    # ------------------------------------------------------------
+    def _build_narasi_card(self) -> QWidget:
+        from PySide6.QtWidgets import (
+            QCheckBox,
+            QDoubleSpinBox,
+            QFormLayout,
+            QGridLayout,
+        )
+
+        c = Card()
+        lay = c._lay
+        lay.addWidget(icon_header(
+            "Narasi Export Follow Up — kolom Keterangan", "edit",
+            tooltip="Teks otomatis kolom Keterangan EXPORT Follow Up "
+                    "(config.json key 'FollowUpNarasi')"))
+        desc = QLabel(
+            "Kolom Keterangan EXPORT Follow Up memuat narasi otomatis "
+            "(anomali apa, terjadi kapan, pola perubahan stok, apa yang "
+            "perlu dicek). Hitungan HANYA bulan ini (tgl 1 s.d. tanggal "
+            "H) dan angka otomatis dikonversi ke SATUAN BESAR (mis. "
+            "'10 KARTON 478 GR') bila data konversi pipeline tersedia "
+            "— sama seperti kolom 'Selisih IN (Satuan Besar)'. Edit "
+            "kata-kata tiap kondisi di bawah; placeholder seperti {tgl} "
+            "terisi otomatis saat export. Tersimpan di config.json key "
+            "'FollowUpNarasi' — berlaku pada export berikutnya "
+            "(tanpa re-run pipeline).")
+        desc.setObjectName("hint")
+        desc.setWordWrap(True)
+        lay.addWidget(desc)
+
+        self._chk_narasi_aktif = QCheckBox(
+            "Narasi AKTIF — Keterangan export = label CEK + penjelasan "
+            "anomali (matikan = Keterangan kembali hanya label CEK)")
+        self._chk_narasi_aktif.setToolTip(
+            "aktif = false di config.json — presence-blanking kolom "
+            "tanggal export TETAP jalan (kejujuran data terpisah dari "
+            "narasi).")
+        lay.addWidget(self._chk_narasi_aktif)
+
+        # --- ambang (grid label-atas field-bawah, satu baris ramping) ---
+        amb_box = QWidget()
+        g = QGridLayout(amb_box)
+        g.setContentsMargins(0, 0, 0, 0)
+        g.setHorizontalSpacing(12)
+        g.setVerticalSpacing(2)
+
+        def _amb(col: int, judul: str, tip: str, dspin: bool,
+                 lo: float, hi: float, dec: int, step: float,
+                 val: float) -> None:
+            lbl = QLabel(judul)
+            lbl.setObjectName("hint")
+            lbl.setToolTip(tip)
+            g.addWidget(lbl, 0, col)
+            if dspin:
+                sp = QDoubleSpinBox()
+                sp.setDecimals(dec)
+                sp.setSingleStep(step)
+            else:
+                sp = QSpinBox()
+            sp.setRange(int(lo), int(hi))
+            sp.setValue(val)
+            sp.setToolTip(tip)
+            g.addWidget(sp, 1, col)
+            self._narasi_amb_widgets.append(sp)
+
+        self._narasi_amb_widgets: list = []
+        _amb(0, "Turun drastis > (%)", "turun_pct — penurunan SO "
+             "melebihi persentase ini (dari SO terekam sebelumnya) "
+             "dilaporkan 'turun'.", True, 0.0, 10000.0, 1, 5.0,
+             DEFAULT_AMBANG["turun_pct"])
+        _amb(1, "Rasio Δ deviasi ×", "dev_delta_ratio — perubahan "
+             "deviasi signifikan bila > rasio×|deviasi sebelumnya| "
+             "(pola stabil besar).", True, 0.0, 100.0, 2, 0.05,
+             DEFAULT_AMBANG["dev_delta_ratio"])
+        _amb(2, "Min Δ deviasi", "dev_delta_abs — lantai perubahan "
+             "deviasi signifikan bila rasio pola kecil (anti noise).",
+             True, 0.0, 1e9, 1, 1.0, DEFAULT_AMBANG["dev_delta_abs"])
+        _amb(3, "Min pola stabil (tgl)", "stabil_min — jumlah tanggal "
+             "minimal deviasi identik ≠ 0 utk 'Deviasi konstan'.",
+             False, 1, 365, 0, 1.0, DEFAULT_AMBANG["stabil_min"])
+        _amb(4, "Maks kondisi / baris", "max_kondisi — batas kondisi "
+             "yang ditulis per baris Keterangan (urut prioritas).",
+             False, 1, 8, 0, 1.0, DEFAULT_AMBANG["max_kondisi"])
+        lay.addWidget(amb_box)
+
+        # --- teks template per kondisi (form label : field) -----------
+        teks_box = QWidget()
+        f = QFormLayout(teks_box)
+        f.setContentsMargins(0, 0, 0, 0)
+        f.setHorizontalSpacing(10)
+        f.setVerticalSpacing(4)
+        self._ed_narasi_teks: dict[str, QLineEdit] = {}
+        for k in NARASI_PLACEHOLDER:
+            ed = QLineEdit()
+            ed.setText(DEFAULT_TEKS.get(k, ""))
+            ed.setClearButtonEnabled(True)
+            ph = ", ".join("{" + p + "}" for p in NARASI_PLACEHOLDER[k])
+            ed.setPlaceholderText(f"Placeholder: {ph}")
+            ed.setToolTip(
+                f"Template kondisi '{k}'. Placeholder yang tersedia: "
+                f"{ph}. Kosong → pakai default bawaan. Contoh angka "
+                "otomatis satuan besar: '10 KARTON 478 GR'.")
+            lbl = QLabel(_NARASI_LABEL.get(k, k))
+            lbl.setToolTip(ed.toolTip())
+            f.addRow(lbl, ed)
+            self._ed_narasi_teks[k] = ed
+        lay.addWidget(teks_box)
+
+        # --- tombol + label status --------------------------------------
+        row = QHBoxLayout()
+        b_default = QPushButton("↺ Kembalikan Default")
+        b_default.setToolTip(
+            "Isi ulang form dgn teks & ambang BAWAAN (belum disimpan — "
+            "tekan 'Terapkan & Simpan' utk menulis ke config.json).")
+        b_default.clicked.connect(self._narasi_default)
+        row.addWidget(b_default)
+        row.addStretch(1)
+        b_apply = QPushButton("💾 Terapkan & Simpan")
+        b_apply.setObjectName("accent")
+        b_apply.setToolTip(
+            "Validasi template → simpan ke config.json key "
+            "'FollowUpNarasi' + langsung dipakai EXPORT follow up "
+            "berikutnya (tanpa restart / re-run pipeline).")
+        b_apply.clicked.connect(self._narasi_apply)
+        row.addWidget(b_apply)
+        lay.addLayout(row)
+
+        self._lbl_narasi = QLabel("Aktif: —")
+        self._lbl_narasi.setObjectName("hint")
+        self._lbl_narasi.setWordWrap(True)
+        lay.addWidget(self._lbl_narasi)
+        return c
+
+    def _narasi_form_state(self) -> dict:
+        """Snapshot nilai SEMUA field narasi (dirty tracking — pola
+        resto_hl: pengeditan teks SEBELUM tombol Terapkan & Simpan
+        adalah perubahan menunggu; reload harus mengonfirmasinya)."""
+        w = self._narasi_amb_widgets
+        return {
+            "aktif": self._chk_narasi_aktif.isChecked(),
+            "ambang": {
+                "turun_pct": round(float(w[0].value()), 4),
+                "dev_delta_ratio": round(float(w[1].value()), 4),
+                "dev_delta_abs": round(float(w[2].value()), 4),
+                "stabil_min": int(w[3].value()),
+                "max_kondisi": int(w[4].value()),
+            },
+            "teks": {k: ed.text().strip()
+                     for k, ed in self._ed_narasi_teks.items()},
+        }
+
+    def _narasi_fill(self, cfg_res: dict) -> None:
+        """Isi widget dari hasil resolve_narasi_cfg (VALIDATE-THEN-APPLY
+        pola _load_current: hanya nilai tervalidasi yang menyentuh
+        widget)."""
+        self._chk_narasi_aktif.setChecked(bool(cfg_res.get("aktif")))
+        w = self._narasi_amb_widgets
+        amb = cfg_res.get("ambang", {})
+        w[0].setValue(float(amb.get("turun_pct",
+                                    DEFAULT_AMBANG["turun_pct"])))
+        w[1].setValue(float(amb.get("dev_delta_ratio",
+                                    DEFAULT_AMBANG["dev_delta_ratio"])))
+        w[2].setValue(float(amb.get("dev_delta_abs",
+                                    DEFAULT_AMBANG["dev_delta_abs"])))
+        w[3].setValue(int(amb.get("stabil_min",
+                                  DEFAULT_AMBANG["stabil_min"])))
+        w[4].setValue(int(amb.get("max_kondisi",
+                                  DEFAULT_AMBANG["max_kondisi"])))
+        teks = cfg_res.get("teks", {})
+        for k, ed in self._ed_narasi_teks.items():
+            v = teks.get(k, DEFAULT_TEKS.get(k, ""))
+            ed.setText(v if isinstance(v, str) else "")
+        self._refresh_narasi_label()
+
+    def _refresh_narasi_label(self) -> None:
+        st = self._narasi_form_state()
+        n_custom = sum(1 for k, t in st["teks"].items()
+                       if t and t != DEFAULT_TEKS.get(k, ""))
+        self._lbl_narasi.setText(
+            ("AKTIF" if st["aktif"] else "NONAKTIF — Keterangan "
+             "kembali hanya label CEK")
+            + f" · {n_custom} teks custom"
+            + ("" if n_custom else " (semua default)")
+            + " · hitungan bulan ini tgl 1..H · angka satuan besar")
+
+    def _narasi_default(self) -> None:
+        """Isi ulang form dgn nilai BAWAAN (belum menyimpan — user
+        tetap menekan Terapkan & Simpan; pola non-destruktif)."""
+        self._narasi_fill({"aktif": True, "ambang": dict(DEFAULT_AMBANG),
+                           "teks": dict(DEFAULT_TEKS)})
+        self.ctx.set_status(
+            "Form narasi dikembalikan ke default BAWAAN — tekan "
+            "'💾 Terapkan & Simpan' utk menyimpan", "info")
+
+    def _narasi_apply(self) -> None:
+        """Validasi → simpan config.json 'FollowUpNarasi' (atomic
+        write) + LIVE-APPLY ctx.config.FollowUpNarasi (export follow
+        up BERIKUTNYA memakai teks baru — tanpa restart; mirror pola
+        _apply_resto_highlight + baseline dirty per-field v3.23.46)."""
+        raw = self._narasi_form_state()
+        probs = validate_narasi_teks(raw["teks"])
+        if probs:
+            warn_box(
+                self, "Narasi Follow Up",
+                "Template belum valid — config TIDAK disimpan:\n\n"
+                + "\n".join(f"• {p}" for p in probs)
+                + "\n\nPerbaiki placeholder/kata-kata lalu tekan "
+                "Terapkan & Simpan lagi.")
+            return
+        resolved = resolve_narasi_cfg(raw)
+        try:
+            with open(config_path(), encoding="utf-8") as fh:
+                cfg = json.load(fh)
+            cfg["FollowUpNarasi"] = resolved
+            tmp = config_path().with_suffix(".json.tmp")
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(cfg, fh, ensure_ascii=False, indent=2)
+            tmp.replace(config_path())
+        except Exception as e:
+            warn_box(self, "Narasi Follow Up",
+                     f"Gagal menyimpan config.json: {e}")
+            return
+        # LIVE-APPLY in-memory (export berikutnya tanpa restart) —
+        # ctx.config None (config invalid saat startup) → file tetap
+        # tersimpan; live-apply dilewati (jalur sudah bermasalah).
+        if getattr(self.ctx, "config", None) is not None:
+            self.ctx.config.FollowUpNarasi = resolved
+        # v3.23.46 P2 — perbarui HANYA komponen narasi baseline dirty
+        # (snapshot penuh akan mengunci edit field lain sebagai
+        # 'bersih' senyap — mirror _apply_resto_highlight).
+        base = getattr(self, "_cfg_clean", None)
+        if base is not None:
+            base["narasi"] = self._narasi_form_state()
+        self._refresh_narasi_label()
+        n_custom = sum(1 for k, t in resolved["teks"].items()
+                       if t != DEFAULT_TEKS.get(k, ""))
+        self.ctx.log(
+            "[NARASI FOLLOW UP] config tersimpan & diterapkan — "
+            + ("AKTIF" if resolved["aktif"] else "NONAKTIF")
+            + f", {n_custom} teks custom, "
+            f"maks {resolved['ambang']['max_kondisi']} kondisi/baris")
+        self.ctx.set_status(
+            "✓ Narasi Follow Up tersimpan — export follow up "
+            "berikutnya memakai pengaturan baru", "done")
+
+
+    # ------------------------------------------------------------
     # v3.23.45 — AUDIT UX DEEP FIX P4: perlindungan perubahan config
     # yang BELUM DISIMPAN saat Reload Config (master-prompt §5)
     # ------------------------------------------------------------
@@ -1142,6 +1434,10 @@ class ConfigViewQt(QWidget):
           ditekan, tapi pengeditan TEKS sebelum tombol itu ditekan
           adalah perubahan menunggu; reload MENGABAIKANNYA → ikut
           dihitung dirty.
+        • Menunggu 💾 Terapkan & Simpan (kartu Narasi Export Follow
+          Up, v3.23.49): seluruh field FollowUpNarasi — pengeditan
+          teks/ambang/aktif sebelum tombol ditekan ikut dihitung
+          dirty (reload membuangnya bila tak dikonfirmasi).
         • BUKAN dirty: mutasi kategori manual (✏️/🗑/🎯 tersimpan
           KE FILE saat aksinya — autosave disengaja) dan seluruh
         key lain di config.json (tidak dikelola form ini).
@@ -1157,6 +1453,7 @@ class ConfigViewQt(QWidget):
             "saldo_mode": self._saldo_source_mode(),
             "saldo_file": self._ed_saldo_file.text().strip(),
             "resto_hl": ", ".join(self._resto_hl_values()),
+            "narasi": self._narasi_form_state(),
         }
 
     def _snapshot_form_clean(self) -> None:
@@ -1257,6 +1554,14 @@ class ConfigViewQt(QWidget):
             v_resto = ([str(x) for x in v_resto_raw
                         if isinstance(x, str)]
                        if isinstance(v_resto_raw, list) else None)
+            # v3.23.49 — narasi: resolve (merge default + validasi
+            # tipe ramah) SEBELUM menyentuh widget — nilai buruk di
+            # config.json tampil sbg nilai EFEKTIF (default), form
+            # tak pernah crash; teks kosong → default utk key itu.
+            _nar_raw = cfg.get("FollowUpNarasi", {})
+            if not isinstance(_nar_raw, dict):
+                _nar_raw = {}
+            v_narasi = resolve_narasi_cfg(_nar_raw)
         except Exception as e:
             warn_box(self, "Config", f"config.json tidak valid: {e} — "
                      "form TIDAK diubah.")
@@ -1283,6 +1588,10 @@ class ConfigViewQt(QWidget):
             self._ed_resto_hl.setText(", ".join(v_resto))
             self.ctx.shared_resto_highlight.set(v_resto)
         self._refresh_resto_hl_label()
+        # v3.23.49 — kartu Narasi Export Follow Up: isi dari nilai
+        # EFEKTIF (resolve_narasi_cfg) — user mengedit config.json
+        # manual lalu ↻ Reload Config melihat nilai baru LANGSUNG.
+        self._narasi_fill(v_narasi)
         # v3.23.45 — reload sukses → status dirty kembali BERSIH
         self._snapshot_form_clean()
         rows = []
