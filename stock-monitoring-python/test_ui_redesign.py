@@ -1412,15 +1412,18 @@ def main():
               "tetap internal via CEK)",
               v[gr_idx["Dev. Bulan Lalu"]] == "-",
               f"got {v[gr_idx['Dev. Bulan Lalu']]!r}")
-        check("(v3.9.6/v3.11.8/v3.11.11) CEK = 'ACR to BOM' (kondisi "
-              "ke-5, |100| > 24 — kolom terhapus, hitungan internal "
-              "v3.9.18 tetap) · v3.11.11 disinkron: H default kini "
-              "SNAP(SO 30)=25 → COM(25) = SO(24)200 + IN(25)100 − "
-              "SO(25)200 = +100 > median → segmen 'COM Tinggi (+100,0)' "
-              "(v3.11.10 H=30: COM(30)=−3 → 'COM Rendah (−3,0)') "
-              "+ v3.11.27 prefiks 'Rank N · ' dikupas utk asersi label",
+        # v3.23.47 — analisa COM Tinggi/Rendah DIHAPUS TOTAL dari teks
+        # CEK (user: "hapus analisa Com tinggi atau Com rendah"): segmen
+        # 'COM Tinggi (+100,0)' (v3.11.11: COM(25) = SO(24)200 +
+        # IN(25)100 − SO(25)200) tak lagi dihasilkan — label kanonik
+        # 'ACR to BOM' tetap utuh.
+        check("(v3.9.6/v3.11.8/v3.11.11/v3.23.47) CEK = 'ACR to BOM' "
+              "SAJA (kondisi ke-5, |100| > 24 — kolom terhapus, hitungan "
+              "internal v3.9.18 tetap; v3.23.47 — TANPA segmen 'COM "
+              "Tinggi' lagi) + v3.11.27 prefiks 'Rank N · ' dikupas utk "
+              "asersi label",
               _strip_rank_prefix(v[gr_idx["CEK"]])
-              == "ACR to BOM · COM Tinggi (+100,0)",
+              == "ACR to BOM",
               f"got {v[gr_idx['CEK']]!r}")
     # tag cek_acr di baris BARANG ACR
     acr_tags = None
@@ -7188,11 +7191,11 @@ def main():
           _cek33(_dv38a, "BEDA-TGL-BK") ==
           "Hitung Manual · Naik Drastis · ACR to BOM",
           f"cek={_cek33(_dv38a, 'BEDA-TGL-BK')!r}")
-    check("(v3.11.7) KIRIMAN KELUAR ≠ 0 mematikan kedua cabang Beda "
+    check("(v3.11.7→v3.23.47) KIRIMAN KELUAR ≠ 0 mematikan kedua cabang Beda "
           "Tanggal (J sheet = KIRIMAN KELUAR, bukan PENJUALAN) → tanpa "
-          "'Beda Tanggal'; label BARU 'Naik Drastis' tetap terpicu (SO "
-          "200→310 = +55% > ambang 50% — mirror Turun Drastis, tak "
-          "peduli IN/BK)",
+          "'Beda Tanggal'; label 'Naik Drastis' tetap terpicu (v3.23.47: "
+          "SO 200→310 naik TANPA 4.IN di H & H-1 → kenaikan berapa pun; "
+          "9.ACR/8.BARANG KELUAR TIDAK menutup — hanya 4.IN)",
           _cek33(_dv38a, "NO-CEK") == "Naik Drastis",
           f"cek={_cek33(_dv38a, 'NO-CEK')!r}")
     _top38a.destroy()
@@ -7213,8 +7216,9 @@ def main():
         _row38("MANUAL", "9.ACR", 25, 80.0),          # penjualan di H
         _row38("MANUAL", "2.SALDO AKHIR", 25, 50.0),
         # OK-MANUAL: W = 100 + 0 − 0 − 20 = 80; |120−80|/80 = 0,5 <
-        # 1,3 → tak terpicu; cabang-2 mati (120 < 150); drastis mati
-        # (1,2 ≥ 0,5)
+        # 1,3 → tak terpicu; drastis mati (1,2 ≥ 0,5). v3.23.47 — naik
+        # +20% tanpa 4.IN H & H-1 kini memicu 'Naik Drastis' (ambang
+        # kenaikan dihapus — dulu cabang-2 mati 120 < 150).
         _row38("OK-MANUAL", "1.SO", 24, 100.0),
         _row38("OK-MANUAL", "1.SO", 25, 120.0),
         _row38("OK-MANUAL", "9.ACR", 25, 20.0),
@@ -7249,8 +7253,11 @@ def main():
           _m38 is not None and _m38["CEK"] == "Hitung Manual",
           f"got {_m38}")
     _ok38 = _vals38(_dv38b, "OK-MANUAL")
-    check("(v3.9.27) Rasio W 0,5 < 1,3 → TIDAK terpicu",
-          _ok38 is not None and _ok38["CEK"] == "",
+    check("(v3.9.27→v3.23.47) Rasio W 0,5 < 1,3 → 'Hitung Manual' TIDAK "
+          "terpicu — CEK 'Naik Drastis' MURNI (v3.23.47: SO 100→120 naik "
+          "+20% tanpa 4.IN H & H-1 → kenaikan berapa pun kini ber-label; "
+          "v3.11.7-v3.23.46: '' — 120 < ambang cabang-2 150)",
+          _ok38 is not None and _ok38["CEK"] == "Naik Drastis",
           f"got {_ok38}")
     _mw38 = _vals38(_dv38b, "MANUAL-W0")
     check("(v3.9.27) W = 0 & SO_H ≠ 0 → 'Hitung Manual' (port persis "
@@ -20883,11 +20890,15 @@ def main():
           _CTL92 == "COM Tinggi" and _ctm92(_df92a, 99) == {})
 
     # ---- (B) integrasi view — segmen CEK + footer -----------------------
+    # v3.23.47 — analisa COM dihapus TOTAL dari view: segmen CEK 'COM
+    # Tinggi (+x)'/'COM Rendah (−x)' TAK dihasilkan lagi di H mana pun
+    # (modul pustaka com_analisa §92-A tetap hidup — tanpa konsumen).
     _top92a, _dv92a = _make_dv33(_df92a, None)
-    check("(v3.11.7) §92-B1 segmen CEK: 'COM Tinggi (+100,0)' TAMPIL "
-          "SENDIRIAN (tanpa label anomali lain — format bertanda, ribuan "
-          "'.' desimal ',')",
-          _cek33(_dv92a, "BRG COMTINGGI") == "COM Tinggi (+100,0)",
+    check("(v3.23.47) §92-B1 segmen CEK 'COM Tinggi' DIHAPUS: pemicu "
+          "klasik (d(7)=100 > median 0 — dulu 'COM Tinggi (+100,0)') kini "
+          "TANPA segmen COM → CEK '' (label anomali lain fixture ini juga "
+          "tak terpicu)",
+          _cek33(_dv92a, "BRG COMTINGGI") == "",
           f"cek={_cek33(_dv92a, 'BRG COMTINGGI')!r}")
     check("(v3.11.7) §92-B2 pasangan kontrol tanpa segmen: CEK '' "
           "(BRG NOCOM — d(H) == median)",
@@ -20915,14 +20926,15 @@ def main():
           and "CEK 1 · " in _dv92b.status_var.get(),
           f"cek={_cek33(_dv92b, 'BEDA4')!r} "
           f"status={_dv92b.status_var.get()!r}")
-    # H berganti → SharedPivotCache miss → COM Tinggi mengikuti H baru
+    # v3.23.47 — H berganti: segmen COM TAK muncul di H mana pun (dulu
+    # §92-B5 menguji segmen mengikuti H baru via SharedPivotCache miss).
     _dv92a.tanggal_h_var.set("6")
     _dv92a._on_tanggal_h_change()
     wait_view(root, _dv92a)
     root.update()
-    check("(v3.11.7) §92-B5 H berganti → pivot cache miss (key data,h) → "
-          "segmen COM Tinggi mengikuti H baru: H=6 → d(6)=0 == median → "
-          "CEK '' (bukan +100 basi)",
+    check("(v3.23.47) §92-B5 H berganti (7→6): segmen COM TIDAK muncul "
+          "di H mana pun (analisa dihapus — dulu H=6 → d(6)=0 == median "
+          "→ CEK '' via cache miss)",
           _cek33(_dv92a, "BRG COMTINGGI") == "",
           f"cek={_cek33(_dv92a, 'BRG COMTINGGI')!r}")
     _top92a.destroy()
@@ -20930,14 +20942,46 @@ def main():
     root.update()
 
     # ---- (C) label baru murni — Naik Drastis & Hilang dari Pencatatan ---
+    # v3.23.47 — REVISI TOTAL 'Naik Drastis' (ganti seluruh syarat lama
+    # so_m1 > 0 & SO_H > SO(H-1)+50%·SO(H-1)): kenaikan BERAPA PUN + TANPA
+    # 4.IN tanggal H & H-1 + baris 1.SO ADA di KEDUA tanggal (guard
+    # presence — pivot fill-0 bukan data). Dua varian fixture:
+    # DGN kiriman 4.IN (NAIK-MURNI — dulu satu-satunya varian) & TANPA
+    # kiriman (NAIK-NOIN) + varian tepi: IN hanya di H-1 / kenaikan kecil
+    # di bawah ambang lama 50% / SO H-1 TERCATAT 0.
     _rows92c = [
-        # NAIK-MURNI: SO 100→200 (+100%) DGN kiriman IN di H → cabang-2
-        # Beda Tanggal mati (IN≠0) → HANYA Naik Drastis (stok W=200,
-        # rasio 0 — dulu TANPA label apa pun sebelum v3.11.7).
+        # NAIK-MURNI: SO 100→200 (+100%) DGN kiriman IN di H → v3.23.47:
+        # 4.IN di tanggal H MEMATIKAN 'Naik Drastis' (sumber penerimaan
+        # yang diperiksa HANYA 4.IN) → TANPA label (stok W=200, rasio 0;
+        # v3.11.7-v3.23.46: 'Naik Drastis'; pra-v3.11.7: TANPA label).
         _row38("NAIK-MURNI", "1.SO", 24, 100.0),
         _row38("NAIK-MURNI", "1.SO", 25, 200.0),
         _row38("NAIK-MURNI", "4.IN", 25, 100.0),
         _row38("NAIK-MURNI", "2.SALDO AKHIR", 25, 200.0),
+        # v3.23.47 NAIK-NOIN: kenaikan TANPA 4.IN di H & H-1 → label
+        # murni 'Naik Drastis' (kenaikan sah tanpa sumber penerimaan).
+        _row38("NAIK-NOIN", "1.SO", 24, 100.0),
+        _row38("NAIK-NOIN", "1.SO", 25, 200.0),
+        _row38("NAIK-NOIN", "2.SALDO AKHIR", 25, 200.0),
+        # v3.23.47 NAIK-INM1: 4.IN HANYA di H-1 → syarat (3) gugur →
+        # TANPA label (rentang pemeriksaan tepat H & H-1).
+        _row38("NAIK-INM1", "1.SO", 24, 100.0),
+        _row38("NAIK-INM1", "4.IN", 24, 100.0),
+        _row38("NAIK-INM1", "1.SO", 25, 200.0),
+        _row38("NAIK-INM1", "2.SALDO AKHIR", 25, 200.0),
+        # v3.23.47 NAIK-KECIL: naik +10% (DI BAWAH ambang lama 50%) tanpa
+        # IN → kenaikan BERAPA PUN kini ber-label (ambang naik dihapus;
+        # ambang Drastis global tetap utk Turun Drastis).
+        _row38("NAIK-KECIL", "1.SO", 24, 100.0),
+        _row38("NAIK-KECIL", "1.SO", 25, 110.0),
+        _row38("NAIK-KECIL", "2.SALDO AKHIR", 25, 110.0),
+        # v3.23.47 NAIK-SOM1-0: SO H-1 TERCATAT 0 + naik → TETAP
+        # ber-label (tercatat 0 ≠ tak direkam — guard presence, bukan
+        # nilai); W=0 & SO_H≠0 → segmen 'Hitung Manual' ikut (label utama
+        # tetap 'Hitung Manual' — urutan prioritas engine).
+        _row38("NAIK-SOM1-0", "1.SO", 24, 0.0),
+        _row38("NAIK-SOM1-0", "1.SO", 25, 50.0),
+        _row38("NAIK-SOM1-0", "2.SALDO AKHIR", 25, 50.0),
         # HILANG-MURNI: SO 100→0 TERCATAT NOL PERSIS tanpa mutasi →
         # Hilang dari Pencatatan (label utama) + Turun Drastis (segmen).
         _row38("HILANG-MURNI", "1.SO", 24, 100.0),
@@ -20957,18 +21001,47 @@ def main():
         # menguji Naik/Hilang/Turun murni). Nilai per pasangan dipilih
         # supaya ACR to BOM tak ikut terpicu: NAIK-MURNI dev 0 (60
         # cukup); HILANG/TAK-DIREKAM/BERIN dev −100 (butuh ACR ≥ 125
-        # → 200).
+        # → 200); v3.23.47 varian NAIK-* dev 0 → 60 (NAIK-SOM1-0 dev 0
+        # dgn so_h 50 → ACR 60 > 0,8×50 to BOM aman).
         _row38("NAIK-MURNI", "9.ACR", 24, 60.0),
+        _row38("NAIK-NOIN", "9.ACR", 24, 60.0),
+        _row38("NAIK-INM1", "9.ACR", 24, 60.0),
+        _row38("NAIK-KECIL", "9.ACR", 24, 60.0),
+        _row38("NAIK-SOM1-0", "9.ACR", 24, 60.0),
         _row38("HILANG-MURNI", "9.ACR", 24, 200.0),
         _row38("TAK-DIREKAM", "9.ACR", 24, 200.0),
         _row38("HILANG-BERIN", "9.ACR", 24, 200.0),
     ]
     _top92c, _dv92c = _make_dv33(pd.DataFrame(_rows92c), None)
-    check("(v3.11.7) §92-C1 'Naik Drastis' murni: SO 100→200 (+100%) dgn "
-          "kiriman → hanya label Naik Drastis (cabang-2 Beda Tanggal "
-          "mati krn IN≠0; dulu baris ini TANPA label)",
-          _cek33(_dv92c, "NAIK-MURNI") == "Naik Drastis",
+    check("(v3.23.47) §92-C1a 'Naik Drastis' DGN kiriman 4.IN di H: syarat "
+          "baru (2) gugur → TANPA label apa pun (dulu 'Naik Drastis' — "
+          "hanya 4.IN yang menutup kenaikan; W=200, rasio 0)",
+          _cek33(_dv92c, "NAIK-MURNI") == "",
           f"cek={_cek33(_dv92c, 'NAIK-MURNI')!r}")
+    check("(v3.23.47) §92-C1b 'Naik Drastis' TANPA 4.IN H & H-1: SO "
+          "100→200 (+100%) tanpa kiriman → label murni 'Naik Drastis' "
+          "(v3.11.7-v3.23.46: dgn IN pun ber-label — kini hanya naik "
+          "TANPA sumber penerimaan 4.IN)",
+          _cek33(_dv92c, "NAIK-NOIN") == "Naik Drastis",
+          f"cek={_cek33(_dv92c, 'NAIK-NOIN')!r}")
+    check("(v3.23.47) §92-C1c 4.IN HANYA di H-1: syarat (3) gugur → "
+          "TANPA 'Naik Drastis' (rentang pemeriksaan tepat H & H-1; "
+          "5.BARANG MASUK/ACR/BK TIDAK menutup — lihat NO-CEK §38)",
+          _cek33(_dv92c, "NAIK-INM1") == "",
+          f"cek={_cek33(_dv92c, 'NAIK-INM1')!r}")
+    check("(v3.23.47) §92-C1d kenaikan KECIL +10% (di bawah ambang lama "
+          "50%) tanpa 4.IN → TETAP 'Naik Drastis' (ambang kenaikan "
+          "dihapus — naik berapa pun; ambang Drastis global tak "
+          "tersentuh utk Turun)",
+          _cek33(_dv92c, "NAIK-KECIL") == "Naik Drastis",
+          f"cek={_cek33(_dv92c, 'NAIK-KECIL')!r}")
+    check("(v3.23.47) §92-C1e GUARD PRESENCE: SO H-1 TERCATAT 0 + naik → "
+          "'Naik Drastis' TETAP terpicu (baris ADA = data sah, fill-0 ≠ "
+          "data) + W=0 & SO_H 50 ≠ 0 → 'Hitung Manual' sbg label utama "
+          "(urutan prioritas)",
+          _cek33(_dv92c, "NAIK-SOM1-0") ==
+          "Hitung Manual · Naik Drastis",
+          f"cek={_cek33(_dv92c, 'NAIK-SOM1-0')!r}")
     check("(v3.11.7+v3.13.0) §92-C2 'Hilang dari Pencatatan': SO "
           "tercatat NOL persis tanpa mutasi penutup → 'Hilang dari "
           "Pencatatan' SAJA (v3.13.0 merge-nested mengecualikan Turun "
@@ -21366,14 +21439,17 @@ def main():
           and _crm93(_df93a, 3) == {} and _crm93(None, 7) == {},
           f"label={_CRL93!r}")
 
-    # ---- (B) integrasi view — segmen CEK "COM Rendah (−x)" ------------
+    # ---- (B) integrasi view — v3.23.47 segmen COM DIHAPUS ---------------
+    # (dulu §93-B1 menguji 'COM Rendah (-10,0)' & 'COM Tinggi (+100,0)'
+    # dua arah di satu view — analisa COM dihapus total dari teks CEK;
+    # fixture §93-A bersih tanpa label anomali lain → CEK '')
     _top93a, _dv93a = _make_dv33(_df93a, None)
-    check("(v3.11.8) §93-B1 segmen CEK DUA ARAH di satu view: 'COM Rendah "
-          "(-10,0)' SENDIRIAN (sistem > fisik; format bertanda minus, "
-          "ribuan '.' desimal ',' — fixture bersih tanpa label lain) + "
-          "'COM Tinggi (+100,0)' pasangan lain",
-          _cek33(_dv93a, "BRG COMRENDAH") == "COM Rendah (-10,0)"
-          and _cek33(_dv93a, "BRG COMTINGGI93") == "COM Tinggi (+100,0)",
+    check("(v3.23.47) §93-B1 segmen CEK COM DIHAPUS KEDUA ARAH: pemicu "
+          "klasik (dulu 'COM Rendah (-10,0)' & 'COM Tinggi (+100,0)') "
+          "kini TANPA segmen COM → CEK '' di kedua pasangan (modul "
+          "pustaka dua arah §93-A tetap hidup — tanpa konsumen view)",
+          _cek33(_dv93a, "BRG COMRENDAH") == ""
+          and _cek33(_dv93a, "BRG COMTINGGI93") == "",
           f"rendah={_cek33(_dv93a, 'BRG COMRENDAH')!r} "
           f"tinggi={_cek33(_dv93a, 'BRG COMTINGGI93')!r}")
     check("(v3.11.8) §93-B2 footer 'CEK n': segmen COM Rendah BUKAN label "
@@ -21384,9 +21460,9 @@ def main():
     _dv93a._on_tanggal_h_change()
     wait_view(root, _dv93a)
     root.update()
-    check("(v3.11.8) §93-B3 H berganti → cache miss → segmen mengikuti H "
-          "baru: H=6 → d(6)=−10 == median → CEK '' (bukan −10 basi; SA "
-          "harian membuat sistem jujur di H mana pun)",
+    check("(v3.23.47) §93-B3 H berganti (7→6): segmen COM TIDAK muncul "
+          "di H mana pun (dulu H=6 → d(6)=−10 == median → CEK '' via "
+          "cache miss; SA harian membuat sistem jujur di H mana pun)",
           _cek33(_dv93a, "BRG COMRENDAH") == "",
           f"cek={_cek33(_dv93a, 'BRG COMRENDAH')!r}")
     _top93a.destroy()
@@ -21720,13 +21796,17 @@ def main():
                                         _dv94d.tree.set(_k94, "CEK")))
         return "<missing>"
 
-    check("(v3.11.9/3.11.22) §94-D1 segmen 'Beda dari Resto Lain': RA "
-          "searah DUA periode (dev +20 & lalu +20 — surplus dua-duanya) "
+    # v3.23.47 — RA SO 50→70 (+40% — dulu di bawah ambang 50%): tanpa
+    # 4.IN H & H-1 → 'Naik Drastis' kini ikut sbg label kanonik (urutan
+    # sebelum BOM 0); segmen 'Beda dari Resto Lain' tak tersentuh.
+    check("(v3.11.9/3.11.22/v3.23.47) §94-D1 segmen 'Beda dari Resto Lain': "
+          "RA searah DUA periode (dev +20 & lalu +20 — surplus dua-duanya) "
           "sementara RB/RC berlawanan (−10/−15) & tak ada searah → RA "
           "bersegmen (grup kecil same=0 & opp>=2 — subsumsi aturan rasio "
-          "v3.11.22; label kini berrasio 2/2); RB/RC TIDAK (ada resto lain "
-          "searah satu sama lain)",
-          _cek94d("RA") == "BOM 0 · Beda dari Resto Lain "
+          "v3.11.22; label kini berrasio 2/2) + v3.23.47 'Naik Drastis' "
+          "(+40% tanpa 4.IN — kenaikan berapa pun); RB/RC TIDAK (ada resto "
+          "lain searah satu sama lain)",
+          _cek94d("RA") == "Naik Drastis · BOM 0 · Beda dari Resto Lain "
                            "(Surplus · 2/2 resto lain Defisit)"
           and "Beda dari Resto Lain" not in _cek94d("RB")
           and "Beda dari Resto Lain" not in _cek94d("RC"),
@@ -21759,12 +21839,13 @@ def main():
                                          _dv94d2.tree.set(_k94, "CEK")))
         return "<missing>"
 
-    check("(v3.11.30) §94-D3 TANPA file deviasi bulan lalu → segmen TETAP "
-          "muncul (data SAAT INI — user: 'deviasi yang beda sendiri "
-          "misal nilainya negatif padahal dalam 1 grup nama barang "
+    check("(v3.11.30/v3.23.47) §94-D3 TANPA file deviasi bulan lalu → "
+          "segmen TETAP muncul (data SAAT INI — user: 'deviasi yang beda "
+          "sendiri misal nilainya negatif padahal dalam 1 grup nama barang "
           "dominan positif — udah bekerja kan? kok seperti nya belum'; "
-          "dulu v3.11.9 mati sopan menunggu file ⚖)",
-          _cek94d2("RA") == "BOM 0 · Beda dari Resto Lain "
+          "dulu v3.11.9 mati sopan menunggu file ⚖) + 'Naik Drastis' "
+          "v3.23.47 (+40% tanpa 4.IN — kenaikan berapa pun)",
+          _cek94d2("RA") == "Naik Drastis · BOM 0 · Beda dari Resto Lain "
                             "(Surplus · 2/2 resto lain Defisit)",
           f"ra={_cek94d2('RA')!r}")
     _top94d2.destroy()
@@ -21847,27 +21928,34 @@ def main():
 
     _others94d4 = (["RW", "RN"] + [f"D{_i}" for _i in range(1, 9)]
                    + ["T1"] + [f"W{_i}" for _i in range(2, 13)])
-    check("(v3.11.22) §94-D4a ambang RASIO: RS searah 2 periode dgn 1 "
-          "resto lain searah (RW — veto lama) + 8 berlawanan → BERLABEL "
-          "berrasio '8/9' (RN dev-0 netral tak masuk penyebut — dulu "
-          "v3.11.9: _same==0 membunuh kasus ini); RAW per-baris utuh "
-          "'BOM 0 · Beda… · Peningkatan Qty +25,0%' + sel CEK "
-          "grup (head RS) memuat segmen tsb (union kelompok)",
-          _cek94d4_raw("RS", "Z94") == "BOM 0 · Beda dari Resto Lain "
-                                        "(Surplus · 8/9 resto lain "
-                                        "Defisit) · Peningkatan Qty "
+    # v3.23.47 — RS SO 50→75 (+50% TEPAT di ambang lama — strict > tak
+    # terpicu) & RW 50→55 (+10%): tanpa 4.IN H & H-1 → 'Naik Drastis'
+    # kini ikut di RAW per-baris (kenaikan berapa pun).
+    check("(v3.11.22/v3.23.47) §94-D4a ambang RASIO: RS searah 2 periode "
+          "dgn 1 resto lain searah (RW — veto lama) + 8 berlawanan → "
+          "BERLABEL berrasio '8/9' (RN dev-0 netral tak masuk penyebut — "
+          "dulu v3.11.9: _same==0 membunuh kasus ini); RAW per-baris "
+          "'Naik Drastis · BOM 0 · Beda… · Peningkatan Qty +25,0%' "
+          "(+v3.23.47 'Naik Drastis' — 50→75 tepat di ambang lama kini "
+          "ber-label) + sel CEK grup (head RS) memuat segmen tsb (union "
+          "kelompok)",
+          _cek94d4_raw("RS", "Z94") == "Naik Drastis · BOM 0 · Beda dari "
+                                        "Resto Lain (Surplus · 8/9 resto "
+                                        "lain Defisit) · Peningkatan Qty "
                                         "+25,0%"
           and "Beda dari Resto Lain (Surplus · 8/9 resto lain Defisit)"
           in _cek94d4("RS", "Z94"),
           f"raw={_cek94d4_raw('RS', 'Z94')!r} "
           f"cell={_cek94d4('RS', 'Z94')!r}")
-    check("(v3.11.22+v3.11.30) §94-D4b resto lain: RW kini IKUT berlabel "
-          "(data-saat-ini — RW +5 minoritas vs 8 defisit, dulu diblok "
-          "syarat dua-periode) sedangkan RN (dev 0 netral) & D1..D8 "
-          "(mayoritas) TIDAK + grup W94 campur (T1/W2..W6 surplus 5 vs "
-          "6 berlawanan — rasio 6 < 3x5) → tanpa label",
+    check("(v3.11.22+v3.11.30/v3.23.47) §94-D4b resto lain: RW kini IKUT "
+          "berlabel (data-saat-ini — RW +5 minoritas vs 8 defisit, dulu "
+          "diblok syarat dua-periode) + v3.23.47 'Naik Drastis' (RW "
+          "+10% & W2..W6 +10% tanpa 4.IN — kenaikan berapa pun) sedangkan "
+          "RN (dev 0 netral) & D1..D8 (mayoritas) TIDAK + grup W94 campur "
+          "(T1/W2..W6 surplus 5 vs 6 berlawanan — rasio 6 < 3x5) → tanpa "
+          "label",
           _cek94d4_raw("RW", "Z94").startswith(
-              "BOM 0 · Beda dari Resto Lain "
+              "Naik Drastis · BOM 0 · Beda dari Resto Lain "
               "(Surplus · 8/9 resto lain Defisit)")
           and all("Beda dari Resto Lain" not in _cek94d4_raw(_r, _b)
                   for _r, _b in zip(
@@ -22596,11 +22684,14 @@ def main():
     # otomatis ambil yang agustus?" + "tampilan di config tidak bisa
     # scroll aku harus perkecil dulu unutk bisa lihat tombol proses
     # bandingkan file manual".
+    # v3.23.47 — analisa COM dihapus total dari view: re-export
+    # SharedComAmbang di src.ui.deviasi_view DIBONGKAR; kelas pustaka
+    # TETAP hidup di src.business.shared_state (tanpa konsumen view).
+    from src.business.shared_state import SharedComAmbang as _SCA96
     from src.ui.com_analisa import com_gap_map as _cgm96
     from src.ui.com_analisa import com_rendah_map as _crm96
     from src.ui.com_analisa import com_tinggi_map as _ctm96
     from src.ui.deviasi_file import bulan_mundur_list as _bml96
-    from src.ui.deviasi_view import SharedComAmbang as _SCA96
 
     # ---- (A) com_gap_map min_pct — modul pure ----------------------------
     _rows96a = []
@@ -22668,10 +22759,16 @@ def main():
           and ("BRG TEPAT96", "R96", "GR") in _cgm96(_df96a, 7, 99999.0),
           f"tinggi={_ctm96(_df96a, 7, 50.0)} rendah={_crm96(_df96a, 7, 50.0)}")
 
-    # ---- (B) integrasi view — spinbox + shared state + persist ----------
+    # ---- (B) integrasi view — v3.23.47: analisa COM DIHAPUS TOTAL ---------
+    # (user: "hapus analisa Com tinggi atau Com rendah"): spinbox AMBANG
+    # COM kartu Filter, shared-state wiring app (_shared_com), segmen
+    # CEK, dan legend chip SEMUA dibongkar. Sub-cek di bawah memverifikasi
+    # KONTRAK PENGHAPUSAN di sisi view + pustaka yang tersisa hidup
+    # (SharedComAmbang & load/save_com_ambang di src.business.shared_state).
     _rows96b = []
-    # AMB96: median −10, d(7)=−7 → gap tinggi 3 — di bawah 50%×10 →
-    # CEK kosong di default; ambang 0/25 → 'COM Tinggi (+3,0)'.
+    # AMB96: median −10, d(7)=−7 → gap tinggi 3 — dulu segmen 'COM Tinggi
+    # (+3,0)' muncul saat ambang 0/25 (v3.11.12); kini CEK kosong di
+    # ambang APA PUN (segmen tak lagi dihasilkan).
     for _t in range(1, 8):
         _rows96b.append(_row92("BRG AMB96", "R96", "1.SO", _t, 100.0))
         _rows96b.append(_row92("BRG AMB96", "R96", "9.ACR", _t,
@@ -22681,97 +22778,90 @@ def main():
     _rows96b.append(_row92("BRG AMB96", "R96", "SALDO AWAL", 1, 100.0))
     _df96b = pd.DataFrame(_rows96b)
     _top96b, _dv96b = _make_dv33(_df96b, None)
-    check("(v3.11.12+v3.11.30) §96-B1 view standalone default ambang 90 "
-          "(v3.11.30 — user: 'Default 90% aja'): gap 3 < 90%×|median 10| "
-          "→ segmen COM TERTAHAN (CEK kosong — dulu semua selisih memicu)",
+    check("(v3.23.47) §96-B1 segmen COM dihapus dari view: gap klasik 3 "
+          "(dulu 'COM Tinggi (+3,0)' saat ambang 0/25 — §96-B2 lama) "
+          "kini TANPA segmen → CEK kosong + attr com_ambang TAK ADA di "
+          "view (spinbox/param konstruktor dibongkar)",
           _cek33(_dv96b, "BRG AMB96") == ""
-          and _dv96b.com_ambang == 90.0,
+          and not hasattr(_dv96b, "com_ambang"),
           f"cek={_cek33(_dv96b, 'BRG AMB96')!r} "
-          f"amb={_dv96b.com_ambang}")
-    _dv96b._com_var.set("0")
-    _dv96b._on_com_ambang_change()
-    wait_view(root, _dv96b)
-    root.update()
-    check("(v3.11.12) §96-B2 spinbox AMBANG COM → 0 (perilaku lama): "
-          "'COM Tinggi (+3,0)' muncul (standalone refresh tanpa persist)",
-          _cek33(_dv96b, "BRG AMB96") == "COM Tinggi (+3,0)"
-          and _dv96b.com_ambang == 0.0,
-          f"cek={_cek33(_dv96b, 'BRG AMB96')!r} amb={_dv96b.com_ambang}")
+          f"ambang_attr={hasattr(_dv96b, 'com_ambang')}")
+    check("(v3.23.47) §96-B2 spinbox AMBANG COM DIHAPUS dari kartu Filter: "
+          "widget _com_var & handler _on_com_ambang_change TAK ADA di "
+          "view (dulu set '0' → 'COM Tinggi (+3,0)' standalone refresh)",
+          not hasattr(_dv96b, "_com_var")
+          and not hasattr(_dv96b, "_on_com_ambang_change")
+          and _cek33(_dv96b, "BRG AMB96") == "",
+          f"com_var={hasattr(_dv96b, '_com_var')} "
+          f"handler={hasattr(_dv96b, '_on_com_ambang_change')}")
     _top96b.destroy()
     root.update()
 
-    # shared state: dua view sinkron (pola §31 ACR) + listener dipanggil
+    # SharedComAmbang — v3.23.47 kini pustaka murni TANPA konsumen view
+    # (dulu dua tab GR & PCS sinkron via _com_state/_on_shared_com_changed).
     import src.ui.deviasi_view as _dvmod96
+    from src.business import shared_state as _ssmod96
 
     _st96 = _SCA96(50.0)
-    _top96c, _dv96c = _make_dv33(_df96b, None)
-    _top96d, _dv96d = _make_dv33(_df96b, None)
-    _dv96c._com_state = _st96
-    _dv96d._com_state = _st96
-    _st96.subscribe(_dv96c._on_shared_com_changed)
-    _st96.subscribe(_dv96d._on_shared_com_changed)
     _rec96 = []
     _st96.subscribe(_rec96.append)
+    check("(v3.11.12→v3.23.47) §96-B3 SharedComAmbang tetap hidup sbg "
+          "PUSTAKA (set/subscribe/unsubscribe — kontrak kelas tak "
+          "tersentuh) walau view tak lagi ber-langganan: set 25 → True + "
+          "listener (25.0); nilai sama / bukan-angka → False tanpa efek",
+          _st96.set(25.0) is True and _rec96 == [25.0]
+          and _st96.pct == 25.0
+          and _st96.set(25.0) is False and _rec96 == [25.0]
+          and _st96.set("bukan-angka") is False,
+          f"pct={_st96.pct} rec={_rec96}")
+    _st96.unsubscribe(_rec96.append)
     # FIX §68 v3.9.58: simpan FUNGSI asli (bukan hasil panggilan) —
     # restore menimpa fungsi dgn objek = TypeError di pemanggil berikut.
     _origfn96 = _dvmod96.acr_settings_path
     _tmp96 = tempfile.mkdtemp(prefix="t96_com_")
-    _dvmod96.acr_settings_path = lambda: __import__(
-        "pathlib").Path(_tmp96) / "settings.json"
+    _sp96 = __import__("pathlib").Path(_tmp96) / "settings.json"
     try:
-        _dv96c._com_var.set("25")
-        _dv96c._on_com_ambang_change()
-        wait_view(root, _dv96c)
-        wait_view(root, _dv96d)
-        root.update()
-        check("(v3.11.12) §96-B3 shared state via spinbox: ambang 25 → "
-              "gap 3 > 25%×10=2,5 → 'COM Tinggi (+3,0)' + KEDUA view ikut "
-              "(sinkron GRPCS) + listener dipanggil",
-              _cek33(_dv96c, "BRG AMB96") == "COM Tinggi (+3,0)"
-              and _dv96d.com_ambang == 25.0
-              and _dv96d._com_var.get() == "25"
-              and _rec96 == [25.0],
-              f"c={_cek33(_dv96c, 'BRG AMB96')!r} d={_dv96d.com_ambang} "
-              f"rec={_rec96}")
         _dvmod96.save_acr_threshold(90.0)
-        check("(v3.11.12+v3.11.30) §96-B4 persist settings.json round-trip: "
-              "com_ambang_pct 25 tersimpan + key acr_threshold_pct tak "
-              "tersentuh + clamp di luar 0..500 → load default 90 "
-              "(v3.11.30 — user: 'Default 90% aja', dulu 50)",
-              _dvmod96.load_com_ambang() == 25.0
+        check("(v3.11.12+v3.11.30+v3.23.47) §96-B4 persist settings.json "
+              "round-trip pustaka (load/save_com_ambang tetap di "
+              "shared_state — view TANPA wrapper; key com_ambang_pct 25 "
+              "tersimpan + key acr_threshold_pct tak tersentuh + clamp di "
+              "luar 0..500 → load default 90 (v3.11.30 — user: 'Default "
+              "90% aja', dulu 50)",
+              _ssmod96.save_com_ambang(25.0, p=_sp96) is None
+              and _ssmod96.load_com_ambang(p=_sp96) == 25.0
               and _dvmod96.load_acr_threshold() == 90.0
-              and _dvmod96.load_com_ambang() == 25.0
-              and (_dvmod96.save_com_ambang(9999.0),
-                   _dvmod96.load_com_ambang() == 90.0)[1],
-              f"got {_dvmod96.load_com_ambang()}")
+              and _ssmod96.load_com_ambang(p=_sp96) == 25.0
+              and (_ssmod96.save_com_ambang(9999.0, p=_sp96),
+                   _ssmod96.load_com_ambang(p=_sp96) == 90.0)[1],
+              f"got {_ssmod96.load_com_ambang(p=_sp96)}")
     finally:
         _dvmod96.acr_settings_path = _origfn96
-        _st96.unsubscribe(_dv96c._on_shared_com_changed)
-        _st96.unsubscribe(_dv96d._on_shared_com_changed)
-        _top96c.destroy()
-        _top96d.destroy()
         root.update()
 
-    # app wiring: kedua tab GR & PCS + legenda
-    check("(v3.11.12) §96-B5 wiring app: _shared_com dipakai KEDUA view "
-          "(GR & PCS) + nilai sinkron",
-          getattr(app, "_shared_com", None) is not None
-          and app.deviasi_gr_view._com_state is app._shared_com
-          and app.deviasi_pcs_view._com_state is app._shared_com
-          and app.deviasi_gr_view.com_ambang == app._shared_com.pct
-          and app.deviasi_pcs_view.com_ambang == app._shared_com.pct,
-          f"gr={app.deviasi_gr_view.com_ambang} "
-          f"pcs={app.deviasi_pcs_view.com_ambang}")
+    # v3.23.47 — app wiring DIHAPUS: app tanpa _shared_com; view GR & PCS
+    # tanpa _com_state/com_ambang (dulu kedua view sinkron via
+    # SharedComAmbang — §96-B5 lama).
+    check("(v3.23.47) §96-B5 wiring app DIHAPUS: app TANPA _shared_com + "
+          "view GR & PCS TANPA _com_state/com_ambang (spinbox & state "
+          "bersama COM dibongkar bersama analisa)",
+          getattr(app, "_shared_com", None) is None
+          and not hasattr(app.deviasi_gr_view, "_com_state")
+          and not hasattr(app.deviasi_pcs_view, "_com_state")
+          and not hasattr(app.deviasi_gr_view, "com_ambang")
+          and not hasattr(app.deviasi_pcs_view, "com_ambang"),
+          f"shared_com={getattr(app, '_shared_com', None)} "
+          f"gr_state={hasattr(app.deviasi_gr_view, '_com_state')} "
+          f"gr_ambang={hasattr(app.deviasi_gr_view, 'com_ambang')}")
     _leg96 = []
     for _chip96 in app.deviasi_gr_view._legend.winfo_children():
         for _w96 in _chip96.winfo_children():
             if isinstance(_w96, tk.Label):
                 _leg96.append(_w96.cget("text"))
-    check("(v3.11.12) §96-B6 legenda CEK: chip COM Tinggi/Rendah kini "
-          "menyebut '> ambang% dr median' (penanda spinbox kartu Filter)",
-          any("COM Tinggi" in _t and "ambang% dr median" in _t
-              for _t in _leg96)
-          and any("COM Rendah" in _t and "ambang% dr median" in _t
+    check("(v3.23.47) §96-B6 legenda CEK: chip 'COM Tinggi'/'COM Rendah' "
+          "DIHAPUS (dulu menyebut '> ambang% dr median' — penanda spinbox "
+          "kartu Filter)",
+          not any("COM Tinggi" in _t or "COM Rendah" in _t
                   for _t in _leg96),
           f"got {[t for t in _leg96 if 'COM' in t]}")
 
@@ -25686,13 +25776,19 @@ def main():
 
     from src.ui.deviasi_view import _cek_label_hit as _hit115
     _CFL115 = DeviasiView._CEK_FILTER_LABELS
-    check("(v3.18.7) §115-A1: _CEK_FILTER_LABELS — 21 label ringkasan "
-          "(14 label kanonik UTUH + 7 label segmen TANPA angka/kurung "
-          "detail), memuat contoh user (ACR to BOM · COM Rendah · COM "
-          "Tinggi · Beda Tanggal · Shift Deviasi)",
-          len(_CFL115) == 21
-          and {"ACR to BOM", "COM Rendah", "COM Tinggi", "Beda Tanggal",
+    # v3.23.47 — opsi filter 'COM Tinggi'/'COM Rendah' DIHAPUS dari
+    # _CEK_FILTER_LABELS (21 → 19 label) bersama analisa COM (opssi tanpa
+    # sumber data = dead option).
+    check("(v3.18.7→v3.23.47) §115-A1: _CEK_FILTER_LABELS — 19 label "
+          "ringkasan (14 label kanonik UTUH + 5 label segmen TANPA "
+          "angka/kurung detail; v3.23.47 — 'COM Rendah'/'COM Tinggi' "
+          "DIHAPUS), memuat contoh user (ACR to BOM · Beda Tanggal · "
+          "Shift Deviasi) + TANPA COM",
+          len(_CFL115) == 19
+          and {"ACR to BOM", "Beda Tanggal",
                "Shift Deviasi", "Tanpa Sistem"} <= set(_CFL115)
+          and "COM Rendah" not in _CFL115
+          and "COM Tinggi" not in _CFL115
           and not any("(" in lab
                       or any(ch.isdigit() for ch in lab)
                       for lab in _CFL115[14:])
@@ -25701,9 +25797,11 @@ def main():
           f"n={len(_CFL115)} labels={_CFL115}")
     check("(v3.18.7) §115-A2: _cek_label_hit — 'Shift Deviasi · Level "
           "×6,0 tgl 23 (…)' cocok 'Shift Deviasi' (detail angka TAK "
-          "disyaratkan) · 'COM Tinggi (+25)' cocok 'COM Tinggi' · "
-          "'Peningkatan Qty +25,0%' cocok · 'Turun Drastis (SO Tidak "
-          "Diinput)' ikut label lebar · bukan: label lain/segmen Level",
+          "disyaratkan) · 'COM Tinggi (+25)' cocok 'COM Tinggi' (matcher "
+          "murni generik — v3.23.47 label COM hanya tak lagi ditawarkan "
+          "di opsi filter §115-A1) · 'Peningkatan Qty +25,0%' cocok · "
+          "'Turun Drastis (SO Tidak Diinput)' ikut label lebar · bukan: "
+          "label lain/segmen Level",
           _hit115("Shift Deviasi \u00b7 Level \u00d76,0 tgl 23 (224 \u2192 "
                   "1.343 \u00b7 3 hari)", "shift deviasi")
           and _hit115("COM Tinggi (+25)", "com tinggi")
@@ -25723,16 +25821,16 @@ def main():
     wait_view(root, _dv115)
     _bar115 = _dv115._cek_bar
     _n_all115 = len(_dv115.tree.get_children(""))
-    check("(v3.19.1) §115-B1: bar CEK ▾ multi-pilih di kartu Filter "
-          "(gaya AKTIF/NON — user: 'Buat filter seperti Akfit/non yaa "
-          "jadi nama filter nya CEK' + 'oiya filter helper CEK bisa "
-          "multi filter ya') — domain 21 label kanonik (v3.20.0 "
-          "+'Tanpa Sistem'); tanpa seleksi "
+    check("(v3.19.1→v3.23.47) §115-B1: bar CEK ▾ multi-pilih di kartu "
+          "Filter (gaya AKTIF/NON — user: 'Buat filter seperti "
+          "Akfit/non yaa jadi nama filter nya CEK' + 'oiya filter helper "
+          "CEK bisa multi filter ya') — domain 19 label kanonik (v3.20.0 "
+          "+'Tanpa Sistem'; v3.23.47 −COM Tinggi/Rendah); tanpa seleksi "
           "= tanpa filter (semua baris tampil); passes() = True",
           _bar115 is not None
           and _bar115.selection() is None
           and _dv115._cek_sel is None
-          and len(_bar115._labels) == 21
+          and len(_bar115._labels) == 19
           and _bar115.passes("Shift Deviasi \u00b7 Level \u00d76,0")
           and _n_all115 >= 1,
           f"labels={len(_bar115._labels)} rows={_n_all115}")
@@ -25778,33 +25876,35 @@ def main():
           and "Beda Tanggal" in _dv115.status_var.get(),
           f"status={_dv115.status_var.get()!r}")
     # B4 — capture/restore multi + reset (pola AKTIF/NON).
-    _bar115.set_selection({"COM Tinggi", "Potensi PO belum dibuat"})
+    # v3.23.47 — 'COM Tinggi' (dipakai sejak v3.19.1) diganti label
+    # kanonik lain ('Naik Drastis') — opsi COM tak lagi ada di domain.
+    _bar115.set_selection({"Naik Drastis", "Potensi PO belum dibuat"})
     _dv115._on_cek_filter(_bar115.selection())
     wait_view(root, _dv115)
     _st115 = _dv115.capture_filter_state()
     _dv115._reset_cek()
     _has_cek115 = _st115.get("cek") == [
-        "COM Tinggi", "Potensi PO belum dibuat"]
+        "Naik Drastis", "Potensi PO belum dibuat"]
     _dv115.restore_filter_state(
-        {"cek": ["COM Tinggi", "Potensi PO belum dibuat"]})
-    check("(v3.19.1) §115-B4: capture_filter_state membawa 'cek' (list "
-          "label terurut — JSON-safe) + restore pulihkan MULTI-seleksi + "
-          "_reset_cek ke tanpa-seleksi (pola AKTIF/NON — bertahan "
-          "lintas sesi)",
+        {"cek": ["Naik Drastis", "Potensi PO belum dibuat"]})
+    check("(v3.19.1→v3.23.47) §115-B4: capture_filter_state membawa 'cek' "
+          "(list label terurut — JSON-safe) + restore pulihkan "
+          "MULTI-seleksi + _reset_cek ke tanpa-seleksi (pola AKTIF/NON — "
+          "bertahan lintas sesi)",
           _has_cek115
-          and _bar115.selection() == {"COM Tinggi",
+          and _bar115.selection() == {"Naik Drastis",
                                       "Potensi PO belum dibuat"}
-          and _dv115._cek_sel == {"COM Tinggi",
+          and _dv115._cek_sel == {"Naik Drastis",
                                   "Potensi PO belum dibuat"},
           f"st={_st115} sel={_bar115.selection()}")
     # B5 — restore format LAMA (string tunggal v3.18.7) tetap dibaca.
     _dv115._reset_cek()
-    _dv115.restore_filter_state({"cek": "COM Tinggi"})
+    _dv115.restore_filter_state({"cek": "Naik Drastis"})
     check("(v3.19.1) §115-B5: snapshot sesi lama (string tunggal "
           "v3.18.7) tetap dipulihkan sbg seleksi 1-label (migrasi "
           "settings.json aman)",
-          _bar115.selection() == {"COM Tinggi"}
-          and _dv115._cek_sel == {"COM Tinggi"},
+          _bar115.selection() == {"Naik Drastis"}
+          and _dv115._cek_sel == {"Naik Drastis"},
           f"sel={_bar115.selection()}")
     _top115.destroy()
     root.update()

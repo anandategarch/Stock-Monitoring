@@ -164,6 +164,7 @@ jobs:
             test_rasio_presisi_v32344.py \
             test_ux_deep_v32345.py \
             test_deep_audit_v32346.py \
+            test_naik_drastis_v32347.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -421,6 +422,30 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: |
           QT_QPA_PLATFORM=offscreen .venv/bin/python -u test_deep_audit_v32346.py
+
+      # v3.23.47 — GERBANGKAN test_naik_drastis_v32347.py (pola FIX-F
+      # v3.23.36: revisi baru WAJIB teruji tiap push): REVISI NAIK
+      # DRASTIS 3-SYARAT + HAPUS ANALISA COM — 46 cek §A..§I (murni
+      # pandas): §A dasar 3 syarat — SO H > SO H-1 kenaikan BERAPA PUN
+      # (ambang 50% lama dihapus sisi naik) · §B/§C TIDAK ada 4.IN di
+      # tanggal H & H-1 (hanya 4.IN; 5.BARANG MASUK/ACR/BARANG KELUAR
+      # tak menutup) · §D GUARD PRESENCE baris 1.SO wajib terekam di H
+      # & H-1 (pivot fill-0 ≠ data — "jangan anggap data SO tak
+      # tersedia sebagai nol"; SO H-1 TERCATAT 0 + naik tetap berlabel) ·
+      # §E H=1 kunci penutupan bulan lalu per-pasangan · §F AUDIT GR/PCS
+      # kunci satuan independen + jalur render per-tab · §G Turun Drastis
+      # + ambang Drastis global tetap hidup & naik BEBAS ambang · §H
+      # analisa CEK lain tanpa regresi (Beda Tanggal · Hitung Manual ·
+      # ACR to BOM · BOM 0 · Promix 04 prioritas · footer CEK n) · §I
+      # analisa COM Tinggi/Rendah DIHAPUS TOTAL (segmen CEK · opsi filter
+      # · payload sel · attrs popup median) + pustaka com_analisa &
+      # settings tetap hidup tanpa konsumen.
+      - name: 'Regression NAIK DRASTIS v3.23.47 (3 syarat: SO H > SO H-1 berapa pun · tanpa 4.IN H · tanpa 4.IN H-1 · guard presence fill-0 ≠ data · audit GR/PCS · COM dihapus total + pustaka tetap — 46 cek, murni pandas)'
+        timeout-minutes: 10
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          .venv/bin/python -u test_naik_drastis_v32347.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

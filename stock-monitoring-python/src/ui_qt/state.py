@@ -35,7 +35,6 @@ from src.business.followup import FollowUpStore
 from src.business.shared_state import (
     SharedACRThreshold,
     SharedCekRingkas,
-    SharedComAmbang,
     SharedDrastisAmbang,
     SharedKategori,
     SharedManualAmbang,
@@ -45,19 +44,21 @@ from src.business.shared_state import (
     SharedTanggalH,
     load_acr_threshold,  # noqa: F401 — re-export utk view
     load_cek_ringkas,  # v3.23.8 — kini DIPAKAI state (AppContext init)
-    load_com_ambang,  # noqa: F401 — re-export utk view
     load_drastis_ambang,  # noqa: F401 — re-export utk view
     load_h_preset,
     load_manual_ambang,  # noqa: F401 — re-export utk view
     load_saldo_sistem_mode,  # noqa: F401 — re-export utk view
     save_acr_threshold,  # noqa: F401 — re-export utk view
     save_cek_ringkas,  # noqa: F401 — re-export utk view
-    save_com_ambang,  # noqa: F401 — re-export utk view
     save_drastis_ambang,  # noqa: F401 — re-export utk view
     save_h_preset,  # noqa: F401 — re-export utk view
     save_manual_ambang,  # noqa: F401 — re-export utk view
     save_saldo_sistem_mode,  # noqa: F401 — re-export utk view
 )
+
+# v3.23.47 — SharedComAmbang + load/save_com_ambang DIHAPUS dari re-export
+# bersama analisa COM (permintaan user); pustaka shared_state tetap
+# menyediakannya (key settings lama diabaikan).
 
 
 class AppContext(QObject):
@@ -119,7 +120,8 @@ class AppContext(QObject):
         if _h_preset is not None:
             self.shared_h.lock_preset(_h_preset)
         self.shared_acr = SharedACRThreshold()
-        self.shared_com = SharedComAmbang()
+        # v3.23.47 — self.shared_com DIHAPUS (analisa COM dihapus —
+        # tak ada lagi konsumen shared_com di view Qt).
         self.shared_saldo_mode = SharedSaldoSistemMode()
         self.shared_drastis = SharedDrastisAmbang()
         self.shared_manual = SharedManualAmbang()
@@ -139,7 +141,6 @@ class AppContext(QObject):
         for name, singleton in (
                 ("tanggal_h", self.shared_h),
                 ("acr", self.shared_acr),
-                ("com", self.shared_com),
                 ("saldo_mode", self.shared_saldo_mode),
                 ("drastis", self.shared_drastis),
                 ("manual", self.shared_manual),

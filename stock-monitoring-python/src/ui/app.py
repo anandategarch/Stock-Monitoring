@@ -129,7 +129,6 @@ from src.ui.deviasi_view import (
     DeviasiView,
     SharedACRThreshold,
     SharedCekRingkas,  # v3.20.0 — mode tampilan CEK Ringkas/Lengkap
-    SharedComAmbang,
     SharedDrastisAmbang,  # v3.11.56 — U6: ambang Turun/Naik Drastis bersama
     SharedKategori,  # v3.18.6 — kategori ter-link 📦/🧩/🚨 Radar
     SharedManualAmbang,  # v3.11.56 — U6: ambang Hitung Manual bersama
@@ -138,13 +137,11 @@ from src.ui.deviasi_view import (
     SharedTanggalH,
     load_acr_threshold,
     load_cek_ringkas,  # v3.20.0 — persist mode tampilan CEK
-    load_com_ambang,
     load_drastis_ambang,  # v3.11.56 — U6: persist ambang Drastis
     load_h_preset,  # v3.11.56 — pra-pipeline: H preset
     load_manual_ambang,  # v3.11.56 — U6: persist ambang Hitung Manual
     load_saldo_sistem_mode,
     save_acr_threshold,  # v3.11.56 — pra-pipeline: persist ambang
-    save_com_ambang,
     save_drastis_ambang,  # v3.11.56 — U6
     save_h_preset,  # v3.11.56 — pra-pipeline
     save_manual_ambang,  # v3.11.56 — U6
@@ -2418,10 +2415,10 @@ class StockMonitorApp:
         # > 80% absolute dan aku bisa atur") — spinbox kedua tab sinkron;
         # nilai bertahan lintas sesi (settings.json), default 80.
         self._shared_acr = SharedACRThreshold(load_acr_threshold())
-        # v3.11.12 — ambang COM Tinggi/Rendah dibagi GR & PCS (user:
-        # "bisa gak set 50% > atau <") — persist settings.json key
-        # com_ambang_pct (default 90 — v3.11.30 user: "Default 90% aja").
-        self._shared_com = SharedComAmbang(load_com_ambang())
+        # v3.23.47 — ambang COM Tinggi/Rendah (SharedComAmbang v3.11.12)
+        # DIHAPUS bersama analisa COM (permintaan user); fungsi pustaka
+        # load/save_com_ambang tetap di shared_state (key settings lama
+        # diabaikan).
         # v3.11.40 — MODE SALDO SISTEM dibagi GR & PCS (user: "2 mode
         # saldo sistem — default folder 42.17 / opsi pivot saldo akhir")
         # — persist settings.json key saldo_sistem_mode (default "4217" —
@@ -4890,7 +4887,7 @@ class StockMonitorApp:
                  bg=C_CARD, fg=C_TEXT_MUTED, font=font(8)).pack(
             anchor="w", pady=(2, 8))
 
-        # --- r1: TANGGAL H (preset) + AMBANG ACR + AMBANG COM ---
+        # --- r1: TANGGAL H (preset) + AMBANG ACR ---
         r1 = tk.Frame(inner, bg=C_CARD)
         r1.pack(fill="x")
         tk.Label(r1, text="TANGGAL H", bg=C_CARD, fg=C_TEXT_MUTED,
@@ -4936,20 +4933,8 @@ class StockMonitorApp:
         tk.Label(r1, text="% ×BOM", bg=C_CARD, fg=C_TEXT_MUTED,
                  font=font(8)).pack(side="left", padx=(3, 16))
 
-        tk.Label(r1, text="AMBANG COM ±", bg=C_CARD, fg=C_TEXT_MUTED,
-                 font=font(8, "bold")).pack(side="left")
-        self._pre_com_var = tk.StringVar(
-            value=self._fmt_pre_num(self._shared_com.pct))
-        com_spin = ttk.Spinbox(
-            r1, textvariable=self._pre_com_var, from_=0, to=500,
-            increment=5, width=5, font=font(9),
-            command=self._on_pre_com_change)
-        com_spin.pack(side="left", padx=(6, 0))
-        com_spin.bind("<Return>", lambda e: self._on_pre_com_change())
-        com_spin.bind(
-            "<FocusOut>", lambda e: self._on_pre_focusout("com"))  # v3.11.57
-        tk.Label(r1, text="% dr median", bg=C_CARD, fg=C_TEXT_MUTED,
-                 font=font(8)).pack(side="left", padx=(3, 0))
+        # v3.23.47 — spin AMBANG COM kartu pra-pipeline DIHAPUS bersama
+        # analisa COM (permintaan user).
 
         # --- r2: AMBANG DRASTIS + AMBANG MANUAL + SALDO SISTEM ---
         r2 = tk.Frame(inner, bg=C_CARD)
@@ -5006,8 +4991,6 @@ class StockMonitorApp:
         # memicu command spinbox → tanpa loop umpan balik).
         self._shared_acr.subscribe(
             lambda v: self._set_pre_var("_pre_acr_var", v))
-        self._shared_com.subscribe(
-            lambda v: self._set_pre_var("_pre_com_var", v))
         self._shared_drastis.subscribe(
             lambda v: self._set_pre_var("_pre_drastis_var", v))
         self._shared_manual.subscribe(
@@ -5129,17 +5112,6 @@ class StockMonitorApp:
         if self._shared_acr.set(val):
             save_acr_threshold(val)
 
-    def _on_pre_com_change(self, silent=False):
-        val = self._pre_float(
-            self._pre_com_var, self._shared_com.pct, 0.0, 500.0,
-            "Ambang COM",
-            "Ambang harus angka 0–500 (persen dari |median| selisih COM).",
-            silent=silent)
-        if val is None:
-            return
-        if self._shared_com.set(val):
-            save_com_ambang(val)
-
     def _on_pre_drastis_change(self, silent=False):
         val = self._pre_float(
             self._pre_drastis_var, self._shared_drastis.pct, 5.0, 95.0,
@@ -5193,8 +5165,6 @@ class StockMonitorApp:
                 self._on_pre_h_change()
             elif which == "acr":
                 self._on_pre_acr_change(silent=True)
-            elif which == "com":
-                self._on_pre_com_change(silent=True)
             elif which == "drastis":
                 self._on_pre_drastis_change(silent=True)
             elif which == "manual":
@@ -5210,7 +5180,7 @@ class StockMonitorApp:
         keyboard accessibility, Enter virtual, dsb.). Kontrak kartu
         "set sekali → proses" (v3.11.56) kini penuh: apa yang tertulis
         di kartu saat MULAI ditekan = yang dipakai render pertama."""
-        for _which in ("h", "acr", "com", "drastis", "manual"):
+        for _which in ("h", "acr", "drastis", "manual"):
             self._on_pre_focusout(_which)
 
     # =====================================================================
@@ -6920,7 +6890,6 @@ class StockMonitorApp:
             shared_cache=self._deviasi_pivot_cache,
             h_state=self._shared_h, h_editable=True,
             acr_state=self._shared_acr,   # v3.9.21 — ambang ACR bersama
-            com_state=self._shared_com,   # v3.11.12 — ambang COM bersama
             saldo_sistem_state=self._shared_saldo_sistem,  # v3.11.40 — mode saldo sistem
             drastis_state=self._shared_drastis,  # v3.11.56 — U6: ambang Drastis
             manual_state=self._shared_manual,    # v3.11.56 — U6: ambang Hitung Manual
@@ -6943,7 +6912,6 @@ class StockMonitorApp:
             shared_cache=self._deviasi_pivot_cache,
             h_state=self._shared_h, h_editable=False,
             acr_state=self._shared_acr,   # v3.9.21 — ambang ACR bersama
-            com_state=self._shared_com,   # v3.11.12 — ambang COM bersama
             saldo_sistem_state=self._shared_saldo_sistem,  # v3.11.40 — mode saldo sistem
             drastis_state=self._shared_drastis,  # v3.11.56 — U6: ambang Drastis
             manual_state=self._shared_manual,    # v3.11.56 — U6: ambang Hitung Manual

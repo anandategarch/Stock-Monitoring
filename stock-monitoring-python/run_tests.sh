@@ -211,6 +211,15 @@ QT_QPA_PLATFORM=offscreen "$PY" test_filter_qt.py || _rc=$?
 # order · Excel WinError 5 · LogTap lock · cap 5000 lintas-tick)
 echo "[test] menjalankan: $PY test_deep_audit_v32346.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_deep_audit_v32346.py || _rc=$?
+# v3.23.47 — suite REVISI NAIK DRASTIS 3-SYARAT + HAPUS ANALISA COM
+# (murni pandas tanpa display): §A dasar 3 syarat + kenaikan berapa pun
+# (ambang 50% dihapus sisi naik) · §B/§C 4.IN H & H-1 (hanya 4.IN;
+# 5.BM/ACR/BK tak menutup) · §D guard presence SO H & H-1 terekam
+# (fill-0 ≠ data) · §E H=1 penutupan bulan lalu · §F audit GR/PCS kunci
+# satuan + per-tab · §G Turun Drastis + ambang global hidup · §H analisa
+# CEK lain tanpa regresi · §I COM dihapus total + pustaka tetap hidup.
+echo "[test] menjalankan: $PY test_naik_drastis_v32347.py"
+"$PY" test_naik_drastis_v32347.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi
