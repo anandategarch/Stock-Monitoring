@@ -682,8 +682,19 @@ def main() -> int:
           "SATUAN BESAR + UI Config",
           "BULAN INI" in cfg_json and "SATUAN BESAR" in cfg_json
           and "tab ⚙️ Config" in cfg_json)
-    check("E6 versi aplikasi 3.23.49",
-          APP_VERSION == "3.23.49", APP_VERSION)
+    # v3.23.51 — dulunya hard-pin APP_VERSION == "3.23.49" (stale tiap
+    # bump versi — pola anti hard-pin v3.11.57 test_ui_redesign §1);
+    # kini cek KONSISTENSI: versi aktif HARUS = entri teratas CHANGELOG.
+    import re as _re_e6
+    _cl_e6 = _re_e6.search(
+        r"^## v(\d+\.\d+\.\d+)",
+        Path(__file__).with_name("CHANGELOG.md").read_text(
+            encoding="utf-8"),
+        _re_e6.MULTILINE)
+    check("E6 versi aplikasi sinkron dgn entri teratas CHANGELOG",
+          _cl_e6 is not None and _cl_e6.group(1) == APP_VERSION,
+          f"APP_VERSION={APP_VERSION} · CHANGELOG teratas="
+          f"{_cl_e6.group(1) if _cl_e6 else None}")
 
     # --- cleanup isolasi -------------------------------------------
     fu._BASE = _orig_base

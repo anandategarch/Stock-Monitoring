@@ -168,6 +168,7 @@ jobs:
             test_followup_narasi_v32348.py \
             test_followup_narasi_v32349.py \
             test_deviasi_mode_rows_v32350.py \
+            test_followup_so_new_v32351.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -512,6 +513,29 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: |
           .venv/bin/python -u test_deviasi_mode_rows_v32350.py
+
+      # v3.23.51 — GERBANGKAN test_followup_so_new_v32351.py (pola
+      # FIX-F v3.23.36): AUTO-SELESAI FOLLOW UP ROUTE "SO BARU SETELAH
+      # JENDELA" (permintaan user: "pada tab follow up gak bisa detect
+      # kaalu follow up nya sudah selesai?"): route v3.23.27 hanya
+      # membandingkan saldo SO tanggal YANG SAMA di jendela H±2 — alur
+      # mingguan nyata (hitung baru datang SETELAH jendela, tanggal
+      # lama tak pernah direvisi) tak pernah terpicu → MENUNGGU
+      # selamanya. §K core alur mingguan (SO baru tgl 22 ≠ anchor 50,
+      # dev lama masih ≠ 0 → SELESAI + alasan persis) · multi-tanggal
+      # ascending · kontrol saldo SAMA → MENUNGGU · saldo sama +
+      # dev==0 → jalur lama 3 · tepi jendela h+3 vs h+2 + urutan alasan
+      # 5→6 · anchor skip jujur (""/tak-parse/RADAR numerik) · anchor 0
+      # · h None · penutupan bulan lalu negatif dikecualikan · epsilon
+      # 1e-6 · zero-regression jalur 1/2/4 · kolom kerja FU · idempoten
+      # + persist + listener · asal eksklusif · snapshot pra-v3.9.6 ·
+      # batas rollover bulan konservatif. Murni pandas.
+      - name: 'Regression AUTO-SELESAI SO BARU v3.23.51 (route SO baru setelah jendela H±2 — saldo SO terbaru berbeda dari anchor kolom T → SELESAI; menutup celah alur mingguan route v3.23.27 — 34 cek, murni pandas)'
+        timeout-minutes: 10
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          .venv/bin/python -u test_followup_so_new_v32351.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

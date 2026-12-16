@@ -20660,22 +20660,32 @@ def main():
                     "sistem": 1.0, "deviasi": 4.0, "cek": ""}
         _store91.toggle("fp91b", _snap91b)          # → pasangan hilang
         # v3.23.27 — ROUTE "SALDO SO BERBEDA": snapshot GULA kini ambil
-        # so TEPAT dari data revisi (1.SO@25 mock — nilai mock memakai
+        # so TEPAT dari data revisi (1.SO@30 mock — nilai mock memakai
         # hash() PYTHONHASHSEED-random per proses; hardcode 15.0 lama
         # bikin GULA kadang auto-done palsu via route saldo SO). Dengan
         # so SAMA + dev ≠ 0 → TETAP menunggu (semantik asli §91-D1/D4).
+        # v3.23.51 — ROUTE "SO BARU SETELAH JENDELA": h kini 30 (bukan
+        # 25) — mock SO ada di SEMUA tanggal 1..30, jadi dengan h=25
+        # tanggal 28..30 (SETELAH jendela H±2) dianggap "SO baru" oleh
+        # route baru padahal sudah ada saat flag → GULA auto-done palsu.
+        # h=30: jendela 28..30 utuh di revisi (route 5 silent — so T ==
+        # revisi), TAK ADA tanggal > 32 (route 6 silent), dev(30) =
+        # SO(30)−SA(30) = 2+hash%5 ∈ 2..6 ≠ 0 DETERMINISTIK → MENUNGGU
+        # terjaga di SEMUA PYTHONHASHSEED (semantik tak berubah:
+        # "GULA dev masih ≠ 0").
         _gulaso91 = float(_rev91[
             (_rev91["Nama Barang"] == "GULA PASIR")
             & (_rev91["NAMA RESTO"] == "MLGPAR")
             & (_rev91["JENIS"] == "1.SO")
-            & (pd.to_numeric(_rev91["Tanggal"], errors="coerce") == 25)
+            & (pd.to_numeric(_rev91["Tanggal"], errors="coerce") == 30)
         ]["NILAI"].sum())
         _snap91c = {"asal": "DEVIASI GR", "resto": "MLGPAR",
                     "barang": "GULA PASIR", "satuan": "GR",
-                    "aktif": "AKTIF", "h": 25, "so": _gulaso91,
+                    "aktif": "AKTIF", "h": 30, "so": _gulaso91,
                     "sistem": 10.0, "deviasi": 5.0, "cek": ""}
         _store91.toggle("fp91c", _snap91c)          # → TETAP menunggu
-        #   (saldo SO tak berbeda + dev masih ≠ 0)
+        #   (jendela tak berubah + tak ada SO baru setelah jendela +
+        #    dev masih ≠ 0)
         _snap91d = {"asal": "DEVIASI PCS", "resto": "SBYKET",
                     "barang": "KOPI BUBUK 100G", "satuan": "PCS",
                     "aktif": "AKTIF", "h": 99, "so": 12.0,

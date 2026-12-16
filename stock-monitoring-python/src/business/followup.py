@@ -19,7 +19,12 @@ utk file korup, flag last_recovery / last_save_error).
   kunci pasangan DINORMALISASI kedua sisi (Bug 2) + jalur dev==0
   kini bersyarat BASIS KONSISTEN: sistem snapshot harus = running
   saldo revisi di H (Bug 1 — snapshot mode 42.17 tidak lagi
-  auto-done palsu).
+  auto-done palsu). v3.23.27 — ROUTE "SALDO SO BERBEDA" (saldo SO
+  1.SO tanggal YANG SAMA jendela H±2 berbeda dari snapshot →
+  SELESAI). v3.23.51 — ROUTE "SO BARU SETELAH JENDELA" (saldo SO
+  baru tanggal d ≥ h+3 — hitung mingguan berikutnya — BERBEDA dari
+  snapshot so kolom T → SELESAI; menutup celah alur mingguan yang
+  membuat route v3.23.27 tak pernah terpicu).
 - export_xlsx(path) → sheet "FOLLOW UP": kolom BERHENTI di Keterangan
   (Resto · Nama Barang · SO tanggal H−2..H+2 · Sistem · Deviasi ·
   Nominal · Loss Surplus to BOM · Keterangan) + number-format
@@ -691,6 +696,27 @@ class FollowUpStore:
            T-2 saat H==1 / d==0 tanpa kunci penutupan / tanggal absen
            di revisi. Deviasi revisi masih ≠ 0 pun tetap SELESAI (sisa
            anomali = kondisi BARU — centang ulang bila mau dipantau).
+        6. v3.23.51 — ROUTE "SO BARU SETELAH JENDELA" (user: "pada tab
+           follow up gak bisa detect kaalu follow up nya sudah
+           selesai?"): rekap Deviasi Weekly MENUMPUK file mingguan —
+           tanggal lama tak pernah direvisi, hitung baru datang di
+           tanggal SETELAH jendela (d ≥ h+3) → route 5 (tanggal yang
+           sama) tak pernah terpicu di alur nyata dan baris
+           MENUNGGU selamanya. Kini: SO baru d ≥ h+3 yang BERBEDA
+           dari anchor (snapshot 'so' = kolom T — nilai yang user
+           lihat saat mencentang; BUKAN so_p1/so_p2 yang bisa
+           0-artifisial pivot utk tanggal tanpa data, BUKAN Sistem
+           ber-basis 42.17) → SELESAI "saldo SO rekap Deviasi Weekly
+           berbeda dari snapshot (SO baru tgl D lama→baru; …)".
+           Saldo baru SAMA dengan anchor → BUKAN 'berbeda' → jalur
+           lama APA ADANYA (re-count konfirmasi nilai sama = kondisi
+           flag masih berlaku). Skip jujur: 'so' absen/""/tak
+           ter-parse · h None · tanggal penutupan bulan lalu
+           (negatif — kronologis lebih tua dari flag) · epsilon
+           1e-6. Urutan alasan: 5 (jendela) → 6 (setelah-jendela)
+           → 3/4 — parity keluarga alasan nilai-SO; cabang route 3
+           dev≠0 'continue' tak menelan deteksi (dev lama masih ≠ 0
+           di H tetap SELESAI bila saldo SO terbaru berbeda).
 
         v3.11.59 — FIX BUG 2 (MED): kunci pasangan kini DINORMALISASI
         kedua sisi (norm_nama_barang_key / norm_nama_resto_key dari
@@ -865,6 +891,61 @@ class FollowUpStore:
             return ("saldo SO rekap Deviasi Weekly berbeda dari snapshot "
                     f"({parts})")
 
+        # v3.23.51 — ROUTE "SO BARU SETELAH JENDELA": menutup celah alur
+        # MINGGUAN user (user: "pada tab follow up gak bisa detect kaalu
+        # follow up nya sudah selesai?"): hitung mingguan baru datang di
+        # tanggal SETELAH jendela snapshot H±2 — tanggal lama di rekap
+        # Deviasi Weekly tidak pernah direvisi, jadi ROUTE v3.23.27
+        # (bandingkan tanggal yang SAMA) tak pernah terpicu dan baris
+        # MENUNGGU selamanya padahal resto sudah re-stock-opname.
+        def _so_after_window_changes(snap, key, h) -> list:
+            """Tanggal SO SETELAH jendela snapshot (d ≥ h+3) yang
+            tercatat di revisi dengan nilai BERBEDA dari anchor —
+            [(tgl, lama, baru)] ascending.
+
+            ANCHOR = snapshot 'so' (kolom T — nilai saldo SO yang user
+            LIHAT saat mencentang; BUKAN so_p1/so_p2 yang bisa 0-artifisial
+            pivot untuk tanggal yang belum ada data, dan BUKAN Sistem yang
+            bisa ber-basis 42.17 — pelajaran Bug 1 v3.11.59). Semantik =
+            permintaan user: "nilai saldo so pada folder deviasi weekly
+            berbeda itu sudah bisa dianggap selesai" — saldo SO TERBARU
+            beda dari saldo saat dicentang → tindak lanjut sudah
+            dijawar resto (re-count / koreksi), kondisi LAMA selesai
+            (sisa anomali = kondisi BARU — centang ulang bila mau
+            dipantau lagi; deviasi revisi masih ≠ 0 pun tetap SELESAI).
+
+            SKIP jujur (bukan 'berbeda'): 'so' absen/""/None/tak
+            ter-parse (RADAR tak tercatat — nilai lama tak diketahui) ·
+            h None · tanggal PENUTUPAN bulan lalu (negatif — kronologis
+            LEBIH TUA dari flag, d < 1) · tanggal dalam jendela H±2
+            (domain ROUTE v3.23.27). Epsilon 1e-6 (parity BASIS
+            KONSISTEN / route v3.23.27)."""
+            if h is None:
+                return []
+            raw = snap.get("so")
+            if raw is None or (isinstance(raw, str)
+                               and not str(raw).strip()):
+                return []   # RADAR ""/absen — nilai lama tak diketahui
+            try:
+                old = float(raw)
+            except (TypeError, ValueError):
+                return []
+            if pd.isna(old):
+                return []
+            out: list = []
+            for d, new in sorted(_lazy_map("1.SO").get(key, {}).items()):
+                if d < 1 or d < (h + 3):
+                    continue   # penutupan bulan lalu / dalam jendela H±2
+                if abs(float(new) - old) > 1e-6:
+                    out.append((d, old, float(new)))
+            return out
+
+        def _so_new_reason(chg) -> str:
+            parts = "; ".join(f"tgl {d:g} {old:g}→{new:g}"
+                              for d, old, new in chg)
+            return ("saldo SO rekap Deviasi Weekly berbeda dari snapshot "
+                    f"(SO baru {parts})")
+
         done: list = []
         now = datetime.now().isoformat(timespec="seconds")
         for fp, snap in pending:
@@ -896,11 +977,28 @@ class FollowUpStore:
                     # berubah → jalur lama 1/2/3/4 APA ADANYA
                     # (zero-regression).
                     so_chg = _so_window_changes(snap, key, h)
+                    # v3.23.51 — ROUTE "SO BARU SETELAH JENDELA": SO
+                    # baru SETELAH jendela H±2 (d ≥ h+3, alur mingguan
+                    # rekap Deviasi Weekly) BERBEDA dari snapshot SO(H)
+                    # → SELESAI (resto sudah re-stock-opname — kondisi
+                    # lama terjawar; saldo SAMA → TIDAK 'berbeda' →
+                    # jalur lama APA ADANYA). Diletakkan SETELAH route
+                    # v3.23.27 (perubahan tanggal-YANG-SAMA lebih
+                    # spesifik — jendela dulu, baru setelah-jendela)
+                    # dan SEBELUM jalur 3/4 (parity keluarga alasan
+                    # berbasis nilai SO: 5 → 6 → 3 → 4; jalur 3 cabang
+                    # dev≠0 'continue' TIDAK boleh menelan deteksi ini).
+                    so_new = _so_after_window_changes(snap, key, h)
                     if so_chg:
                         dev_now = (tmap.get(h)
                                    if h is not None and h in tmap
                                    else None)
                         reason = _so_change_reason(so_chg)
+                    elif so_new:
+                        dev_now = (tmap.get(h)
+                                   if h is not None and h in tmap
+                                   else None)
+                        reason = _so_new_reason(so_new)
                     elif h is not None and h in tmap:
                         dev_now = tmap[h]
                         if dev_now != 0:

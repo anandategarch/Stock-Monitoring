@@ -176,6 +176,13 @@
 # detail, bukan crash di tengah suite.
 "test_followup_so_v32327.py" = ["BLE001"]
 
+# test_followup_so_new_v32351.py (regresi auto-resolve follow up ROUTE
+# "SO BARU SETELAH JENDELA" v3.23.51) — gaya sama dengan
+# test_followup_so_v32327.py: guard defensif best-effort (baca balik
+# followup_resolved.json tmp) menangkap Exception lebar supaya cek
+# tetap melaporkan FAIL dgn detail, bukan crash di tengah suite.
+"test_followup_so_new_v32351.py" = ["BLE001"]
+
 # test_deep_audit_v32329.py (regresi deep audit fix 2-c v3.23.29) —
 # gaya sama dengan suite UI lain: harness defensif (bootstrap glvnd
 # opsional + close window best-effort + akses model kolom produksi)
