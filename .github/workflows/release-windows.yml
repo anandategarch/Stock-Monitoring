@@ -169,6 +169,7 @@ jobs:
             test_followup_narasi_v32349.py \
             test_deviasi_mode_rows_v32350.py \
             test_followup_so_new_v32351.py \
+            test_deviasi_popup_po_menunggu_v32352.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -536,6 +537,33 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: |
           .venv/bin/python -u test_followup_so_new_v32351.py
+
+      # v3.23.52 — GERBANGKAN test_deviasi_popup_po_menunggu_v32352.py
+      # (pola FIX-F v3.23.36): PO MENUNGGU DI POPUP DEVIASI GR/PCS —
+      # user: "tambahkan PO menunggu ke popup deviasi gr & pcs; saat ini
+      # kolom Nomor PO popup hanya dari transaksi IN (4.IN); aplikasi
+      # sudah punya mekanisme PO Menunggu tab Rekap Selisih IN". §A
+      # helper pipeline po_menunggu_nomor_map (SATU mekanisme delegasi
+      # extract_po_pending + _po_menunggu_pairs — status filter ·
+      # normalisasi resto/barang kanonik · dedup multi line-item ·
+      # konversi tak mengubah nomor · None/kolom-hilang → {}) · §B
+      # build_popup_rows 14 skenario task (Nomor PO IN tak hilang/berubah
+      # · baris info 'Status Saat Ini ⏳ Menunggu' paling bawah · dedup+
+      # terurut · frame IDENTIK tanpa peta · kapitalisasi/Cabang-PO
+      # drift tetap cocok · pasangan tak tertukar · nomor menunggu
+      # TIDAK pernah di sel tanggal (bukan transaksi IN) · GR/PCS
+      # satuan-scoped tetap terpisah · attrs footer tetap) · §C plumbing
+      # Qt offscreen (AppContext.set_dataset → data_ready → load_data →
+      # engine → double-click → dialog TABEL berisi baris info GR &
+      # PCS · pipeline diperbarui memakai peta TERBARU · pemanggil lama
+      # tanpa peta tak tersentuh). Pandas + Qt offscreen.
+      - name: 'Regression PO MENUNGGU POPUP v3.23.52 (baris info Status Saat Ini di kolom Nomor PO popup Deviasi GR/PCS — satu mekanisme Rekap Selisih IN · Nomor PO IN utuh · nomor menunggu bukan transaksi tanggal · peta pipeline terbaru — 50 cek, pandas + Qt offscreen)'
+        timeout-minutes: 10
+        env:
+          PYTHONUNBUFFERED: "1"
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          .venv/bin/python -u test_deviasi_popup_po_menunggu_v32352.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

@@ -194,6 +194,11 @@ class DeviasiEngine:
         # engine tak lagi membaca ambang COM).
         self.saldo_sistem_mode = "4217"
         self.saldo_sistem_map: dict = {}
+        # v3.23.52 — peta {(resto, barang): [nomor PO, ...]} PO ber-Status
+        # 'Menunggu diproses' (dari ctx.po_menunggu_map via load_data) utk
+        # baris info 'Status Saat Ini' popup Detail Deviasi. Default kosong
+        # = popup tanpa info (perilaku lama — pra-load/pemanggil lama).
+        self.po_menunggu_map: dict = {}
         self.manual_ratio = 1.3
         self.drastis_pct = 50.0
         self.cek_ringkas = True
@@ -374,15 +379,23 @@ def show_deviasi_popup_qt(parent, data: pd.DataFrame, nama_barang: str,
                           h: int | None = None,
                           saldo_sistem_map: dict | None = None,
                           saldo_sistem_mode: str = "4217",
-                          mark_tgl=None, cek_text=None) -> DeviasiDetailDialog:
+                          mark_tgl=None, cek_text=None,
+                          po_menunggu_map: dict | None = None) -> DeviasiDetailDialog:
     """Buka popup detail (parity show_deviasi_popup Tk — data murni
-    build_popup_rows, TANPA widget Tk)."""
+    build_popup_rows, TANPA widget Tk).
+
+    v3.23.52 — param ``po_menunggu_map`` (peta nomor PO 'Menunggu
+    diproses' dari ctx — SATU mekanisme Rekap Selisih IN): diteruskan
+    ke build_popup_rows → baris info 'Status Saat Ini ⏳ Menunggu:
+    PO.xxx' paling bawah popup. None (pemanggil lain: nominal/
+    followup/radar + jalur Tk) → popup PERSIS seperti sebelumnya."""
     title = f"{nama_barang} — {nama_resto}"
     if satuan:
         title += f"  ({satuan})"
     rows = build_popup_rows(data, nama_barang, nama_resto, satuan=satuan,
                             h=h, saldo_sistem_map=saldo_sistem_map,
-                            saldo_sistem_mode=saldo_sistem_mode)
+                            saldo_sistem_mode=saldo_sistem_mode,
+                            po_menunggu_map=po_menunggu_map)
     from src.business.deviasi_popup_rows import _fmt_tanggal
     h_label = _fmt_tanggal(h) if h is not None else ""
     dlg = getattr(parent, "_dev_popup", None)
@@ -925,13 +938,18 @@ class DeviasiViewQt(QWidget):
                   harga_map: dict | None = None,
                   konversi_map: dict | None = None,
                   saldo_sistem_map: dict | None = None,
-                  lalu_provider: Callable | None = None) -> None:
+                  lalu_provider: Callable | None = None,
+                  po_menunggu_map: dict | None = None) -> None:
         eng = self.engine
         eng.data = data
         eng.in_detail = in_detail
         eng.harga_map = harga_map or {}
         eng.konversi_map = konversi_map
         eng.saldo_sistem_map = saldo_sistem_map or {}
+        # v3.23.52 — peta PO Menunggu run TERBARU (di-set tiap
+        # data_ready — popup tak pernah memakai peta run sebelumnya;
+        # default None = pemanggil lama → kosong = perilaku lama)
+        eng.po_menunggu_map = po_menunggu_map or {}
         eng._harga_pair_cache = None
         eng._ri_bal_cache = None
         eng._cached_pivot = None
@@ -1062,7 +1080,8 @@ class DeviasiViewQt(QWidget):
                     harga_map=self.ctx.harga_map,
                     konversi_map=self.ctx.konversi_map,
                     saldo_sistem_map=self.ctx.saldo_sistem_map,
-                    lalu_provider=lambda: self.ctx.lalu_file_df)
+                    lalu_provider=lambda: self.ctx.lalu_file_df,
+                    po_menunggu_map=self.ctx.po_menunggu_map)
             else:
                 self._pending_load = True
                 self._dirty = False   # superseded oleh muat penuh
@@ -1898,6 +1917,10 @@ class DeviasiViewQt(QWidget):
             satuan=satuan or None, h=eng.tanggal_h,
             saldo_sistem_map=eng.saldo_sistem_map,
             saldo_sistem_mode=eng.saldo_sistem_mode,
+            # v3.23.52 — peta PO Menunggu pasangan ini → baris info
+            # 'Status Saat Ini ⏳ Menunggu' di kolom Nomor PO popup
+            # (kedua tab GR & PCS — satu view, satuan_mode beda).
+            po_menunggu_map=eng.po_menunggu_map,
             cek_text=cek_raw or None)
 
     # ============================================================
