@@ -260,6 +260,14 @@ QT_QPA_PLATFORM=offscreen "$PY" test_followup_narasi_v32349.py || _rc=$?
 # §I peta kosong kedua mode identik. Murni pandas — tanpa display.
 echo "[test] menjalankan: $PY test_deviasi_mode_rows_v32350.py"
 "$PY" test_deviasi_mode_rows_v32350.py || _rc=$?
+# v3.23.51 — suite auto-resolve follow up ROUTE "SO BARU SETELAH
+# JENDELA" (deteksi SELESAI saat hitung mingguan baru datang di
+# tanggal SETELAH jendela snapshot H±2 — saldo SO terbaru BERBEDA
+# dari anchor kolom T; menutup celah alur mingguan yang membuat
+# route v3.23.27 tak pernah terpicu; cakupan RADAR; batas rollover
+# bulan konservatif; murni pandas — tanpa display)
+echo "[test] menjalankan: $PY test_followup_so_new_v32351.py"
+"$PY" test_followup_so_new_v32351.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi
