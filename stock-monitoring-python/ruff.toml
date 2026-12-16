@@ -257,3 +257,11 @@
 # menangkap Exception lebar supaya cek melaporkan FAIL dgn detail,
 # bukan crash di tengah suite.
 "test_ux_deep_v32345.py" = ["BLE001", "S110"]
+
+# test_deviasi_popup_po_menunggu_v32352.py (regresi PO MENUNGGU DI POPUP
+# DEVIASI GR/PCS v3.23.52 — baris info 'Status Saat Ini ⏳ Menunggu' kolom
+# Nomor PO) — gaya sama dengan suite regresi lain: harness defensif
+# (bootstrap glvnd opsional + cleanup view/popup best-effort + guard
+# crash per-seksi) menangkap Exception lebar supaya cek melaporkan FAIL
+# dgn detail, bukan crash di tengah suite.
+"test_deviasi_popup_po_menunggu_v32352.py" = ["BLE001", "S110"]

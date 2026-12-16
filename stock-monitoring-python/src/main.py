@@ -27,6 +27,7 @@ from src.pipeline.fn_audit import (
     detect_data_period,
     extract_po_pending,
     month_lengths,
+    po_menunggu_nomor_map,
 )
 
 # v3.11.35 — _rekap_barangs · v3.11.59 — _extract_append1_maps (kunci
@@ -340,6 +341,15 @@ def run_pipeline(config_path: str = None, verbose: bool = True, stop_event=None)
         if b.strip() and b.strip().lower() not in ("nan", "none")
     })
     audit_result = {"df": audit_df, "kpi": audit_kpi, "desc": audit_desc,
+                    # v3.23.52 — peta {(resto, barang): [nomor PO, ...]}
+                    # PO ber-Status 'Menunggu diproses' (Rincian PO 32.43,
+                    # SATU mekanisme dgn tab Rekap Selisih IN —
+                    # po_menunggu_nomor_map delegasi extract_po_pending +
+                    # _po_menunggu_pairs) — diteruskan AppContext → popup
+                    # Detail Deviasi GR/PCS baris 'Status Saat Ini'.
+                    # PO menunggu = keadaan TERKINI (bukan transaksi
+                    # bertanggal) — TIDAK menyentuh audit/baris 4.IN.
+                    "po_menunggu_map": po_menunggu_nomor_map(po_pending_df),
                     # v3.10 — panjang bulan asli utk rentang filter view
                     "period": [int(period[0]), int(period[1])],
                     "month_len": int(month_len),

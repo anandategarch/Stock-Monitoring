@@ -934,6 +934,29 @@ def _po_menunggu_pairs(po_pending_df: "pd.DataFrame | None",
     return out
 
 
+def po_menunggu_nomor_map(po_pending_df: "pd.DataFrame | None",
+                          konversi: "dict | None" = None) -> dict:
+    """v3.23.52 — {(resto, barang): [nomor PO, ...]} nomor PO menunggu
+    per pasangan — peta TERPROSES utk UI popup Detail Deviasi GR/PCS.
+
+    SATU MEKANISME dengan tab Rekap Selisih IN (bukan mekanisme baru):
+    ekstraksi status + pasangan + normalisasi kanonik sepenuhnya di-DELEGASI
+    ke extract_po_pending + _po_menunggu_pairs (kunci = (norm_resto,
+    norm_barang) — drift ejaan/Cabang-PO tetap cocok). ``konversi`` TIDAK
+    memengaruhi hasil nomor (hanya qty/satuan label di _po_menunggu_pairs)
+    — param hadir supaya pemanggil boleh meneruskan peta yang sama.
+
+    Nilai = daftar nomor DEDUP + TERURUT (multi line-item satu PO → satu
+    nomor; 'PO-002' vs 'PO-2' adalah dua nomor berbeda — string apa
+    adanya). Pasangan tanpa nomor valid dibuang _po_menunggu_pairs;
+    entri ber-nomor kosong difilter di sini. Frame None/kosong/tanpa
+    kolom status → {} (popup lama tak berubah)."""
+    pairs = _po_menunggu_pairs(extract_po_pending(po_pending_df), konversi)
+    return {pair: sorted({str(n).strip()
+                          for n, *_ in items if str(n).strip()})
+            for pair, items in pairs.items()}
+
+
 def _po_menunggu_note(items) -> str:
     """Catatan 'PO Menunggu: PO.xxx (qty 120 BOTOL), PO.yyy (qty 5
     KARTON*) (+2)' — maks 2 nomor dituliskan, sisanya dihitung (pola

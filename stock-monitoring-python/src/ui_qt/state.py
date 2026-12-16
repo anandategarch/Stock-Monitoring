@@ -87,6 +87,14 @@ class AppContext(QObject):
         self.harga_map: dict = {}
         self.konversi_map: dict = {}
         self.saldo_sistem_map: dict = {}
+        # v3.23.52 — peta {(resto, barang): [nomor PO, ...]} PO ber-Status
+        # 'Menunggu diproses' (Rincian PO 32.43 — pipeline
+        # po_menunggu_nomor_map, SATU mekanisme dgn tab Rekap Selisih IN)
+        # utk baris 'Status Saat Ini' popup Detail Deviasi GR/PCS.
+        # Dibangun SEKALI di pipeline → TANPA baca ulang file 32.43 saat
+        # popup dibuka; identitas frame dataset (set_dataset) menjamin
+        # popup selalu memakai peta run TERBARU (bukan run sebelumnya).
+        self.po_menunggu_map: dict = {}
         self.kategori_4217_df: pd.DataFrame | None = None
         self.rekap_barangs: set = set()
         self._lalu_file_df: pd.DataFrame | None = None
@@ -250,6 +258,10 @@ class AppContext(QObject):
             self.harga_map = audit_result.get("harga_map") or {}
             self.konversi_map = audit_result.get("konversi_map") or {}
             self.saldo_sistem_map = audit_result.get("saldo_sistem_map") or {}
+            # v3.23.52 — peta nomor PO Menunggu (lihat __init__; jalur
+            # audit_result lama tanpa key → {} = popup lama tak berubah)
+            self.po_menunggu_map = (
+                audit_result.get("po_menunggu_map") or {})
             self.kategori_4217_df = audit_result.get("kategori_4217_df")
             self.rekap_barangs = audit_result.get("rekap_barangs") or set()
         self.last_run_time = datetime.now()

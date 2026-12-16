@@ -455,7 +455,8 @@ def build_popup_rows(data: pd.DataFrame, nama_barang: str,
                      nama_resto: str, satuan: str | None = None,
                      h: int | None = None,
                      saldo_sistem_map: dict | None = None,
-                     saldo_sistem_mode: str = "4217"
+                     saldo_sistem_mode: str = "4217",
+                     po_menunggu_map: dict | None = None
                      ) -> pd.DataFrame:
     """Pure pandas (thread-safe) — siapkan baris popup per Tanggal.
 
@@ -535,6 +536,30 @@ def build_popup_rows(data: pd.DataFrame, nama_barang: str,
     Indeks baris TETAP 3 JENIS (tanggal BM-only tak memunculkan
     baris baru — pola kolom ACR v3.11.9; kolom lama tak bergeser
     selain sisipan baru).
+
+    v3.23.52 — BARIS INFO "Status Saat Ini" PO MENUNGGU (user: PO
+    ber-Status 'Menunggu diproses' Rincian PO 32.43 juga terlihat
+    di popup GR/PCS, BUKAN hanya di tab Rekap Selisih IN):
+    param ``po_menunggu_map`` = {(resto, barang): [nomor PO, ...]}
+    (pipeline po_menunggu_nomor_map — SATU mekanisme identifikasi
+    dgn Rekap Selisih IN; kunci pasangan KANONIK norm_nama_resto_key
+    × norm_nama_barang_key — lookup di sini menormalkan
+    nama_resto/nama_barang dgn _norm_resto_lalu/_norm_name_lalu yang
+    mendelegasi ke fungsi KANONIK yang sama → drift ejaan/
+    kapitalisasi/format Cabang-PO tetap cocok). Pasangan punya PO
+    menunggu → SATU baris info paling bawah: Tanggal = 'Status Saat
+    Ini', kolom Nomor PO = '⏳ Menunggu: PO.xxx, PO.yyy' (dedup +
+    terurut — defensif di sini juga), kolom lain kosong.
+    PO menunggu = keadaan TERKINI (bukan transaksi bertanggal) →
+    nomornya TIDAK pernah masuk sel Nomor PO baris tanggal mana pun
+    (baris 4.IN tetap murni transaksi IN — nomor PO IN tak boleh
+    hilang/berubah; PO menunggu tak boleh dianggap IN aktual di
+    tanggal tertentu). Baris info TIDAK menyentuh nilai/satuan GR/PCS
+    apa pun (agregasi numerik per satuan tak berubah — semua kolom
+    numerik baris info kosong).
+    ``po_menunggu_map`` None/kosong/pasangan tak ada/popup data
+    kosong → output PERSIS perilaku lama (tanpa baris info —
+    pemanggil lain/test lama tak tersentuh).
     """
     empty = pd.DataFrame(columns=["Tanggal", "Saldo Akhir", "SO", "IN",
                                   "Barang Masuk", "Nomor", "Nomor PO",
@@ -718,8 +743,35 @@ def build_popup_rows(data: pd.DataFrame, nama_barang: str,
     res = out[["Tanggal", "Saldo Akhir", "SO", "IN", "Barang Masuk",
                "Nomor", "Nomor PO", "COM", "ACR", "Avg COM", "Avg ACR",
                "Deviasi"]]
+    # v3.23.52 — BARIS INFO "Status Saat Ini" PO MENUNGGU (lihat
+    # docstring): pasangan ber-PO 'Menunggu diproses' → satu baris
+    # info paling bawah, kolom Nomor PO berpenanda ⏳ — satu-satunya
+    # tambahan; sel Nomor PO baris tanggal mana pun TIDAK tersentuh
+    # (murni transaksi IN — rule #1/#2). Lookup kunci KANONIK
+    # (_norm_resto_lalu/_norm_name_lalu mendelegasi ke
+    # norm_nama_resto_key/norm_nama_barang_key — fungsi yang sama dgn
+    # _po_menunggu_pairs sisi PO → drift ejaan/kapitalisasi/Cabang-PO
+    # tetap cocok). Dedup+urut defensif (peta produksi sudah dedup+
+    # urut; pemanggil masa depan dgn daftar mentah tetap aman).
+    # res kosong (popup tanpa baris tanggal) → TANPA baris info:
+    # jalur empty-state dialog ('Tidak ada baris data pasangan ini')
+    # tak boleh berubah wujud oleh peta.
+    if po_menunggu_map and not res.empty:
+        _po_wait = po_menunggu_map.get(
+            (_norm_resto_lalu(nama_resto), _norm_name_lalu(nama_barang)))
+        if _po_wait:
+            _po_wait = sorted({str(_n).strip() for _n in _po_wait
+                               if str(_n).strip()})
+        if _po_wait:
+            _info = {c: "" for c in res.columns}
+            _info["Tanggal"] = "Status Saat Ini"
+            _info["Nomor PO"] = "⏳ Menunggu: " + ", ".join(_po_wait)
+            res = pd.concat(
+                [res, pd.DataFrame([_info], columns=list(res.columns))],
+                ignore_index=True)
     # v3.11.9 — ekspos info rata-rata utk footer popup (set pada frame
-    # FINAL — pandas attrs tidak selalu propagasi lewat seleksi kolom).
+    # FINAL — pandas attrs tidak selalu propagasi lewat seleksi kolom;
+    # concat v3.23.52 tak melestarikan attrs → pasang SETELAH sisipan).
     if h is not None:
         res.attrs["avg_days"] = _avg_days
         res.attrs["avg_h"] = h
