@@ -1284,7 +1284,10 @@ class NominalViewQt(QWidget):
                 # tab lain sejak snapshot popup selesai disiapkan.
                 if already_saved():
                     return False
-                return bool(store.toggle(fp, snapshot))
+                added = bool(store.toggle(fp, snapshot))
+                if added and store.last_save_error:
+                    raise OSError(store.last_save_error)
+                return added
 
             dlg.set_followup_state(
                 "＋ Tambah ke Follow Up", add_to_followup, enabled=True,
