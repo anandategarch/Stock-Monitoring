@@ -737,6 +737,11 @@ class MainWindow(QMainWindow):
                 w = getattr(view, attr, None)
                 if w is not None and _alive(w):
                     busy.append((key, w))
+            # v3.23.54 — pekerjaan snapshot Follow Up dari popup Nominal
+            # adalah kumpulan worker, bukan worker compute view utama.
+            for w in list(getattr(view, "_followup_workers", ()) or ()):
+                if w is not None and _alive(w):
+                    busy.append((key, w))
         for attr in ("_export_worker",):
             w = getattr(self, attr, None)
             if w is not None and _alive(w):

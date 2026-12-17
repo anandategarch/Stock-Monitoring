@@ -406,7 +406,7 @@ class FollowUpViewQt(QWidget):
             h=snap.get("h"),
             saldo_sistem_map=self.ctx.saldo_sistem_map,
             saldo_sistem_mode=self.ctx.shared_saldo_mode.mode,
-            # v3.23.54 — DEEP AUDIT FIX F1: paritas konsistensi popup —
+            # v3.23.55 — DEEP AUDIT FIX F1: paritas konsistensi popup —
             # peta PO Menunggu diteruskan (popup Detail Deviasi adalah
             # SATU dialog shared win._dev_popup — konten pasangan harus
             # identik dari semua entry point; baris info berlabel

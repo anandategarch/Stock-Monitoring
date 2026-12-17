@@ -278,14 +278,14 @@ echo "[test] menjalankan: $PY test_followup_so_new_v32351.py"
 # CI). §C butuh offscreen.)
 echo "[test] menjalankan: $PY test_deviasi_popup_po_menunggu_v32352.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_deviasi_popup_po_menunggu_v32352.py || _rc=$?
-# v3.23.54 — suite DEEP AUDIT & BUG FIX (F1 konsistensi peta PO
+# v3.23.55 — suite DEEP AUDIT & BUG FIX (F1 konsistensi peta PO
 # Menunggu popup Detail Deviasi SHARED — semua entry point produksi
 # meneruskan peta dari ctx: drill-down Nominal + Saldo Minus +
 # Follow Up + Radar; F2 tooltip + pesan validasi template narasi
 # konsisten; F3 dead code CHECK_COL. §A struktur AST + §B kontrak
 # pandas + §C E2E Qt offscreen drill-down.)
-echo "[test] menjalankan: $PY test_deep_audit_v32354.py (offscreen)"
-QT_QPA_PLATFORM=offscreen "$PY" test_deep_audit_v32354.py || _rc=$?
+echo "[test] menjalankan: $PY test_deep_audit_v32355.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_deep_audit_v32355.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

@@ -1,4 +1,4 @@
-"""test_deep_audit_v32354.py — DEEP AUDIT & BUG FIX v3.23.54.
+"""test_deep_audit_v32355.py — DEEP AUDIT & BUG FIX v3.23.55 (di atas v3.23.54 — tombol Follow Up popup Nominal, PR #43 concurrent).
 
 TIGA temuan audit (digerbangkan suite ini):
   F1 (P1 — INTEGRASI LINTAS-FITUR v3.23.52↔v3.23.53): popup Detail
@@ -345,7 +345,7 @@ def test_qt_drilldown():
 
 def main() -> int:
     print("=" * 72)
-    print("test_deep_audit_v32354.py — DEEP AUDIT & BUG FIX v3.23.54")
+    print("test_deep_audit_v32355.py — DEEP AUDIT & BUG FIX v3.23.55")
     print("  F1 konsistensi peta PO Menunggu popup shared · F2 teks "
           "validasi/tooltip narasi · F3 dead code CHECK_COL")
     print("=" * 72)
@@ -358,9 +358,9 @@ def main() -> int:
         print("GAGAL:")
         for f in _FAILS:
             print(f"  - {f}")
-        print("AUDIT FIX v3.23.54 GAGAL — perbaiki sebelum merge ✗")
+        print("AUDIT FIX v3.23.55 GAGAL — perbaiki sebelum merge ✗")
         return 1
-    print("SEMUA TES DEEP AUDIT v3.23.54 LULUS ✓")
+    print("SEMUA TES DEEP AUDIT v3.23.55 LULUS ✓")
     return 0
 
 

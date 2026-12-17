@@ -52,7 +52,7 @@ _LOG = logging.getLogger("stock_monitoring.ui_qt")
 # aman dipakai bersama). Kontrak Qt: parent tak-valid = root request.
 _INVALID_INDEX = QModelIndex()
 
-# v3.23.54 — DEEP AUDIT FIX F3 (dead code): konstanta CHECK_COL = "✓"
+# v3.23.55 — DEEP AUDIT FIX F3 (dead code): konstanta CHECK_COL = "✓"
 # dihapus — tools/dead_code_scan menandainya (occ=1, hanya definisinya
 # sendiri; tidak pernah dibaca oleh modul/pemanggil mana pun sejak
 # intro v3.22.0 — kolom ✓ direferensikan via string literal di view).
