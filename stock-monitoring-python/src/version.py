@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.53"  # v3.23.53 — NOMINAL DEVIASI DRILL-DOWN: double-click barang pada popup Per Resto membuka popup mutasi/detail per tanggal memakai show_deviasi_popup_qt, dengan nama barang dan satuan asli dari metadata tersembunyi.
+APP_VERSION = "3.23.54"  # v3.23.54 — NOMINAL DEVIASI: tombol Tambah ke Follow Up pada popup mutasi menyimpan snapshot kanonis GR/PCS ke FollowUpStore bersama.
