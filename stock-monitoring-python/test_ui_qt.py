@@ -627,6 +627,71 @@ def main() -> int:
             dlg.close()
             spin(20)
 
+        # §G2 Nominal Deviasi → rincian resto → mutasi/detail per tanggal.
+        print("\n[§G2] Drill-down popup Nominal Deviasi")
+        nominal = win._views["nominal"]
+        nominal.on_shown()
+        nominal_ready = wait_until(
+            lambda: (
+                not getattr(nominal, "_busy", True)
+                and getattr(getattr(nominal, "_eng", None),
+                            "_pairs_df", None) is not None
+                and not nominal._eng._pairs_df.empty),
+            timeout=60.0)
+        check("G2a: engine Nominal siap + pasangan barang tersedia",
+              nominal_ready)
+        if nominal_ready:
+            first_pair = nominal._eng._pairs_df.iloc[0]
+            expected_barang = str(first_pair["Nama Barang"])
+            expected_satuan = str(first_pair["Satuan"])
+            expected_resto = str(first_pair["Resto"])
+            nominal._on_double_resto({"Resto": expected_resto})
+            spin(50)
+            resto_dialogs = [
+                d for d in win.findChildren(QDialog)
+                if d.isVisible()
+                and d.windowTitle().startswith("Nominal Deviasi — ")
+            ]
+            resto_dialog = resto_dialogs[-1] if resto_dialogs else None
+            pair_tables = (resto_dialog.findChildren(DataTable)
+                           if resto_dialog is not None else [])
+            pair_table = pair_tables[0] if pair_tables else None
+            pair_record = (pair_table.model_().record(0)
+                           if pair_table is not None else None)
+            metadata_ok = (
+                isinstance(pair_record, dict)
+                and pair_record.get("__barang") == expected_barang
+                and pair_record.get("__satuan") == expected_satuan
+                and pair_record.get("__resto") == expected_resto)
+            check("G2b: popup per resto menyimpan identitas barang/satuan "
+                  "asli pada metadata tersembunyi", metadata_ok)
+            if pair_table is not None and isinstance(pair_record, dict):
+                pair_table.double_clicked.emit(pair_record)
+                spin(60)
+            nominal_detail = getattr(win, "_dev_popup", None)
+            detail_tables = (
+                nominal_detail.findChildren(DataTable)
+                if nominal_detail is not None else [])
+            detail_rows = max(
+                (t.model_().rowCount() for t in detail_tables), default=0)
+            detail_title = (
+                nominal_detail.windowTitle()
+                if nominal_detail is not None else "")
+            check("G2c: double-click barang membuka popup mutasi per tanggal "
+                  "dengan barang dan satuan yang tepat",
+                  nominal_detail is not None
+                  and nominal_detail.isVisible()
+                  and expected_barang in detail_title
+                  and expected_satuan in detail_title
+                  and detail_rows > 0,
+                  f"title={detail_title!r}; rows={detail_rows}")
+            if nominal_detail is not None:
+                nominal_detail.close()
+                spin(20)
+            if resto_dialog is not None:
+                resto_dialog.close()
+                spin(20)
+
         # ============================================================
         # §J Cancellation bekerja
         # ============================================================
