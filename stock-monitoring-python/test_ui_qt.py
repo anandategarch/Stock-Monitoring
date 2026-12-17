@@ -665,11 +665,11 @@ def main() -> int:
             expected_resto = str(
                 (pair_record or {}).get("__resto", "") or "")
             pairs = nominal._eng._pairs_df
-            pair_exists = bool(
+            pair_exists = bool((
                 (pairs["Nama Barang"].astype(str) == expected_barang)
                 & (pairs["Satuan"].astype(str) == expected_satuan)
                 & (pairs["Resto"].astype(str) == expected_resto)
-            ) if isinstance(pair_record, dict) else False
+            ).any()) if isinstance(pair_record, dict) else False
             metadata_ok = (
                 isinstance(pair_record, dict)
                 and bool(expected_barang)
