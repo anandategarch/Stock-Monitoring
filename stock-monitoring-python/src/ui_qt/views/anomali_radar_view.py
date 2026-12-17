@@ -803,4 +803,9 @@ class AnomaliRadarViewQt(QWidget):
             saldo_sistem_map=self.saldo_sistem_map,
             saldo_sistem_mode=self.saldo_sistem_mode,
             mark_tgl=r["rec"].get("tgl_shift"),
+            # v3.23.54 — DEEP AUDIT FIX F1: paritas konsistensi popup —
+            # peta PO Menunggu diteruskan (popup Detail Deviasi adalah
+            # SATU dialog shared win._dev_popup — konten pasangan harus
+            # identik dari semua entry point).
+            po_menunggu_map=getattr(self.ctx, "po_menunggu_map", None),
             cek_text=None)

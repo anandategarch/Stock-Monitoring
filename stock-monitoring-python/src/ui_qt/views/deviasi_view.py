@@ -387,8 +387,19 @@ def show_deviasi_popup_qt(parent, data: pd.DataFrame, nama_barang: str,
     v3.23.52 — param ``po_menunggu_map`` (peta nomor PO 'Menunggu
     diproses' dari ctx — SATU mekanisme Rekap Selisih IN): diteruskan
     ke build_popup_rows → baris info 'Status Saat Ini ⏳ Menunggu:
-    PO.xxx' paling bawah popup. None (pemanggil lain: nominal/
-    followup/radar + jalur Tk) → popup PERSIS seperti sebelumnya."""
+    PO.xxx' paling bawah popup. None → popup TANPA baris info (default
+    fungsi tetap — jalur pemanggil lama/test).
+
+    v3.23.54 — DEEP AUDIT FIX F1 (KONSISTENSI POPUP SHARED): popup ini
+    adalah SATU dialog yang DI-CACHE di window utama (win._dev_popup)
+    dan dipakai ulang lintas tab (Deviasi GR/PCS · Nominal per-resto
+    drill-down + Saldo Minus · Follow Up · Radar). SEMUA view produksi
+    kini meneruskan ``po_menunggu_map`` dari ctx supaya konten pasangan
+    IDENTIK dari entry point mana pun dibuka (dulu hanya tab Deviasi
+    GR/PCS yang meneruskan — gap integrasi PR #42: drill-down Nominal
+    v3.23.53 membuka popup INI tanpa peta → baris info muncul-hilang
+    tergantung jalur buka). Pasangan tanpa PO menunggu / peta kosong →
+    tampilan PERSIS seperti sebelumnya (rule v3.23.52 tak berubah)."""
     title = f"{nama_barang} — {nama_resto}"
     if satuan:
         title += f"  ({satuan})"

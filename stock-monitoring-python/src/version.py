@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.53"  # v3.23.53 — NOMINAL DEVIASI DRILL-DOWN: double-click barang pada popup Per Resto membuka popup mutasi/detail per tanggal memakai show_deviasi_popup_qt, dengan nama barang dan satuan asli dari metadata tersembunyi.
+APP_VERSION = "3.23.54"  # v3.23.54 — DEEP AUDIT & BUG FIX: F1 konsistensi peta PO Menunggu pada popup Detail Deviasi SHARED (semua entry point produksi — nominal drill-down/minus, follow up, radar — kini meneruskan peta dari ctx; konten pasangan identik dari mana pun dibuka) · F2 tooltip narasi + pesan validasi template kosong konsisten ('gunakan tombol ↺ Kembalikan Default') · F3 dead code CHECK_COL dihapus.

@@ -450,8 +450,8 @@ def validate_narasi_teks(teks_map) -> list[str]:
             continue
         if not isinstance(tpl, str) or not tpl.strip():
             problems.append(
-                f"'{k}': template kosong — kosongkan tombol "
-                "'Kembalikan Default' atau isi teks")
+                f"'{k}': template kosong — gunakan tombol "
+                "'↺ Kembalikan Default' atau isi teks")
             continue
         try:
             fields = sorted({fname for _, fname, _, _ in
