@@ -170,6 +170,7 @@ jobs:
             test_deviasi_mode_rows_v32350.py \
             test_followup_so_new_v32351.py \
             test_deviasi_popup_po_menunggu_v32352.py \
+            test_deep_audit_v32355.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -564,6 +565,29 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           .venv/bin/python -u test_deviasi_popup_po_menunggu_v32352.py
+
+      # v3.23.55 — GERBANGKAN test_deep_audit_v32355.py (pola FIX-F
+      # v3.23.36): DEEP AUDIT & BUG FIX — F1 konsistensi peta PO
+      # Menunggu pada popup Detail Deviasi SHARED (popup = SATU dialog
+      # win._dev_popup dipakai ulang lintas tab — SEMUA entry point
+      # produksi kini meneruskan peta dari ctx: drill-down Nominal
+      # v3.23.53 + Saldo Minus + Follow Up + Radar; dulu hanya tab
+      # Deviasi GR/PCS → baris info muncul-hilang tergantung jalur
+      # buka) · F2 tooltip field narasi + pesan validasi template
+      # kosong konsisten ('gunakan tombol ↺ Kembalikan Default') ·
+      # F3 dead code CHECK_COL dihapus. §A struktur AST (semua call
+      # show_deviasi_popup_qt di 4 view ber-kw po_menunggu_map) ·
+      # §B kontrak build_popup_rows (default None = tanpa baris info;
+      # peta pasangan lain tak bocor) · §C E2E Qt offscreen
+      # (drill-down Nominal + Saldo Minus popup berisi baris info;
+      # peta kosong identik lama). Pandas + Qt offscreen.
+      - name: 'Regression DEEP AUDIT FIX v3.23.55 (F1 peta PO Menunggu diteruskan SEMUA entry point popup Detail Deviasi shared — drill-down Nominal/Minus + Follow Up + Radar; F2 teks validasi/tooltip narasi konsisten; F3 dead code — 21 cek, AST + pandas + Qt offscreen)'
+        timeout-minutes: 10
+        env:
+          PYTHONUNBUFFERED: "1"
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          .venv/bin/python -u test_deep_audit_v32355.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

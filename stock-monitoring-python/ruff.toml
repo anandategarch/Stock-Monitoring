@@ -265,3 +265,12 @@
 # crash per-seksi) menangkap Exception lebar supaya cek melaporkan FAIL
 # dgn detail, bukan crash di tengah suite.
 "test_deviasi_popup_po_menunggu_v32352.py" = ["BLE001", "S110"]
+
+# test_deep_audit_v32355.py (regresi DEEP AUDIT & BUG FIX v3.23.55 — F1
+# konsistensi peta PO Menunggu popup Detail Deviasi shared lintas semua
+# entry point + F2 teks validasi/tooltip narasi + F3 dead code) — gaya
+# sama dengan suite regresi lain: harness defensif (bootstrap glvnd
+# opsional + cleanup view/popup best-effort + wait_until) menangkap
+# Exception lebar supaya cek melaporkan FAIL dgn detail, bukan crash
+# di tengah suite.
+"test_deep_audit_v32355.py" = ["BLE001", "S110"]

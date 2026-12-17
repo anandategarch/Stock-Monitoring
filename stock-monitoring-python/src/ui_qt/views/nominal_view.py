@@ -1181,8 +1181,18 @@ class NominalViewQt(QWidget):
         """Buka mutasi per tanggal dan siapkan aksi Follow Up kanonis.
 
         Metadata __barang/__satuan/__resto berasal langsung dari pasangan
-        engine. Baris TOTAL tidak memiliki metadata sehingga tidak dapat
-        membuka detail atau membuat Follow Up.
+        engine, bukan hasil parsing label tampilan. Baris TOTAL tidak
+        memiliki metadata sehingga tidak dapat membuka detail atau
+        membuat Follow Up.
+
+        v3.23.55 — DEEP AUDIT FIX F1 (integrasi v3.23.52↔v3.23.53):
+        peta PO Menunggu ctx diteruskan — popup Detail Deviasi adalah
+        SATU dialog shared di window utama (win._dev_popup), jadi
+        konten pasangan harus IDENTIK dari entry point mana pun dibuka
+        (drill-down Nominal vs tab Deviasi GR/PCS); tanpa ini baris info
+        'Status Saat Ini ⏳ Menunggu' muncul-hilang tergantung jalur
+        buka (gap integrasi PR #42 — fitur drill-down dibuat SETELAH
+        peta PO Menunggu v3.23.52 tapi tak pernah meneruskannya).
         """
         data = self.data
         if data is None or data.empty or not isinstance(rec, dict):
@@ -1213,7 +1223,11 @@ class NominalViewQt(QWidget):
             followup_label="Menyiapkan Follow Up…",
             followup_tooltip=(
                 "Snapshot dihitung dengan engine Deviasi yang sama "
-                "seperti tab Deviasi GR/PCS."))
+                "seperti tab Deviasi GR/PCS."),
+            # v3.23.55 — DEEP AUDIT FIX F1: paritas konsistensi popup —
+            # peta PO Menunggu diteruskan (popup shared win._dev_popup
+            # harus identik dari semua entry point).
+            po_menunggu_map=getattr(ctx, "po_menunggu_map", None))
 
         generation = dlg._followup_generation
         from .deviasi_view import (
@@ -1327,7 +1341,12 @@ class NominalViewQt(QWidget):
             satuan=None if s in ("", "-", "nan", "None") else s,
             h=self.ctx.shared_h.h,
             saldo_sistem_map=self.saldo_sistem_map,
-            saldo_sistem_mode=self.ctx.shared_saldo_mode.mode)
+            saldo_sistem_mode=self.ctx.shared_saldo_mode.mode,
+            # v3.23.55 — DEEP AUDIT FIX F1: paritas konsistensi popup —
+            # peta PO Menunggu diteruskan (popup shared win._dev_popup
+            # harus identik dari semua entry point; lihat
+            # _on_double_nominal_pair).
+            po_menunggu_map=getattr(self.ctx, "po_menunggu_map", None))
 
     def _autofit(self, tbl: DataTable) -> None:
         # v3.23.7 — FIX BUG LATEN: _fit_cache dihapus audit v3.23.5

@@ -406,6 +406,13 @@ class FollowUpViewQt(QWidget):
             h=snap.get("h"),
             saldo_sistem_map=self.ctx.saldo_sistem_map,
             saldo_sistem_mode=self.ctx.shared_saldo_mode.mode,
+            # v3.23.55 — DEEP AUDIT FIX F1: paritas konsistensi popup —
+            # peta PO Menunggu diteruskan (popup Detail Deviasi adalah
+            # SATU dialog shared win._dev_popup — konten pasangan harus
+            # identik dari semua entry point; baris info berlabel
+            # 'Status Saat Ini' = keadaan TERKINI, tetap jujur utk
+            # snapshot follow up ber-anchor tanggal lama).
+            po_menunggu_map=getattr(self.ctx, "po_menunggu_map", None),
             cek_text=str(snap.get("cek", "")) or None)
 
     def _on_header_filter(self, col: str, values) -> None:

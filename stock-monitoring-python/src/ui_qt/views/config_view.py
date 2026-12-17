@@ -1273,8 +1273,9 @@ class ConfigViewQt(QWidget):
             ed.setPlaceholderText(f"Placeholder: {ph}")
             ed.setToolTip(
                 f"Template kondisi '{k}'. Placeholder yang tersedia: "
-                f"{ph}. Kosong → pakai default bawaan. Contoh angka "
-                "otomatis satuan besar: '10 KARTON 478 GR'.")
+                f"{ph}. Template kosong DITOLAK saat simpan — pakai "
+                "tombol '↺ Kembalikan Default' utk memakai teks bawaan. "
+                "Contoh angka otomatis satuan besar: '10 KARTON 478 GR'.")
             lbl = QLabel(_NARASI_LABEL.get(k, k))
             lbl.setToolTip(ed.toolTip())
             f.addRow(lbl, ed)
