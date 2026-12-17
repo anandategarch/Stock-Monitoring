@@ -1191,16 +1191,20 @@ class NominalViewQt(QWidget):
         resto = str(rec.get("__resto", "") or "").strip()
         if not barang or not resto:
             return
-        satuan = str(rec.get("__satuan", "") or "").strip()
-        if satuan.lower() in ("", "-", "nan", "none", "<na>"):
-            satuan = None
+        satuan_raw = str(rec.get("__satuan", "") or "").strip()
+        satuan_followup = (
+            "" if satuan_raw.lower() in ("", "nan", "none", "<na>")
+            else satuan_raw)
+        satuan = (
+            None if satuan_raw.lower() in ("", "-", "nan", "none", "<na>")
+            else satuan_raw)
 
         from .deviasi_view import show_deviasi_popup_qt
         ctx = self.ctx
         h = int(ctx.shared_h.h)
         saldo_mode = str(ctx.shared_saldo_mode.mode)
         data_version = ctx.data_version
-        satuan_mode = "GR" if str(satuan or "").strip().upper() == "GR" else "PCS"
+        satuan_mode = "GR" if satuan_followup.upper() == "GR" else "PCS"
         dlg = show_deviasi_popup_qt(
             self.window(), data, barang, resto,
             satuan=satuan, h=h,
@@ -1218,7 +1222,7 @@ class NominalViewQt(QWidget):
 
         def build_snapshot():
             return build_nominal_followup_snapshot(
-                data, barang, resto, satuan,
+                data, barang, resto, satuan_followup,
                 h=h,
                 in_detail=ctx.in_detail_df,
                 harga_map=ctx.harga_map,
