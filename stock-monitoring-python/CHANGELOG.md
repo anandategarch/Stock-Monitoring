@@ -3,6 +3,16 @@
 Versi kanonik: `APP_VERSION` di `src/version.py` — sumber tunggal netral yang dibaca UI Qt, banner pipeline, dan version-stamping EXE (dipindah dari `src/ui/app.py` pada v3.22.0; riwayat pemindahan: entri v3.22.0 di bawah).
 Riwayat lengkap per-commit: `git log --oneline`.
 
+## v3.23.54 — NOMINAL DEVIASI: TOMBOL TAMBAH KE FOLLOW UP PADA POPUP MUTASI
+
+Permintaan user: popup mutasi barang yang dibuka dari **Nominal Deviasi** perlu memiliki tombol Follow Up seperti alur pemantauan di Deviasi GR/PCS.
+
+- **TOMBOL TAMBAH KE FOLLOW UP** (`src/ui_qt/views/deviasi_view.py` + `src/ui_qt/views/nominal_view.py`): popup mutasi yang dibuka dari baris barang Nominal menampilkan tombol **＋ Tambah ke Follow Up**. Tombol disembunyikan pada pemanggilan popup GR/PCS biasa agar perilaku lama tidak berubah.
+- **SATU STORE DAN SNAPSHOT KANONIS**: item disimpan ke `ctx.followup_store` yang sama dengan kolom centang Deviasi GR/PCS. Snapshot dibangun melalui `DeviasiEngine._compute_pivot` + `_prepare_rows`, dengan H, mode saldo, data harga/konversi, detail IN, dan data bulan lalu dari konteks aktif. Fingerprint stabil dan pencocokan pasangan barang–resto–satuan digunakan untuk mencegah duplikat, termasuk entri lama/impor yang cocok.
+- **AMAN UNTUK GUI DAN LIFECYCLE**: penyiapan snapshot berjalan di `FunctionWorker`, tombol menampilkan status memuat/berhasil/gagal, hasil worker diabaikan bila popup atau dataset sudah berubah, dan worker ikut ditunggu pada proses penutupan aplikasi.
+- **LOGIKA HITUNG TIDAK DIUBAH**: rumus nominal, pivot deviasi, mutasi per tanggal, dan perilaku tabel Deviasi GR/PCS tidak diubah.
+- **REGRESI UI QT**: §G1b memastikan popup GR/PCS tidak menampilkan tombol Nominal-only; §G2d–§G2g menguji tombol aktif, penambahan ke store bersama, status berhasil, serta deteksi duplikat.
+
 ## v3.23.53 — NOMINAL DEVIASI: DRILL-DOWN POPUP MUTASI BARANG
 
 Permintaan user: pada tab **Nominal Deviasi**, setelah membuka popup rincian per resto, pengguna ingin dapat membuka popup lanjutan seperti pada tab **Deviasi GR/PCS** untuk melihat mutasi barang.

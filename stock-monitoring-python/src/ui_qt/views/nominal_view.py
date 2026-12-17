@@ -146,6 +146,9 @@ class NominalViewQt(QWidget):
         self._busy = False
         self._pending = False
         self._worker = None
+        # Follow Up snapshot jobs for the Nominal detail popup. Tracked
+        # separately from the regular nominal-compute worker for clean shutdown.
+        self._followup_workers: list = []
         self._col_sel1: dict[str, list | None] = {}
         self._col_sel2: dict[str, list | None] = {}
         self._col_sel3: dict[str, list | None] = {}
@@ -1175,11 +1178,11 @@ class NominalViewQt(QWidget):
         dlg.show()
 
     def _on_double_nominal_pair(self, rec: dict) -> None:
-        """Buka mutasi/detail per tanggal dari baris barang popup nominal.
+        """Buka mutasi per tanggal dan siapkan aksi Follow Up kanonis.
 
         Metadata __barang/__satuan/__resto berasal langsung dari pasangan
-        engine, bukan hasil parsing label tampilan. Baris TOTAL tidak
-        memiliki metadata sehingga sengaja tidak membuka popup.
+        engine. Baris TOTAL tidak memiliki metadata sehingga tidak dapat
+        membuka detail atau membuat Follow Up.
         """
         data = self.data
         if data is None or data.empty or not isinstance(rec, dict):
@@ -1188,15 +1191,129 @@ class NominalViewQt(QWidget):
         resto = str(rec.get("__resto", "") or "").strip()
         if not barang or not resto:
             return
-        satuan = str(rec.get("__satuan", "") or "").strip()
-        if satuan.lower() in ("", "-", "nan", "none", "<na>"):
-            satuan = None
+        satuan_raw = str(rec.get("__satuan", "") or "").strip()
+        satuan_followup = (
+            "" if satuan_raw.lower() in ("", "nan", "none", "<na>")
+            else satuan_raw)
+        satuan = (
+            None if satuan_raw.lower() in ("", "-", "nan", "none", "<na>")
+            else satuan_raw)
+
         from .deviasi_view import show_deviasi_popup_qt
-        show_deviasi_popup_qt(
+        ctx = self.ctx
+        h = int(ctx.shared_h.h)
+        saldo_mode = str(ctx.shared_saldo_mode.mode)
+        data_version = ctx.data_version
+        satuan_mode = "GR" if satuan_followup.upper() == "GR" else "PCS"
+        dlg = show_deviasi_popup_qt(
             self.window(), data, barang, resto,
-            satuan=satuan, h=self.ctx.shared_h.h,
+            satuan=satuan, h=h,
             saldo_sistem_map=self.saldo_sistem_map,
-            saldo_sistem_mode=self.ctx.shared_saldo_mode.mode)
+            saldo_sistem_mode=saldo_mode,
+            followup_label="Menyiapkan Follow Up…",
+            followup_tooltip=(
+                "Snapshot dihitung dengan engine Deviasi yang sama "
+                "seperti tab Deviasi GR/PCS."))
+
+        generation = dlg._followup_generation
+        from .deviasi_view import (
+            DeviasiEngine, build_nominal_followup_snapshot)
+        from ..workers import FunctionWorker
+
+        def build_snapshot():
+            return build_nominal_followup_snapshot(
+                data, barang, resto, satuan_followup,
+                h=h,
+                in_detail=ctx.in_detail_df,
+                harga_map=ctx.harga_map,
+                konversi_map=ctx.konversi_map,
+                saldo_sistem_map=self.saldo_sistem_map,
+                saldo_sistem_mode=saldo_mode,
+                lalu_df=ctx.lalu_file_df,
+                shared_pivot_cache=ctx.shared_pivot_cache,
+                acr_threshold=ctx.shared_acr.pct,
+                manual_ratio=ctx.shared_manual.val,
+                drastis_pct=ctx.shared_drastis.pct,
+                cek_ringkas=ctx.shared_cek_ringkas.on,
+                resto_highlight=ctx.shared_resto_highlight.value)
+
+        def dialog_is_current() -> bool:
+            try:
+                return (dlg.isVisible()
+                        and dlg._followup_generation == generation)
+            except RuntimeError:
+                return False
+
+        def on_snapshot(snapshot) -> None:
+            if not dialog_is_current():
+                return
+            if (ctx.data_version != data_version
+                    or ctx.append1_df is not data
+                    or ctx.shared_h.h != h
+                    or str(ctx.shared_saldo_mode.mode) != saldo_mode):
+                dlg.set_followup_state(
+                    "Data berubah — buka ulang detail",
+                    tooltip="Data, Tanggal H, atau mode saldo berubah "
+                            "saat snapshot dihitung.")
+                return
+            if not isinstance(snapshot, dict):
+                dlg.set_followup_state(
+                    "⚠ Pasangan tidak ditemukan",
+                    tooltip="Pasangan ini tidak ditemukan pada pivot "
+                            "Deviasi untuk satuan yang dipilih.")
+                return
+
+            store = ctx.followup_store
+            checker = DeviasiEngine(satuan_mode, store)
+            fp = checker._fp_stable(snapshot)
+
+            def already_saved() -> bool:
+                current = DeviasiEngine(satuan_mode, store)
+                return (
+                    store.has(fp)
+                    or fp in current._legacy_fp_index()
+                    or bool(current._pair_matched_keys(
+                        snapshot, current._pair_key_index())))
+
+            if already_saved():
+                dlg.set_followup_state("✓ Sudah di Follow Up")
+                return
+
+            def add_to_followup() -> bool:
+                # Re-check saat klik: item mungkin sudah ditambahkan dari
+                # tab lain sejak snapshot popup selesai disiapkan.
+                if already_saved():
+                    return False
+                added = bool(store.toggle(fp, snapshot))
+                if added and store.last_save_error:
+                    raise OSError(store.last_save_error)
+                return added
+
+            dlg.set_followup_state(
+                "＋ Tambah ke Follow Up", add_to_followup, enabled=True,
+                tooltip="Simpan pasangan barang–resto–satuan ke daftar "
+                        "Follow Up dengan snapshot Deviasi GR/PCS.")
+
+        def on_snapshot_error(message: str, _traceback: str) -> None:
+            if dialog_is_current():
+                dlg.set_followup_state(
+                    "⚠ Gagal menyiapkan Follow Up",
+                    tooltip=str(message))
+
+        worker = FunctionWorker(build_snapshot, parent=self)
+        self._followup_workers.append(worker)
+
+        def cleanup_worker() -> None:
+            try:
+                self._followup_workers.remove(worker)
+            except ValueError:
+                pass
+
+        worker.done.connect(on_snapshot)
+        worker.failed.connect(on_snapshot_error)
+        worker.finished.connect(cleanup_worker)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
 
     def _on_double_minus(self, rec: dict) -> None:
         data = self.data

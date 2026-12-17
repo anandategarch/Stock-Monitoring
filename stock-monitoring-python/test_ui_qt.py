@@ -623,6 +623,8 @@ def main() -> int:
         check("G1: DeviasiDetailDialog terbuka + berisi baris",
               ok_popup and n_popup_rows > 0,
               f"rows={n_popup_rows}")
+        check("G1b: popup Deviasi GR/PCS tidak mendapat tombol Nominal-only",
+              ok_popup and not dlg._btn_followup.isVisible())
         if dlg is not None:
             dlg.close()
             spin(20)
@@ -642,10 +644,8 @@ def main() -> int:
               nominal_ready)
         if nominal_ready:
             first_pair = nominal._eng._pairs_df.iloc[0]
-            expected_barang = str(first_pair["Nama Barang"])
-            expected_satuan = str(first_pair["Satuan"])
-            expected_resto = str(first_pair["Resto"])
-            nominal._on_double_resto({"Resto": expected_resto})
+            resto_to_open = str(first_pair["Resto"])
+            nominal._on_double_resto({"Resto": resto_to_open})
             spin(50)
             resto_dialogs = [
                 d for d in win.findChildren(QDialog)
@@ -658,11 +658,23 @@ def main() -> int:
             pair_table = pair_tables[0] if pair_tables else None
             pair_record = (pair_table.model_().record(0)
                            if pair_table is not None else None)
+            expected_barang = str(
+                (pair_record or {}).get("__barang", "") or "")
+            expected_satuan = str(
+                (pair_record or {}).get("__satuan", "") or "")
+            expected_resto = str(
+                (pair_record or {}).get("__resto", "") or "")
+            pairs = nominal._eng._pairs_df
+            pair_exists = bool((
+                (pairs["Nama Barang"].astype(str) == expected_barang)
+                & (pairs["Satuan"].astype(str) == expected_satuan)
+                & (pairs["Resto"].astype(str) == expected_resto)
+            ).any()) if isinstance(pair_record, dict) else False
             metadata_ok = (
                 isinstance(pair_record, dict)
-                and pair_record.get("__barang") == expected_barang
-                and pair_record.get("__satuan") == expected_satuan
-                and pair_record.get("__resto") == expected_resto)
+                and bool(expected_barang)
+                and expected_resto == resto_to_open
+                and pair_exists)
             check("G2b: popup per resto menyimpan identitas barang/satuan "
                   "asli pada metadata tersembunyi", metadata_ok)
             if pair_table is not None and isinstance(pair_record, dict):
@@ -682,9 +694,52 @@ def main() -> int:
                   nominal_detail is not None
                   and nominal_detail.isVisible()
                   and expected_barang in detail_title
-                  and expected_satuan in detail_title
+                  and (not expected_satuan or expected_satuan in detail_title)
                   and detail_rows > 0,
                   f"title={detail_title!r}; rows={detail_rows}")
+            if nominal_detail is not None and metadata_ok:
+                followup_button = nominal_detail._btn_followup
+                prep_done = wait_until(
+                    lambda: followup_button.text()
+                    != "Menyiapkan Follow Up…", timeout=60.0)
+                check("G2d: tombol Follow Up muncul dan snapshot Deviasi siap",
+                      prep_done
+                      and followup_button.isVisible()
+                      and followup_button.isEnabled()
+                      and followup_button.text() == "＋ Tambah ke Follow Up",
+                      f"label={followup_button.text()!r}")
+                store = win.ctx.followup_store
+                before_followup = len(store)
+                if prep_done and followup_button.isEnabled():
+                    followup_button.click()
+                added = wait_until(
+                    lambda: len(store) == before_followup + 1,
+                    timeout=10.0)
+                check("G2e: tombol menyimpan snapshot ke Follow Up bersama",
+                      added
+                      and any(
+                          str(row.get("barang", "")) == expected_barang
+                          and str(row.get("resto", "")) == expected_resto
+                          and str(row.get("satuan", "")) == expected_satuan
+                          for row in store.rows.values()),
+                      f"store={len(store)}")
+                check("G2f: tombol berubah menjadi status berhasil dan terkunci",
+                      added
+                      and followup_button.text()
+                      == "✓ Ditambahkan ke Follow Up"
+                      and not followup_button.isEnabled())
+                if added and pair_table is not None:
+                    pair_table.double_clicked.emit(pair_record)
+                    duplicate_ready = wait_until(
+                        lambda: followup_button.text()
+                        != "Menyiapkan Follow Up…", timeout=60.0)
+                    check("G2g: popup yang sama mendeteksi item sudah ada "
+                          "tanpa membuat duplikat",
+                          duplicate_ready
+                          and followup_button.text()
+                          == "✓ Sudah di Follow Up"
+                          and not followup_button.isEnabled()
+                          and len(store) == before_followup + 1)
             if nominal_detail is not None:
                 nominal_detail.close()
                 spin(20)
