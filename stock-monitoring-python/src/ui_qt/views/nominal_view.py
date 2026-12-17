@@ -1137,6 +1137,12 @@ class NominalViewQt(QWidget):
             tot[c] = pd.to_numeric(show[c], errors="coerce").sum()
         show = pd.concat(
             [show, pd.DataFrame([tot])], ignore_index=True)
+        # Metadata asli disimpan tersembunyi agar drill-down tidak perlu
+        # mem-parse teks tampilan "Nama Barang (Satuan)".
+        show["__barang"] = (
+            sub["Nama Barang"].astype(str).tolist() + [""])
+        show["__satuan"] = sub["Satuan"].astype(str).tolist() + [""]
+        show["__resto"] = [resto] * (len(show) - 1) + [""]
         show["__iid"] = [f"p{i}" for i in range(len(show))]
 
         from PySide6.QtWidgets import QDialog
@@ -1158,13 +1164,39 @@ class NominalViewQt(QWidget):
 
         model.set_row_colors(_total_row)
         model.set_numeric_columns(
-            [c for c in show.columns if c != "Nama Barang"])
+            [c for c in show.columns
+             if c != "Nama Barang" and not str(c).startswith("__")])
+        tbl.double_clicked.connect(self._on_double_nominal_pair)
         tbl.set_dataframe(show)
         lay.addWidget(tbl, 1)
         b = QPushButton("Tutup")
         b.clicked.connect(dlg.close)
         lay.addWidget(b)
         dlg.show()
+
+    def _on_double_nominal_pair(self, rec: dict) -> None:
+        """Buka mutasi/detail per tanggal dari baris barang popup nominal.
+
+        Metadata __barang/__satuan/__resto berasal langsung dari pasangan
+        engine, bukan hasil parsing label tampilan. Baris TOTAL tidak
+        memiliki metadata sehingga sengaja tidak membuka popup.
+        """
+        data = self.data
+        if data is None or data.empty or not isinstance(rec, dict):
+            return
+        barang = str(rec.get("__barang", "") or "").strip()
+        resto = str(rec.get("__resto", "") or "").strip()
+        if not barang or not resto:
+            return
+        satuan = str(rec.get("__satuan", "") or "").strip()
+        if satuan.lower() in ("", "-", "nan", "none", "<na>"):
+            satuan = None
+        from .deviasi_view import show_deviasi_popup_qt
+        show_deviasi_popup_qt(
+            self.window(), data, barang, resto,
+            satuan=satuan, h=self.ctx.shared_h.h,
+            saldo_sistem_map=self.saldo_sistem_map,
+            saldo_sistem_mode=self.ctx.shared_saldo_mode.mode)
 
     def _on_double_minus(self, rec: dict) -> None:
         data = self.data

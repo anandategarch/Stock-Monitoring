@@ -3,6 +3,16 @@
 Versi kanonik: `APP_VERSION` di `src/version.py` — sumber tunggal netral yang dibaca UI Qt, banner pipeline, dan version-stamping EXE (dipindah dari `src/ui/app.py` pada v3.22.0; riwayat pemindahan: entri v3.22.0 di bawah).
 Riwayat lengkap per-commit: `git log --oneline`.
 
+## v3.23.53 — NOMINAL DEVIASI: DRILL-DOWN POPUP MUTASI BARANG
+
+Permintaan user: pada tab **Nominal Deviasi**, setelah membuka popup rincian per resto, pengguna ingin dapat membuka popup lanjutan seperti pada tab **Deviasi GR/PCS** untuk melihat mutasi barang.
+
+- **DOUBLE-CLICK BARANG DI POPUP PER RESTO** (`src/ui_qt/views/nominal_view.py`): tabel rincian per resto kini menghubungkan signal `double_clicked` ke handler drill-down baru. Handler memanggil `show_deviasi_popup_qt` yang sama dengan tab Deviasi GR/PCS, sehingga tampilan mutasi per tanggal dan perhitungan detail berasal dari satu implementasi yang sudah ada.
+- **IDENTITAS PASANGAN TIDAK DIPARSE DARI LABEL**: metadata tersembunyi `__barang`, `__satuan`, dan `__resto` dibawa dari `_pairs_df` ke tabel popup. Ini menjaga nama barang yang mengandung tanda kurung tetap utuh dan memastikan drill-down memakai satuan yang benar. Kolom metadata otomatis tersembunyi oleh `DataTable`.
+- **BARIS TOTAL TIDAK MEMBUKA DETAIL**: metadata untuk baris TOTAL dikosongkan dan handler berhenti bila identitas barang/resto tidak tersedia.
+- **LOGIKA LAIN TIDAK DIUBAH**: agregasi nominal, total, perbandingan bulan lalu, filter, tab Tanpa Harga, dan tab Saldo Sistem Minus tetap menggunakan alur sebelumnya. Popup mutasi menggunakan dataset aktif, TANGGAL H, peta saldo sistem, serta mode saldo sistem yang sama seperti konteks Nominal.
+- **REGRESI UI QT**: seksi §G2 pada `test_ui_qt.py` memeriksa kesiapan pasangan nominal, metadata tersembunyi, dan alur double-click hingga popup detail per tanggal berisi baris.
+
 ## v3.23.52 — PO MENUNGGU DI POPUP DEVIASI GR/PCS: BARIS INFO "STATUS SAAT INI" PADA KOLOM NOMOR PO (task POPUP-PO)
 
 Permintaan user (POPUP-PO): *"tambahkan nomor Purchase Order (PO) yang masih berstatus **Menunggu diproses** dari sumber Rincian PO 32.43 ke kolom **Nomor PO** pada popup Detail Deviasi GR dan Deviasi PCS. Saat ini kolom Nomor PO pada popup hanya menampilkan nomor PO yang ditemukan dari transaksi IN (4.IN) pada data Append1. Padahal aplikasi sebenarnya sudah memiliki mekanisme identifikasi PO Menunggu pada tab Rekap Selisih IN. Saya ingin informasi PO Menunggu tersebut juga dapat dilihat ketika user membuka popup Detail Deviasi GR maupun PCS"* — implementasi WAJIB memakai mekanisme yang sudah ada (bukan mekanisme identifikasi baru), nomor PO dari IN tidak boleh hilang/berubah, dan PO Menunggu tidak boleh dianggap transaksi penerimaan bertanggal.
