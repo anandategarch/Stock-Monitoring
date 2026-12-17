@@ -262,13 +262,59 @@ class DeviasiDetailDialog(QDialog):
         self._foot.setObjectName("hint")
         self._foot.setWordWrap(True)
         foot.addWidget(self._foot, 1)
+        self._btn_followup = QPushButton("＋ Tambah ke Follow Up")
+        self._btn_followup.clicked.connect(self._on_followup_clicked)
+        self._btn_followup.hide()
+        foot.addWidget(self._btn_followup)
         btn_close = QPushButton("Tutup (Esc)")
         btn_close.clicked.connect(self.close)
         foot.addWidget(btn_close)
         lay.addLayout(foot)
+        self._followup_action = None
+        self._followup_generation = 0
+
+    def set_followup_state(self, label: str | None,
+                           action: Callable | None = None,
+                           enabled: bool = False,
+                           tooltip: str = "") -> None:
+        """Atur tombol Follow Up; None menyembunyikan tombol."""
+        self._followup_action = action
+        if label is None:
+            self._btn_followup.hide()
+            self._btn_followup.setEnabled(False)
+            self._btn_followup.setToolTip("")
+            return
+        self._btn_followup.setText(str(label))
+        self._btn_followup.setToolTip(str(tooltip or ""))
+        self._btn_followup.setEnabled(bool(enabled and callable(action)))
+        self._btn_followup.show()
+
+    def _on_followup_clicked(self) -> None:
+        action = self._followup_action
+        if not callable(action):
+            return
+        self._btn_followup.setEnabled(False)
+        try:
+            added = bool(action())
+        except Exception as exc:
+            _LOG.exception("Nominal Deviasi: gagal menambahkan Follow Up")
+            self.set_followup_state(
+                "⚠ Gagal menambahkan", tooltip=str(exc))
+            return
+        self.set_followup_state(
+            "✓ Ditambahkan ke Follow Up" if added
+            else "✓ Sudah di Follow Up")
 
     def show_detail(self, title: str, rows: pd.DataFrame, h_label: str,
-                    cek_text: str | None, mark_tgl=None) -> None:
+                    cek_text: str | None, mark_tgl=None,
+                    followup_label: str | None = None,
+                    followup_action: Callable | None = None,
+                    followup_enabled: bool = False,
+                    followup_tooltip: str = "") -> None:
+        self._followup_generation += 1
+        self.set_followup_state(
+            followup_label, followup_action,
+            followup_enabled, followup_tooltip)
         self.setWindowTitle(title)
         self._title.setText(title)
         # --- kartu TEMUAN CEK (parity v3.20.0) ----------------------
@@ -375,12 +421,16 @@ class DeviasiDetailDialog(QDialog):
 
 
 def show_deviasi_popup_qt(parent, data: pd.DataFrame, nama_barang: str,
-                          nama_resto: str, satuan: str | None = None,
-                          h: int | None = None,
-                          saldo_sistem_map: dict | None = None,
-                          saldo_sistem_mode: str = "4217",
-                          mark_tgl=None, cek_text=None,
-                          po_menunggu_map: dict | None = None) -> DeviasiDetailDialog:
+                           nama_resto: str, satuan: str | None = None,
+                           h: int | None = None,
+                           saldo_sistem_map: dict | None = None,
+                           saldo_sistem_mode: str = "4217",
+                           mark_tgl=None, cek_text=None,
+                           po_menunggu_map: dict | None = None,
+                           followup_label: str | None = None,
+                           followup_action: Callable | None = None,
+                           followup_enabled: bool = False,
+                           followup_tooltip: str = "") -> DeviasiDetailDialog:
     """Buka popup detail (parity show_deviasi_popup Tk — data murni
     build_popup_rows, TANPA widget Tk).
 
@@ -402,8 +452,90 @@ def show_deviasi_popup_qt(parent, data: pd.DataFrame, nama_barang: str,
     if dlg is None:
         dlg = DeviasiDetailDialog(parent)
         parent._dev_popup = dlg
-    dlg.show_detail(title, rows, h_label, cek_text, mark_tgl=mark_tgl)
+    dlg.show_detail(
+        title, rows, h_label, cek_text, mark_tgl=mark_tgl,
+        followup_label=followup_label,
+        followup_action=followup_action,
+        followup_enabled=followup_enabled,
+        followup_tooltip=followup_tooltip)
     return dlg
+
+
+def build_nominal_followup_snapshot(
+        data: pd.DataFrame, nama_barang: str, nama_resto: str,
+        satuan: str | None, *, h: int, in_detail: pd.DataFrame | None,
+        harga_map: dict, konversi_map: dict | None,
+        saldo_sistem_map: dict, saldo_sistem_mode: str,
+        lalu_df: pd.DataFrame | None, shared_pivot_cache,
+        acr_threshold: float, manual_ratio: float, drastis_pct: float,
+        cek_ringkas: bool, resto_highlight) -> dict | None:
+    """Build a canonical Follow Up snapshot using the Deviasi engine.
+
+    Called in a worker; it does not mutate a UI view or widget.
+    """
+    if data is None or data.empty or h is None:
+        return None
+
+    h = int(h)
+    satuan_key = str(satuan or "").strip()
+    satuan_mode = "GR" if satuan_key.upper() == "GR" else "PCS"
+    engine = DeviasiEngine(satuan_mode, None)
+    engine.data = data
+    engine.in_detail = in_detail
+    engine.tanggal_h = h
+    engine.acr_threshold = float(acr_threshold)
+    engine.saldo_sistem_mode = str(saldo_sistem_mode or "4217")
+    engine.saldo_sistem_map = saldo_sistem_map or {}
+    engine.harga_map = harga_map or {}
+    engine.konversi_map = konversi_map
+    engine.manual_ratio = float(manual_ratio)
+    engine.drastis_pct = float(drastis_pct)
+    engine.cek_ringkas = bool(cek_ringkas)
+    engine.resto_highlight = resto_highlight or frozenset()
+
+    if lalu_df is not None and not lalu_df.empty:
+        lalu_map, lalu_label = dev_lalu_qty_map(lalu_df, h=h)
+    else:
+        lalu_map, lalu_label = {}, None
+
+    cache = shared_pivot_cache
+    if cache is None:
+        pivot = engine._compute_pivot(data, h, lalu_map, lalu_label)
+    else:
+        with cache.lock:
+            pivot = cache.get(data, h, lalu_df)
+            if pivot is None:
+                epoch = cache.epoch
+                pivot = engine._compute_pivot(data, h, lalu_map, lalu_label)
+                if pivot is not None and not cache.put(
+                        data, h, pivot, lalu_df, epoch=epoch):
+                    return None
+
+    if pivot is None or pivot.empty:
+        return None
+    engine._cached_pivot = pivot
+    engine._cached_h = h
+    payload = engine._prepare_rows({
+        "col_sel": {},
+        "tanggal_h": h,
+        "kategori": None,
+        "aktif": None,
+        "cek": None,
+        "resto_hl": False,
+    })
+    snapshots = payload.get("row_snaps") or {}
+    target = engine._pair_key_parts({
+        "resto": nama_resto,
+        "barang": nama_barang,
+        "satuan": satuan_key,
+    })
+    matches = [
+        snap for snap in snapshots.values()
+        if engine._pair_key_parts(snap) == target
+    ]
+    if len(matches) != 1:
+        return None
+    return dict(matches[0])
 
 
 # ============================================================
