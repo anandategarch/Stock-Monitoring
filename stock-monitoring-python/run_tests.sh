@@ -286,6 +286,13 @@ QT_QPA_PLATFORM=offscreen "$PY" test_deviasi_popup_po_menunggu_v32352.py || _rc=
 # pandas + §C E2E Qt offscreen drill-down.)
 echo "[test] menjalankan: $PY test_deep_audit_v32355.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_deep_audit_v32355.py || _rc=$?
+# v3.23.56 — suite URUTKAN PADA FILTER HEADER (opsi A–Z / Z–A di
+# popup ⧩ setiap kolom — sort TUNGGAL sort_once/model.sort; angka
+# berdasar NILAI bukan teks tampilan; kosong akhir; dirty+sort
+# membawa seleksi + antrean pending render pengganti; Rincian PO
+# tetap tanpa sort; ⇅ toolbar tak berubah)
+echo "[test] menjalankan: $PY test_filter_sort_v32356.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_filter_sort_v32356.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

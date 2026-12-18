@@ -15,4 +15,4 @@ Kontrak sinkron (test_ui_redesign §1): APP_VERSION WAJIB = entri teratas
 
 APP_TITLE = "Stock Monitoring"
 
-APP_VERSION = "3.23.55"  # v3.23.55 — DEEP AUDIT & BUG FIX (di atas v3.23.54 tombol Follow Up popup Nominal): F1 konsistensi peta PO Menunggu pada popup Detail Deviasi SHARED (semua entry point produksi — nominal drill-down/minus, follow up, radar — kini meneruskan peta dari ctx; konten pasangan identik dari mana pun dibuka) · F2 tooltip narasi + pesan validasi template kosong konsisten (gunakan tombol → Kembalikan Default) · F3 dead code CHECK_COL dihapus.
+APP_VERSION = "3.23.56"  # v3.23.56 — URUTKAN PADA FILTER HEADER (di atas v3.23.55 deep audit popup shared): opsi 'Urutkan A–Z / Terkecil–Terbesar' & 'Urutkan Z–A / Terbesar–Terkecil' LANGSUNG di popup filter ⧩ setiap kolom (semua tab ber-funnel — Deviasi GR/PCS, IN, Nominal×3, Follow Up, Radar) · jalur sort TUNGGAL sort_once/model.sort (angka berdasar NILAI bukan teks tampilan; kosong akhir; ✓/CEK/Tanggal via registry sama) · sort+dirty membawa seleksi + antrean pending utk render pengganti · Rincian PO tetap tanpa sort (hierarki).
