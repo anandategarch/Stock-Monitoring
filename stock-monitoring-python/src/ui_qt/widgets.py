@@ -416,6 +416,18 @@ class _HeaderFilterMenu(QWidget):
        tie casefold ("BALI" vs "Bali") → string mentah ascending
        (deterministik); nilai kosong "" (label "(kosong)") sort paling
        awal. Regresi: test_filter_order_v32330.py.
+    10. URUTKAN PADA POPUP (v3.23.56, permintaan user "opsi Urutkan
+       A–Z / Terkecil–Terbesar & Z–A / Terbesar–Terkecil langsung di
+       menu dropdown filter setiap header kolom"): dua tombol urut
+       utk KOLOM INI memakai jalur sort TUNGGAL DataTable.sort_once
+       (primitif yang sama dgn tombol ⇅ & analisa ▲▼ — tanpa
+       duplikasi logika). Tanpa dirty → urut instan + tutup; bila
+       ada centang belum-terapkan → seleksi diterapkan dulu (parity
+       Excel) + antrean pending-header-sort konsumsi set_dataframe
+       supaya data render-pengganti tetap TERURUT pilihan user.
+       Tabel pengharam sort (set_header_sort_allowed(False) — Rincian
+       PO hierarki) menyembunyikan tombol + guard method no-op.
+       Regresi: test_filter_sort_v32356.py.
     """
 
     def __init__(self, view: DataTable, col: int, parent=None) -> None:
@@ -432,6 +444,42 @@ class _HeaderFilterMenu(QWidget):
         lbl = QLabel(f"Filter kolom: {view._hf_title(name)}")
         lbl.setStyleSheet(f"color: {C_HEADER}; font-weight: 600;")
         lay.addWidget(lbl)
+
+        # v3.23.56 — URUTKAN LANGSUNG DI POPUP FILTER ⧩ (permintaan
+        # user: opsi 'Urutkan A–Z / Terkecil–Terbesar' & 'Urutkan Z–A /
+        # Terbesar–Terkecil' pada menu dropdown filter SETIAP header
+        # kolom — parity Excel 'Sort A to Z / Z to A' di dalam
+        # AutoFilter). Dua tombol memakai jalur sort TUNGGAL aplikasi
+        # (DataTable.sort_once → model.sort numeric-aware — primitif
+        # yang sama dgn tombol ⇅ Urutkan & tombol analisa ▲▼) — TANPA
+        # duplikasi logika sort: angka/string-terformat-ID diurut
+        # BERDASARKAN NILAI (bukan teks tampilan), teks casefold,
+        # Tanggal kronologis via parser terdaftar, kolom khusus ✓/CEK
+        # via registry model; nilai kosong SELALU di akhir (dua arah).
+        # Tabel yang mengharamkan sort (set_header_sort_allowed(False)
+        # — Rincian PO: hierarki parent/anak) menyembunyikan seksi ini.
+        self._sort_name = name
+        self._b_sort_az = QPushButton("▲ Urutkan A–Z / Terkecil–Terbesar")
+        self._b_sort_az.setToolTip(
+            "Urutkan tabel NAIK berdasarkan kolom ini — angka: terkecil "
+            "→ terbesar (berdasarkan NILAI, bukan teks tampilannya); "
+            "teks: A → Z; tanggal: kronologis; nilai kosong selalu "
+            "di akhir")
+        self._b_sort_az.clicked.connect(
+            lambda: self._sort_from_menu(Qt.SortOrder.AscendingOrder))
+        lay.addWidget(self._b_sort_az)
+        self._b_sort_za = QPushButton("▼ Urutkan Z–A / Terbesar–Terkecil")
+        self._b_sort_za.setToolTip(
+            "Urutkan tabel TURUN berdasarkan kolom ini — angka: terbesar "
+            "→ terkecil (berdasarkan NILAI, bukan teks tampilannya); "
+            "teks: Z → A; tanggal: kronologis terbalik; nilai kosong "
+            "selalu di akhir")
+        self._b_sort_za.clicked.connect(
+            lambda: self._sort_from_menu(Qt.SortOrder.DescendingOrder))
+        lay.addWidget(self._b_sort_za)
+        if not getattr(view, "_header_sort_allowed", True):
+            self._b_sort_az.setVisible(False)
+            self._b_sort_za.setVisible(False)
 
         self._search = QLineEdit()
         self._search.setPlaceholderText("Cari nilai…")
@@ -666,6 +714,14 @@ class _HeaderFilterMenu(QWidget):
         self._b_all.setEnabled(has_items)
         self._b_clear.setEnabled(has_items)
         self._b_only.setEnabled(has_items and (q or cur))
+        # v3.23.56 — tombol urut popup ⧩: hidup selama tabel punya
+        # baris (parity gerbang build_sort_menu '(belum ada data)').
+        # Empty-state nilai (0 baris) → mati; render sync pasca _apply
+        # bisa mengubah jumlah baris → enablement ikut diperbarui.
+        _df = self._model.dataframe
+        _has_rows = _df is not None and not _df.empty
+        self._b_sort_az.setEnabled(_has_rows)
+        self._b_sort_za.setEnabled(_has_rows)
 
     def _on_current_changed(self, _cur, _prev) -> None:
         # v3.23.12 — sorotan item berubah → hidupkan "Hanya Ini".
@@ -749,6 +805,49 @@ class _HeaderFilterMenu(QWidget):
         self._apply()
         self.close()
 
+    def _sort_from_menu(self, order) -> None:
+        """v3.23.56 — aksi tombol ▲/▼ urut pada popup ⧩ (sort TUNGGAL).
+
+        Jalur: ``DataTable.sort_once`` (indikator tanpa sinyal + model
+        langsung) — primitif PERSIS yang dipakai tombol ⇅ Urutkan &
+        tombol analisa ▲▼; kebenaran angka/teks/tanggal/kosong/kolom
+        khusus = registry model.sort (tanpa logika sort baru).
+
+        Bila ada centang belum-terapkan (dirty): parity Excel — sort
+        dari dropdown MEMBAWA seleksi: terapkan dulu. Antrean
+        ``set_pending_header_sort`` dipasang SEBELUM ``_apply`` supaya
+        render PENGGANTI mengonsumsinya di ujung ``set_dataframe``
+        (render async worker Deviasi/IN/Nominal-t1 me-reset indikator
+        saat data baru tiba; render sync mengonsumsinya langsung) —
+        urutan pilihan user TETAP berlaku pada data baru. Apply no-op
+        (seleksi tak berubah → tak ada render) → antrean DILEPAS.
+        Lalu urut model kini juga — feedback instan; idempoten pada
+        jalur sync (pending sudah konsumsi → sort kedua hasil sama).
+        """
+        # v3.23.56 — defense-in-depth: tabel yang mengharamkan sort
+        # (set_header_sort_allowed(False) — Rincian PO) TIDAK boleh
+        # terurut lewat jalur mana pun (tombol memang tersembunyi, tapi
+        # method tetap terpanggil-able — guard kontrak hierarki).
+        if not getattr(self._view, "_header_sort_allowed", True):
+            return
+        name = self._sort_name
+        df = self._model.dataframe
+        if df is None or df.empty or name not in list(df.columns):
+            return
+        if self._dirty:
+            self._view.set_pending_header_sort(name, order)
+            fired = self._apply()
+            if not fired:
+                self._view.clear_pending_header_sort()
+            df2 = self._model.dataframe
+            if df2 is not None and not df2.empty \
+                    and name in list(df2.columns):
+                self._view.sort_once(
+                    list(df2.columns).index(name), order)
+        else:
+            self._view.sort_once(list(df.columns).index(name), order)
+        self.close()
+
     def eventFilter(self, obj, ev) -> bool:
         # v3.23.12 — AKSESIBILITAS KEYBOARD: QListWidget default TIDAK
         # men-toggle centang item checkable via Space (hanya mouse) —
@@ -811,13 +910,13 @@ class _HeaderFilterMenu(QWidget):
         except (TypeError, ValueError):
             return False
 
-    def _apply(self) -> None:
+    def _apply(self) -> bool:
         # v3.23.9 — populasi kosong: TIDAK ada yang bisa diterapkan
         # (dulu 0 item == "semua terpilih" → filter hilang diam-diam
         # saat popup dibuka-tutup pada kondisi 0 baris).
         if not self._counts:
             self._dirty = False
-            return
+            return False
         # Centang dihitung atas SEMUA item (termasuk yang disembunyikan
         # search — centangnya dipertahankan, parity Excel).
         checked: set[str] = set()
@@ -841,8 +940,14 @@ class _HeaderFilterMenu(QWidget):
             new_sel = sorted(checked)
         self._dirty = False
         if self._same_sel(self._view._hf_state(name), new_sel):
-            return   # v3.23.9 — nilai tak berubah → jangan refresh ulang
+            return False   # v3.23.9 — nilai tak berubah → jangan refresh ulang
         self._view._hf_apply(name, new_sel)
+        # v3.23.56 — render SYNC (radar/followup/nominal-t2,t3) mengganti
+        # df di dalam _hf_apply → perbarui enablement tombol (mis. hasil
+        # 0 baris). Return True = _hf_apply BENAR terpanggil (dipakai
+        # _sort_from_menu utk melepas antrean sort saat apply no-op).
+        self._update_action_buttons()
+        return True
 
 
 class FilterHeader(QHeaderView):
@@ -1114,6 +1219,14 @@ class DataTable(QTableView):
         self._hf_apply: Callable[[str, list | None], None] | None = None
         self._hf_state_fn: Callable[[str], list | None] | None = None
         self._hf_hide_until = 0.0
+        # v3.23.56 — URUTKAN pada popup ⧩: (a) antrean sort render-
+        # berikutnya (dipasang _sort_from_menu saat sort dilakukan
+        # BERSAMA perubahan filter yang memicu render — urutan user tak
+        # hilang saat set_dataframe me-reset indikator); (b) gerbang
+        # boleh-sort per-tabel (default True; Rincian PO mengharamkan
+        # — hierarki parent/anak, kontrak v3.23.25 tanpa tombol ⇅).
+        self._pending_header_sort: tuple[str, object] | None = None
+        self._header_sort_allowed = True
 
         # v3.23.5 — AUDIT FIX 2-a#6/#7: auto-sort internal Qt DIMATIKAN
         # (dulu ter-wire BERSAMA handler sortIndicatorChanged → model
@@ -1292,6 +1405,40 @@ class DataTable(QTableView):
         if self._hf_apply is not None:
             self._hf_apply(name, values)
 
+    # ------------------------------------------------------------
+    # v3.23.56 — API URUTKAN pada popup ⧩ (filter header)
+    # ------------------------------------------------------------
+    def set_header_sort_allowed(self, allowed: bool) -> None:
+        """v3.23.56 — gerbang sort popup ⧩ per-tabel (default True).
+
+        False = popup ⧩ kolom tabel ini MENYEMBUNYIKAN tombol
+        '▲ Urutkan A–Z / Terkecil–Terbesar' & '▼ Urutkan Z–A /
+        Terbesar–Terkecil'. Dipakai tabel yang SENGAJA mengharamkan
+        sorting flat: Rincian PO (sort memecah hierarki parent/anak —
+        anak ber-kolom-kunci kosong terpencar dari PO-nya; kontrak
+        v3.23.25: tanpa tombol ⇅, klik header netral).
+        """
+        self._header_sort_allowed = bool(allowed)
+
+    def set_pending_header_sort(self, name: str, order) -> None:
+        """v3.23.56 — antre urutan kolom utk render pengganti BERIKUTNYA.
+
+        Dipasang popup ⧩ `_sort_from_menu` SEBELUM `_apply()` supaya:
+        render SYNC (radar/followup/nominal-t2,t3) mengonsumsinya di
+        ujung ``set_dataframe``; render ASYNC (worker Deviasi/Rekap
+        IN/Nominal-t1) mengonsumsinya saat data baru tiba. Konsumsi =
+        SEKALI (set_dataframe me-reset indikator sort — tanpa antrean,
+        urutan pilihan user hilang saat data diganti). Jalur sort LAIN
+        (⇅ toolbar / ▲▼ analisa) TIDAK pernah mengisi antrean →
+        perilaku mereka tak berubah sama sekali.
+        """
+        self._pending_header_sort = (str(name), order)
+
+    def clear_pending_header_sort(self) -> None:
+        """v3.23.56 — lepas antrean (apply filter no-op: tak ada render
+        pengganti yang akan mengonsumsinya — _sort_from_menu)."""
+        self._pending_header_sort = None
+
     def _open_hf_menu(self, logical: int) -> None:
         # v3.23.10 — FIX P0 "filter header tidak bisa diklik":
         # _HeaderFilterMenu dulu dibuat PARENTLESS dan hanya dipegang
@@ -1413,6 +1560,20 @@ class DataTable(QTableView):
                                                      Qt.SortOrder.AscendingOrder)
         self._pending_fit = True
         self._auto_columns()
+        # v3.23.56 — URUTKAN pada popup ⧩: konsumsi antrean sort SEKALI
+        # di ujung pemuatan data. Render pengganti (filter apply dari
+        # popup, kategori ganti, dsb.) me-reset indikator & mengganti
+        # urutan — antrean membuat urutan yang user pilih via popup ⧩
+        # tetap berlaku pada data baru (setelah sort_desc default di-
+        # atas — urut eksplisit user MENANG, mis. Radar sort_desc
+        # 'Rasio'). Hanya diisi _sort_from_menu (sort + perubahan
+        # filter sekaligus); jalur sort lain tak tersentuh.
+        if self._pending_header_sort is not None:
+            _sname, _sorder = self._pending_header_sort
+            self._pending_header_sort = None
+            if (df is not None and not df.empty
+                    and _sname in list(df.columns)):
+                self.sort_once(list(df.columns).index(_sname), _sorder)
 
     def apply_default_order(self) -> None:
         """Kembali ke urutan default + lepas indikator sort."""

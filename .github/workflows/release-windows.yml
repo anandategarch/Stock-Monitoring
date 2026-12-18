@@ -171,6 +171,7 @@ jobs:
             test_followup_so_new_v32351.py \
             test_deviasi_popup_po_menunggu_v32352.py \
             test_deep_audit_v32355.py \
+            test_filter_sort_v32356.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -588,6 +589,25 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           .venv/bin/python -u test_deep_audit_v32355.py
+
+      # v3.23.56 — GERBANGKAN test_filter_sort_v32356.py (pola FIX-F
+      # v3.23.36: fitur baru WAJIB teruji tiap push): URUTKAN PADA
+      # FILTER HEADER — opsi 'Urutkan A–Z / Terkecil–Terbesar' &
+      # 'Urutkan Z–A / Terbesar–Terkecil' langsung di popup ⧩ setiap
+      # kolom (Deviasi GR/PCS, Rekap IN, Nominal×3, Follow Up,
+      # Radar): jalur sort TUNGGAL sort_once/model.sort (angka
+      # berdasar NILAI bukan teks tampilan; kosong akhir; ✓/CEK/
+      # Tanggal registry sama) · sort+dirty membawa seleksi +
+      # antrean pending render pengganti (async & sync) · Rincian PO
+      # tetap tanpa sort (hierarki parent/anak) · ⇅ toolbar tak
+      # berubah.
+      - name: 'Regression URUTKAN FILTER HEADER v3.23.56 (opsi A–Z / Z–A di popup ⧩ semua kolom — angka berdasar nilai bukan teks · tanggal kronologis · kosong akhir · dirty+sort membawa seleksi & bertahan di render pengganti · Rincian PO terlindungi — offscreen)'
+        timeout-minutes: 12
+        env:
+          PYTHONUNBUFFERED: "1"
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          .venv/bin/python -u test_filter_sort_v32356.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

@@ -141,6 +141,10 @@ class RincianPoViewQt(QWidget):
         # sort dimatikan — sorting flat memecah hierarki parent/anak
         # (anak ber-kolom-kunci kosong terpencar dari PO-nya)
         self._table.setSortingEnabled(False)
+        # v3.23.56 — popup ⧩ Rincian PO TANPA tombol urut (sort flat
+        # memecah hierarki parent/anak — parity kontrak v3.23.25 tanpa
+        # tombol ⇅; klik header pun netral).
+        self._table.set_header_sort_allowed(False)
         self._table.setup_header_filters(
             self._COLS, self._on_header_filter,
             lambda c: self._col_sel.get(c), self._hf_values)

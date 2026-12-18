@@ -1110,7 +1110,16 @@ def map_unique(series: pd.Series, fmt_fn) -> pd.Series:
     if len(series) == 0 or not len(uniques):
         return series.map(fmt_fn)          # kosong / semua-NA — jalur asli
     fmt_uniq = [fmt_fn(v) for v in uniques.tolist()]
-    arr = np.asarray(fmt_uniq, dtype=object)
+    # v3.23.56 — formatter/parser yang mengembalikan TUPLE (parser sort
+    # chrono '_tgl_chrono_key' → (0, -iv) bulan-lalu dulu) TIDAK boleh
+    # meledak jadi array 2-D: np.asarray(list-of-tuples) membuat MATRIKS
+    # (n, len_tuple) → arr[codes] gagal broadcast (ValueError) → sort
+    # kolom 'Tanggal' Rekap IN (toolbar ⇅ & tombol urut popup ⧩) gagal
+    # SENYAP di swallow-except model.sort. Isi ELEMEN-per-ELEMEN supaya
+    # tuple tetap SATU objek skalar dalam array object — identik hasil
+    # .map asli (kontrak docstring "twin .map"; skalar/bool tak berubah).
+    arr = np.empty(len(fmt_uniq), dtype=object)
+    arr[:] = fmt_uniq
     n = len(series)
     good = codes >= 0
     out_arr = np.empty(n, dtype=object)

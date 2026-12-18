@@ -1122,7 +1122,18 @@ class StockDataFrameModel(QAbstractTableModel):
             elif self._is_numeric_col(column):
                 key = pd.to_numeric(col, errors="coerce")
             else:
+                # v3.23.56 — nilai kosong (None/NaN) kolom TEKS SELALU
+                # di akhir DUA ARAH (kontrak tombol urut popup ⧩
+                # v3.23.56: "nilai kosong selalu di akhir" — parity
+                # na_position="last" jalur numerik). Dulu astype(str)
+                # mengubah null → 'none'/'nan' STRING yang ikut
+                # terurut sebagai teks → DESC menempatkan null paling
+                # AWAL. Null dipetakan balik ke NaN di kunci supaya
+                # na_position berlaku; teks tetap lower-casefold.
+                _na = col.isna()
                 key = col.astype(str).str.lower()
+                if bool(_na.any()):
+                    key = key.mask(_na)
             sorted_df = (self._df.assign(_k=key)
                          .sort_values("_k", ascending=ascending,
                                       na_position="last",
