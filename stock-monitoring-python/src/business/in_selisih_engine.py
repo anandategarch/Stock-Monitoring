@@ -23,6 +23,10 @@ from ..pipeline.helpers import (
 )
 from .doc_codes import _doc_code_str, _doc_period, _ri_balancing, duplicated_doc_numbers
 from .export_sheets import tgl_label, tgl_range_mask
+from .keterangan_selisih import (
+    KOLOM_KETERANGAN,
+    build_keterangan_column,
+)
 from .satuan_besar import (
     KOLOM_RASIO_SATUAN,
     KOLOM_SATUAN_BESAR,
@@ -78,6 +82,13 @@ COLUMNS = [
     # conversion map — TEKS, sepersis kolom Satuan Besar; data tak
     # lengkap / pasangan rasio konflik → '-' (jangan menebak — task §4).
     (KOLOM_RASIO_SATUAN, 118, "w"),
+    # v3.23.58 — KOLOM PRESENTASI "Keterangan": diagnosis BM vs IN per
+    # baris — "Belum input Barang Masuk" (BM 0 padahal Kiriman HO /
+    # Kiriman Supplier / Pembelian by Resto > 0) · "Belum Terima Gis"
+    # (BM > 0 padahal tiga sumber IN 0) · "Selisih" (kuantitas tidak
+    # cocok) · sel kosong bila cocok — TEKS, dari kolom base (lihat
+    # src/business/keterangan_selisih.py).
+    (KOLOM_KETERANGAN, 140, "w"),
     ("Saldo", 100, "e"),           # saldo kumulatif audit (basis baru)
     ("PO Menunggu", 96, "e"),      # v3.9.30 — qty PO 32.43 'Menunggu diproses'
     ("Kode IT/RI", 150, "w"),      # v3.12.4 — nomor dokumen IN (IT/RI/PI),
@@ -492,6 +503,16 @@ class InSelisihEngineMixin:
             .get("konversi_map"))
         out[KOLOM_SATUAN_BESAR] = _besar
         out[KOLOM_RASIO_SATUAN] = _rasio
+        # v3.23.58 — KOLOM PRESENTASI "Keterangan": diagnosis BM vs IN
+        # per baris ("Belum input Barang Masuk" / "Belum Terima Gis" /
+        # "Selisih" / kosong bila cocok) — TEKS; sumber = kolom base BM
+        # + komponen 42.05/32.24/99.01 + Selisih IN ASLI (angka tidak
+        # dihitung ulang; kolom numerik tak tersentuh). Guard BM-tak-
+        # diketahui parity B4/S-20 (kolom BM ALL-NaN → jangan tuduh
+        # "belum input"). Lihat src/business/keterangan_selisih.py.
+        out[KOLOM_KETERANGAN] = build_keterangan_column(
+            out["Barang Masuk"], out["42.05"], out["32.24"],
+            out["99.01"], out["Selisih IN"])
         # v3.9.23 (poin B) — CATATAN AUDIT OTOMATIS: catatan app
         # (RI Balancing · Nomor Dobel · Selisih IN · BM kosong)
         # di-APPEND ke catatan engine VBA (" | "); catatan VBA asli
@@ -709,6 +730,7 @@ class InSelisihEngineMixin:
         sum_abs, n_resto, n_barang). tgl_label = _fmt_tgl_ui ('25\u2022'
         / '5') — paritas tabel utama."""
         out: dict = {"rows": [], "rows_besar": [], "rows_rasio": [],
+                     "rows_keterangan": [],
                      "n_total": 0, "n_selisih": 0, "sum_abs": 0.0,
                      "n_resto": 0, "n_barang": 0}
         if f is None or f.empty or "Selisih IN" not in f.columns:
@@ -749,6 +771,12 @@ class InSelisihEngineMixin:
         out["rows_rasio"] = (fa[KOLOM_RASIO_SATUAN].astype(str).tolist()
                              if KOLOM_RASIO_SATUAN in _have
                              else [""] * len(fa))
+        # v3.23.58 — baris keterangan SEJAJAR rows_besar/rows_rasio
+        # (kolom "Keterangan" mode 📈 Analisa — kontrak rows 5-tuple
+        # tetap utuh; view Qt mem-zip utk kolom analisa).
+        out["rows_keterangan"] = (fa[KOLOM_KETERANGAN].astype(str).tolist()
+                                  if KOLOM_KETERANGAN in _have
+                                  else [""] * len(fa))
         out["n_selisih"] = len(fa)
         out["sum_abs"] = float(fa["_abs"].sum())
         out["n_resto"] = (fa["Resto"].nunique()
@@ -919,10 +947,11 @@ class InSelisihEngineMixin:
         for c in col_ids:
             if c in f.columns:
                 formatted[c] = _format_col_values(c, f[c]).tolist()
-            elif c in (KOLOM_SATUAN_BESAR, KOLOM_RASIO_SATUAN):
-                # v3.23.42/v3.23.43 — defensif: base lama/test tanpa
-                # kolom presentasi → '-' (jangan KeyError → tabel mati
-                # total).
+            elif c in (KOLOM_SATUAN_BESAR, KOLOM_RASIO_SATUAN,
+                       KOLOM_KETERANGAN):
+                # v3.23.42/v3.23.43/v3.23.58 — defensif: base lama/test
+                # tanpa kolom presentasi → '-' (jangan KeyError → tabel
+                # mati total).
                 formatted[c] = ["-"] * len(f)
 
         status_s = f["Hasil Audit"].astype(str).tolist()

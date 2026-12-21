@@ -487,14 +487,17 @@ def sec_e_render() -> None:
     )
     from src.ui_qt.views.in_selisih_view import InSelisihViewQt
 
-    # kontrak _ANALISA_COLS utuh (paritas v3.23.43 G0)
+    # kontrak _ANALISA_COLS utuh (paritas v3.23.43 G0; v3.23.58 —
+    # 'Keterangan' kini tepat setelah 'Rasio Satuan', sebelum KATEGORI)
     cols_c = list(InSelisihViewQt._ANALISA_COLS)
     check("E0 Qt _ANALISA_COLS: 'Rasio Satuan' tepat setelah "
-          "'Selisih IN (Satuan Besar)', sebelum KATEGORI (utuh)",
+          "'Selisih IN (Satuan Besar)', sebelum KATEGORI "
+          "(v3.23.58: 'Keterangan' sisip di antaranya)",
           KOLOM_RASIO_SATUAN in cols_c
           and cols_c.index(KOLOM_RASIO_SATUAN)
           == cols_c.index(KOLOM_SATUAN_BESAR) + 1
-          and cols_c[cols_c.index(KOLOM_RASIO_SATUAN) + 1] == "KATEGORI",
+          and cols_c[cols_c.index(KOLOM_RASIO_SATUAN) + 1] == "Keterangan"
+          and cols_c[cols_c.index(KOLOM_RASIO_SATUAN) + 2] == "KATEGORI",
           str(cols_c))
 
     class _Signal:

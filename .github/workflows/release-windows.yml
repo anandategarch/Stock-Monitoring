@@ -173,6 +173,7 @@ jobs:
             test_deep_audit_v32355.py \
             test_filter_sort_v32356.py \
             test_pilih_kemasan_v32357.py \
+            test_keterangan_selisih_v32358.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -631,6 +632,25 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           .venv/bin/python -u test_pilih_kemasan_v32357.py
+
+      # v3.23.58 — GERBANGKAN test_keterangan_selisih_v32358.py (pola
+      # FIX-F v3.23.36: fitur baru WAJIB teruji tiap push): KOLOM
+      # KETERANGAN BM vs IN (tab 📤 Rekap Selisih IN + Analisa Qt +
+      # export "Selisih IN per Resto", kolom tepat kanan "Rasio
+      # Satuan"): aturan per baris — BM 0 & (Kiriman HO + Kiriman
+      # Supplier + Pembelian by Resto) > 0 → 'Belum input Barang
+      # Masuk'; BM > 0 & tiga sumber 0 → 'Belum Terima Gis'; selain
+      # itu Selisih IN ≠ 0 → 'Selisih'; cocok → sel kosong; guard BM
+      # ALL-NaN parity S-20 (jangan tuduh 'belum input' tanpa data);
+      # export SEMUA kolom numerik format pemisah ribuan '#,##0' /
+      # '#,##0.0' per sel (paritas _fmt_num + sheet PIVOT).
+      - name: 'Tes Keterangan Selisih v3.23.58 (kolom Keterangan BM vs IN — Belum input Barang Masuk / Belum Terima Gis / Selisih tepat kanan Rasio Satuan + export pemisah ribuan semua kolom numerik; guard BM ALL-NaN — offscreen)'
+        timeout-minutes: 10
+        env:
+          PYTHONUNBUFFERED: "1"
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          .venv/bin/python -u test_keterangan_selisih_v32358.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

@@ -291,3 +291,12 @@
 # crash per-seksi utk melaporkan FAIL dgn detail + harness Qt
 # best-effort) menangkap Exception lebar.
 "test_pilih_kemasan_v32357.py" = ["BLE001", "S110"]
+
+# test_keterangan_selisih_v32358.py (regresi KOLOM KETERANGAN BM vs IN
+# v3.23.58 — diagnosis per baris 'Belum input Barang Masuk' / 'Belum
+# Terima Gis' / 'Selisih' / kosong bila cocok, kolom tepat kanan
+# 'Rasio Satuan' + export pemisah ribuan semua kolom numerik) — gaya
+# sama dengan suite regresi lain: harness defensif (bootstrap glvnd
+# opsional best-effort + guard harness Qt utk melaporkan FAIL dgn
+# detail) menangkap Exception lebar.
+"test_keterangan_selisih_v32358.py" = ["BLE001", "S110"]
