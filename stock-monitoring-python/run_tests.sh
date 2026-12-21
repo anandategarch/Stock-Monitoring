@@ -293,6 +293,13 @@ QT_QPA_PLATFORM=offscreen "$PY" test_deep_audit_v32355.py || _rc=$?
 # tetap tanpa sort; ⇅ toolbar tak berubah)
 echo "[test] menjalankan: $PY test_filter_sort_v32356.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_filter_sort_v32356.py || _rc=$?
+# v3.23.57 — suite PEMILIHAN KEMASAN PER BARIS (revisi rasio satuan:
+# kemasan terbesar yang rasionya terpenuhi ≥1x oleh |kuantitas|,
+# fallback tingkat berikut, satuan terkecil bila tak ada; negatif
+# abs+tanda; konflik/nol/neg/NaN/inf dibuang; kolom Rasio Satuan
+# per-baris '-' bila tak ada; kualifikasi == dekomposisi _urai_pack)
+echo "[test] menjalankan: $PY test_pilih_kemasan_v32357.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_pilih_kemasan_v32357.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

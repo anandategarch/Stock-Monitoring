@@ -282,3 +282,12 @@
 # Exception lebar supaya cek melaporkan FAIL dgn detail, bukan crash
 # di tengah suite.
 "test_filter_sort_v32356.py" = ["BLE001", "S110"]
+
+# test_pilih_kemasan_v32357.py (regresi PEMILIHAN KEMASAN PER BARIS
+# v3.23.57 — rasio satuan dipilih berdasar kuantitas tiap baris:
+# kemasan terbesar yang terpenuhi ≥1 kali, fallback ke kemasan lebih
+# kecil, satuan terkecil bila tak ada; kolom Rasio Satuan per-baris)
+# — gaya sama dengan suite regresi lain: harness defensif (guard
+# crash per-seksi utk melaporkan FAIL dgn detail + harness Qt
+# best-effort) menangkap Exception lebar.
+"test_pilih_kemasan_v32357.py" = ["BLE001", "S110"]

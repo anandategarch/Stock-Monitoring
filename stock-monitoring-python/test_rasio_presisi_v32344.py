@@ -191,17 +191,24 @@ def sec_b_kolom() -> None:
           "'1 KARUNG 0,0 GR'/'-1 KARUNG' (perhitungan tak berubah)",
           b2 == ["1 KARUNG", "2 KARUNG", "1 KARUNG 0,0 GR",
                  "-1 KARUNG"], f"got {b2}")
-    check("B3 rasio konstan per-barang (validasi di-cache per "
-          "(barang, satuan))",
+    check("B3 rasio TERPILIH utk 4 baris ini semuanya KARUNG (semua "
+          "kuantitas ≥ rasio — v3.23.57 per-baris; validasi tetap "
+          "di-cache per (barang, satuan))",
           r2 == ["1 KARUNG = 500.000,004 GR"] * 4, f"got {r2}")
 
-    # (c) multi-tingkat: KARUNG 500000.004 TERBESAR valid → dipakai
-    #     (bukan LUSIN 12) — rasio mengikuti kemasan yang dipakai
-    _, r3 = build_satuan_besar_columns(
-        [25.0], ["BERAS PREMIUM"], ["GR"], KMAP_FRAC)
-    check("B4 multi-tingkat → rasio kemasan TERBESAR valid presisi "
-          "('1 KARUNG = 500.000,004 GR', bukan LUSIN)",
-          r3 == ["1 KARUNG = 500.000,004 GR"], f"got {r3}")
+    # (c) v3.23.57 — multi-tingkat: kemasan TERPILIH per baris: 25 <
+    #     KARUNG 500000.004 (tak terpenuhi) → LUSIN 12 (2 LUSIN 1 GR);
+    #     rasio mengikuti kemasan yang BENAR-BENAR dipakai baris itu
+    #     (presisi penuh tetap dipegang jalur KARUNG — B1/B2)
+    b3c, r3 = build_satuan_besar_columns(
+        [25.0, 500000.004], ["BERAS PREMIUM"] * 2, ["GR"] * 2, KMAP_FRAC)
+    check("B4 multi-tingkat → rasio kemasan TERPILIH per baris "
+          "(v3.23.57): 25 → '1 LUSIN = 12 GR' (2 LUSIN 1 GR); "
+          "500.000,004 → KARUNG presisi penuh",
+          b3c == ["2 LUSIN 1 GR", "1 KARUNG"]
+          and r3 == ["1 LUSIN = 12 GR",
+                     "1 KARUNG = 500.000,004 GR"],
+          f"got {b3c}, {r3}")
 
     # (d) guard konflik v3.23.43 tetap jalan utk rasio pecahan:
     #     KARUNG meragukan dibuang → LUSIN valid dipakai
@@ -213,13 +220,18 @@ def sec_b_kolom() -> None:
           f"got {b4}, {r4}")
 
     # (e) PARITAS v3.23.43 — nilai lama TIDAK berubah oleh fix
+    #     (v3.23.57: 200 → LUSIN — pemilihan kemasan per-baris)
     sel = [15600.0, 5400.0, 200.0, -5400.0, 0.0]
     b5, r5 = build_satuan_besar_columns(
         sel, ["GULA PASIR"] * 5, ["GR"] * 5, KMAP_OK)
-    check("B6 paritas v3.23.43 D1: rasio '1 KARTON = 5.200 GR' ×5",
-          r5 == ["1 KARTON = 5.200 GR"] * 5, f"got {r5}")
-    check("B7 paritas v3.23.43 D2: uraian besar utuh",
-          b5 == ["3 KARTON", "1 KARTON 200 GR", "200 GR",
+    check("B6 paritas v3.23.43 D1 (v3.23.57 per-baris): rasio "
+          "terpilih KARTON×2 · LUSIN · KARTON · '-'",
+          r5 == ["1 KARTON = 5.200 GR", "1 KARTON = 5.200 GR",
+                 "1 LUSIN = 12 GR", "1 KARTON = 5.200 GR", "-"],
+          f"got {r5}")
+    check("B7 paritas v3.23.43 D2: uraian besar utuh (v3.23.57: "
+          "200 → '16 LUSIN 8 GR')",
+          b5 == ["3 KARTON", "1 KARTON 200 GR", "16 LUSIN 8 GR",
                  "-1 KARTON 200 GR", "0 GR"], f"got {b5}")
     check("B8 paritas v3.23.43 D3: pecahan 1-desimal "
           "'1 KARTON = 25,5 PCS'",
@@ -385,14 +397,18 @@ def sec_d_integrasi() -> None:
     e.audit_result = {"df": adf, "konversi_map": KMAP_FRAC}
     e._ensure_maps(data)
     base = e._compute_base(data, adf, None)
-    expect_r = ["1 KARUNG = 500.000,004 GR"] * 3
-    check("D1 _compute_base: kolom rasio presisi penuh ×3 baris",
+    # v3.23.57 — rasio per baris: 2 baris KARUNG presisi penuh +
+    # baris 25 → LUSIN (kemasan berikutnya yang terpenuhi)
+    expect_r = ["1 KARUNG = 500.000,004 GR",
+                 "1 KARUNG = 500.000,004 GR", "1 LUSIN = 12 GR"]
+    check("D1 _compute_base: kolom rasio presisi penuh utk baris "
+          "KARUNG + LUSIN utk baris 25 (v3.23.57 per-baris)",
           list(base[KOLOM_RASIO_SATUAN]) == expect_r,
           f"got {list(base[KOLOM_RASIO_SATUAN])}")
     check("D2 _compute_base: uraian besar pakai rasio asli "
-          "('1 KARUNG'/'2 KARUNG'/'25 GR')",
+          "('1 KARUNG'/'2 KARUNG'/'2 LUSIN 1 GR' — v3.23.57)",
           list(base[KOLOM_SATUAN_BESAR])
-          == ["1 KARUNG", "2 KARUNG", "25 GR"],
+          == ["1 KARUNG", "2 KARUNG", "2 LUSIN 1 GR"],
           f"got {list(base[KOLOM_SATUAN_BESAR])}")
     check("D3 REGRESI: kolom numerik lama tak berubah "
           "(BM/IN/Selisih/SO/COM — angka asli)",
@@ -420,8 +436,9 @@ def sec_d_integrasi() -> None:
     st2 = {"col_sel": {KOLOM_RASIO_SATUAN: expect_r[:1]},
            "tgl_start": 1, "tgl_end": 31, "only_selisih": False}
     payload2 = e._prepare_rows(st2)
-    check("D5 filter ⧩ nilai terformat presisi jalan (3 baris tetap)",
-          len(payload2["items"]) == 3
+    check("D5 filter ⧩ nilai terformat presisi jalan (v3.23.57: 2 "
+          "baris KARUNG; baris LUSIN tersaring)",
+          len(payload2["items"]) == 2
           and all(it[2]["values"][idx_r] == expect_r[0]
                   for it in payload2["items"]),
           f"n={len(payload2['items'])}")
@@ -429,7 +446,7 @@ def sec_d_integrasi() -> None:
     # --- analisa: rows_rasio sejajar + kontrak 5-tuple utuh ---------
     an = e._compute_analisa_rows(base)
     check("D6 analisa: rows_rasio presisi SEJAJAR rows_besar/rows; "
-          "kontrak rows 5-tuple utuh",
+          "kontrak rows 5-tuple utuh (per-baris v3.23.57)",
           len(an["rows_rasio"]) == len(an["rows_besar"])
           == len(an["rows"]) == 3
           and all(len(r) == 5 for r in an["rows"])
