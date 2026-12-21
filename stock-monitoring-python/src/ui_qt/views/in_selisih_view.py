@@ -73,6 +73,7 @@ from src.business.in_selisih_engine import (
     InSelisihEngineMixin as TkInSelisih,  # v3.23.0 — engine murni (DECOUPLING P1)
 )
 from src.business.in_selisih_engine import _format_col_values as _fmt_col_vals
+from src.business.keterangan_selisih import KOLOM_KETERANGAN
 from src.business.satuan_besar import KOLOM_RASIO_SATUAN, KOLOM_SATUAN_BESAR
 from src.business.widgets_base import filter_disp_mask as _filter_disp_mask
 
@@ -665,7 +666,8 @@ class InSelisihViewQt(QWidget):
                              "KATEGORI", "PO Menunggu", "Saldo", "COM"],
                 priority_cols=["Resto", "Tanggal", "Nama Barang",
                                "Selisih IN", KOLOM_SATUAN_BESAR,
-                               KOLOM_RASIO_SATUAN, "Hasil Audit"])
+                               KOLOM_RASIO_SATUAN, KOLOM_KETERANGAN,
+                               "Hasil Audit"])
             self._footer.setText(payload.get("status", "Tidak ada data."))
             self._render_scores(payload.get("resto_scores") or [])
             return
@@ -696,9 +698,11 @@ class InSelisihViewQt(QWidget):
             # PRIORITAS (terlihat wajar di semua lebar — tak perlu
             # diaktifkan manual; teks → sort/filter ⧩ tetap jalan).
             # v3.23.43 — + "Rasio Satuan" (task §5: tampil konsisten).
+            # v3.23.58 — + "Keterangan" (kanan Rasio Satuan).
             priority_cols=["Resto", "Tanggal", "Nama Barang",
                            "Selisih IN", KOLOM_SATUAN_BESAR,
-                           KOLOM_RASIO_SATUAN, "Hasil Audit"])
+                           KOLOM_RASIO_SATUAN, KOLOM_KETERANGAN,
+                           "Hasil Audit"])
         self._footer.setText(payload.get("status", ""))
         self._render_scores(payload.get("resto_scores") or [])
 
@@ -737,7 +741,8 @@ class InSelisihViewQt(QWidget):
 
     # ------------------------------------------------------------
     _ANALISA_COLS: ClassVar[list[str]] = ["Resto", "Tanggal", "Nama Barang", "Selisih IN",
-                     "Selisih IN (Satuan Besar)", "Rasio Satuan", "KATEGORI"]
+                     "Selisih IN (Satuan Besar)", "Rasio Satuan",
+                     "Keterangan", "KATEGORI"]
 
     def _render_analisa(self, payload: dict) -> None:
         an = payload.get("analisa") or {}
@@ -763,9 +768,15 @@ class InSelisihViewQt(QWidget):
             rows_besar = list(rows_besar) + [""] * (len(rows) - len(rows_besar))
         if len(rows_rasio) < len(rows):
             rows_rasio = list(rows_rasio) + [""] * (len(rows) - len(rows_rasio))
+        # v3.23.58 — baris "Keterangan" SEJAJAR (payload lama tanpa
+        # rows_keterangan → guard panjang — paritas rows_besar/rows_rasio).
+        rows_ket = an.get("rows_keterangan") or []
+        if len(rows_ket) < len(rows):
+            rows_ket = list(rows_ket) + [""] * (len(rows) - len(rows_ket))
         df = pd.DataFrame(
-            [r[:4] + (sb, rs) + r[4:]
-             for r, sb, rs in zip(rows, rows_besar, rows_rasio)],
+            [r[:4] + (sb, rs, ket) + r[4:]
+             for r, sb, rs, ket in zip(rows, rows_besar, rows_rasio,
+                                        rows_ket)],
             columns=self._ANALISA_COLS)
         model.set_row_key_column("__iid")
         df = df.assign(

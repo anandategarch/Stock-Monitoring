@@ -33,6 +33,8 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 
+from .keterangan_selisih import KOLOM_KETERANGAN
+
 # Urutan metric — identik pivot_view.METRICS (satu sumber kebenaran)
 from .pivot_engine import (
     PivotEngineMixin as PivotTableView,  # v3.23.0 — DECOUPLING P1 (alias verbatim: isi file tak berubah)
@@ -84,6 +86,11 @@ SELISIH_EXPORT_COLUMNS = [
     # kemasan yang dipakai ("1 KARTON = 5.200 GR") — di-copy dari
     # kolom base (satu sumber kebenaran: UI == Analisa == export).
     "Rasio Satuan",
+    # v3.23.58 — kolom "Keterangan": diagnosis BM vs IN per baris
+    # ("Belum input Barang Masuk" / "Belum Terima Gis" / "Selisih" /
+    # sel kosong bila cocok) — di-copy dari kolom base (sumber
+    # tunggal: UI == Analisa == export).
+    "Keterangan",
 ]
 
 # v3.9: kolom hasil audit OPSIONAL (ditambahkan setelah Selisih bila
@@ -246,6 +253,13 @@ def build_selisih_export_df(base: pd.DataFrame, tgl_start: int = 1,
             f[KOLOM_RASIO_SATUAN].astype(str)
             if KOLOM_RASIO_SATUAN in f.columns else
             pd.Series(["-"] * len(f), index=f.index, dtype="object")),
+        # v3.23.58 — kolom "Keterangan": string TER-COPY dari kolom
+        # base engine (sumber tunggal — UI & export PASTI identik);
+        # base lama/test tanpa kolom → '-' (defensif).
+        "Keterangan": (
+            f[KOLOM_KETERANGAN].astype(str)
+            if KOLOM_KETERANGAN in f.columns else
+            pd.Series(["-"] * len(f), index=f.index, dtype="object")),
     })
 
     # v3.9: kolom hasil audit opsional — dibangun SEBELUM sort_values
@@ -333,10 +347,30 @@ def write_selisih_sheet(writer, df: pd.DataFrame,
         "Hasil Audit": 22, "Saldo": 12, "Catatan Audit": 40,
         "PO Menunggu": 14,   # v3.9.30
         "Kode IT/RI": 26,    # v3.12.4 — IT.2026.10.24306 (+gabungan)
+        "Keterangan": 26,  # v3.23.58 — 'Belum input Barang Masuk'
     }
     for j, col in enumerate(df.columns, start=1):
         ws.column_dimensions[get_column_letter(j)].width = \
             widths.get(col, 12)
+    # v3.23.58 — SEMUA kolom numerik: format PEMISAH RIBUAN (user:
+    # "semua kolom format pemisah ribuan") — '#,##0' utk nilai bulat /
+    # '#,##0.0' utk pecahan (paritas _fmt_num engine), minus tampil
+    # kurung akuntan (paritas tabel + sheet PIVOT fmt_int/fmt_dec);
+    # sel kosong (NaN → None) & sel teks tak disentuh.
+    _ribuan_cols = ("Hasil SO", "COM", "Sheet Barang Masuk",
+                    "Kiriman HO", "Kiriman Supplier",
+                    "Pembelian by Resto", "Selisih", "Saldo",
+                    "PO Menunggu")
+    _fmt_int, _fmt_dec = "#,##0;(#,##0)", "#,##0.0;(#,##0.0)"
+    for j, col in enumerate(df.columns, start=1):
+        if col not in _ribuan_cols:
+            continue
+        for i in range(2, len(df) + 2):
+            _cell = ws.cell(row=i, column=j)
+            if _cell.value is None or isinstance(_cell.value, str):
+                continue
+            _cell.number_format = (_fmt_int if _is_int(_cell.value)
+                                   else _fmt_dec)
     ws.freeze_panes = "A2"
     if len(df) > 0:
         ws.auto_filter.ref = (f"A1:{get_column_letter(len(df.columns))}"

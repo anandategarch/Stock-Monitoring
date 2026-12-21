@@ -300,6 +300,14 @@ QT_QPA_PLATFORM=offscreen "$PY" test_filter_sort_v32356.py || _rc=$?
 # per-baris '-' bila tak ada; kualifikasi == dekomposisi _urai_pack)
 echo "[test] menjalankan: $PY test_pilih_kemasan_v32357.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_pilih_kemasan_v32357.py || _rc=$?
+# v3.23.58 — suite KOLOM KETERANGAN BM vs IN (diagnosis per baris:
+# 'Belum input Barang Masuk' BM 0 padahal Kiriman HO/Supplier/
+# Pembelian > 0 · 'Belum Terima Gis' BM > 0 padahal tiga sumber 0 ·
+# 'Selisih' bila selisih ≠ 0 · kosong bila cocok; kolom tepat kanan
+# 'Rasio Satuan' UI/Analisa/export; guard BM ALL-NaN parity S-20;
+# export semua kolom numerik format pemisah ribuan #,##0/#,##0.0)
+echo "[test] menjalankan: $PY test_keterangan_selisih_v32358.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_keterangan_selisih_v32358.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

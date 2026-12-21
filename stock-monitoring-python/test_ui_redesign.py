@@ -1993,17 +1993,20 @@ def main():
     check("Rekap Selisih IN: baris anomali tampil (default Hanya Selisih ≠ 0)",
           len(kids_in) == 3, f"got {len(kids_in)}")
     hdrs = [tree_in.heading(c)["text"] for c in COL_IDS]
-    # v3.9.30/v3.11/v3.12.4/v3.23.42/v3.23.43 — kontrak urutan kolom
-    # tabel: presentasi Satuan Besar + Rasio Satuan tepat setelah
-    # "Selisih IN" (v3.23.43 — task fix rasio satuan).
-    check("(v3.9.30/v3.11/v3.12.4/v3.23.42/v3.23.43) Kolom = 17: + Hasil SO "
-          "+ Saldo + PO Menunggu + Kode IT/RI + Hasil Audit + Catatan "
-          "(v3.10: + COM; v3.11: − SO Kemarin, COM pindah kanan Hasil SO; "
-          "v3.23.42: + Satuan Besar; v3.23.43: + Rasio Satuan)",
+    # v3.9.30/v3.11/v3.12.4/v3.23.42/v3.23.43/v3.23.58 — kontrak urutan
+    # kolom tabel: presentasi Satuan Besar + Rasio Satuan tepat
+    # setelah "Selisih IN" (v3.23.43 — task fix rasio satuan);
+    # v3.23.58 — + "Keterangan" (diagnosis BM vs IN) tepat setelah
+    # "Rasio Satuan" (task kolom keterangan).
+    check("(v3.9.30/v3.11/v3.12.4/v3.23.42/v3.23.43/v3.23.58) Kolom = 18: "
+          "+ Hasil SO + Saldo + PO Menunggu + Kode IT/RI + Hasil Audit "
+          "+ Catatan (v3.10: + COM; v3.11: − SO Kemarin, COM pindah kanan "
+          "Hasil SO; v3.23.42: + Satuan Besar; v3.23.43: + Rasio Satuan; "
+          "v3.23.58: + Keterangan)",
           hdrs == ["Resto", "Tanggal", "Nama Barang", "KATEGORI", "Satuan",
                    "Hasil SO", "COM", "Barang Masuk", "IN",
                    "Selisih IN", "Selisih IN (Satuan Besar)",
-                   "Rasio Satuan", "Saldo",
+                   "Rasio Satuan", "Keterangan", "Saldo",
                    "PO Menunggu", "Kode IT/RI", "Hasil Audit",
                    "Catatan Audit"],
           f"got {hdrs}")
@@ -2882,16 +2885,17 @@ def main():
         "99.01": [0.0, 0.0, 0.0],
     })
     ex = build_selisih_export_df(base, 1, 31)
-    check("(v3.8/v3.11/v3.23.42/v3.23.43) Export selisih: kolom persis "
-          "(Resto..Selisih + kolom presentasi 'Selisih IN (Satuan Besar)' "
-          "v3.23.42 + 'Rasio Satuan' v3.23.43, COM di kanan Hasil SO, "
-          "rename Sheet Barang Masuk/Kiriman HO/Kiriman Supplier/Pembelian)",
+    check("(v3.8/v3.11/v3.23.42/v3.23.43/v3.23.58) Export selisih: kolom "
+          "persis (Resto..Selisih + kolom presentasi 'Selisih IN (Satuan "
+          "Besar)' v3.23.42 + 'Rasio Satuan' v3.23.43 + 'Keterangan' "
+          "v3.23.58, COM di kanan Hasil SO, rename Sheet Barang Masuk/"
+          "Kiriman HO/Kiriman Supplier/Pembelian)",
           list(ex.columns) == SELISIH_EXPORT_COLUMNS and
           SELISIH_EXPORT_COLUMNS == [
               "Resto", "Tanggal", "Nama Barang", "Kategori", "Satuan",
               "Hasil SO", "COM", "Sheet Barang Masuk", "Kiriman HO",
               "Kiriman Supplier", "Pembelian by Resto", "Selisih",
-              "Selisih IN (Satuan Besar)", "Rasio Satuan"],
+              "Selisih IN (Satuan Besar)", "Rasio Satuan", "Keterangan"],
           f"got {list(ex.columns)}")
     check("(v3.8) Export selisih: hanya baris tgl 1-31 (baris -25 keluar)",
           len(ex) == 2, f"got {len(ex)}")
