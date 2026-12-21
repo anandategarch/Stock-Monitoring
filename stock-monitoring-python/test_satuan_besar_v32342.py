@@ -163,9 +163,12 @@ def sec_a_unit() -> None:
     check("A4 s3: 5400 GR → '1 KARTON 200 GR'",
           uraikan_ke_satuan_besar(5400.0, *g) == "1 KARTON 200 GR",
           uraikan_ke_satuan_besar(5400.0, *g))
-    # 4 — lebih kecil dari satu kemasan
-    check("A5 s4: 800 GR → '800 GR'",
-          uraikan_ke_satuan_besar(800.0, *g) == "800 GR",
+    # 4 — lebih kecil dari kemasan TERBESAR → kemasan berikutnya
+    #     (v3.23.57 pemilihan per-baris: KARTON 5200 tak terpenuhi
+    #     oleh 800 → LUSIN 12 valid berikutnya; 800 = 66×12 + 8)
+    check("A5 s4: 800 GR < KARTON → kemasan berikut LUSIN → "
+          "'66 LUSIN 8 GR' (v3.23.57 per-baris)",
+          uraikan_ke_satuan_besar(800.0, *g) == "66 LUSIN 8 GR",
           uraikan_ke_satuan_besar(800.0, *g))
     # 5 — negatif tepat satu kemasan (tanda di hasil keseluruhan)
     check("A6 s5: -5200 GR → '-1 KARTON'",
@@ -330,8 +333,9 @@ def sec_b_engine() -> None:
           idx == 10 and [c[0] for c in COLUMNS][9] == "Selisih IN",
           f"idx={idx}")
     got = base[KOLOM_SATUAN_BESAR].tolist()
+    # v3.23.57 — 800 < KARTON 5200 → LUSIN 12 (66 LUSIN 8 GR)
     check("B3: nilai kolom = uraian kemasan",
-          got == ["1 KARTON", "800 GR", "-1 KARTON 200 GR", "0 GR"],
+          got == ["1 KARTON", "66 LUSIN 8 GR", "-1 KARTON 200 GR", "0 GR"],
           str(got))
     # — REGRESI: nilai numerik lama TIDAK berubah (task §6/§18) ————
     check("B4: 'Selisih IN' numerik persis input (tidak diganti teks)",
@@ -486,8 +490,9 @@ def sec_d_analisa() -> None:
     rows, besar = an["rows"], an["rows_besar"]
     check("D1: rows_besar sejajar rows (len sama)",
           len(rows) == len(besar) == 3, f"{len(rows)}/{len(besar)}")
+    # v3.23.57 — 800 < KARTON 5200 → LUSIN 12 ('66 LUSIN 8 GR')
     check("D2: urutan rows_besar ikut |selisih| ↓ (-3 KARTON dulu)",
-          besar == ["-3 KARTON", "1 KARTON 200 GR", "800 GR"],
+          besar == ["-3 KARTON", "1 KARTON 200 GR", "66 LUSIN 8 GR"],
           str(besar))
     check("D3: kontrak lama — rows TETAP 5-tuple (Tk unpack aman)",
           all(len(r) == 5 for r in rows), str(rows[:1]))
@@ -541,10 +546,11 @@ def sec_e_export() -> None:
     check("E2: posisi export tepat setelah 'Selisih'",
           list(ex.columns).index(KOLOM_SATUAN_BESAR)
           == list(ex.columns).index("Selisih") + 1)
+    # v3.23.57 — 800 < KARTON 5200 → LUSIN 12 ('66 LUSIN 8 GR')
     check("E3: nilai string export IDENTIK dgn base (UI == export)",
           ex[KOLOM_SATUAN_BESAR].tolist()
           == base[KOLOM_SATUAN_BESAR].tolist()
-          == ["1 KARTON", "800 GR", "-1 KARTON 200 GR", "0 GR"],
+          == ["1 KARTON", "66 LUSIN 8 GR", "-1 KARTON 200 GR", "0 GR"],
           str(ex[KOLOM_SATUAN_BESAR].tolist()))
     check("E4: 'Selisih' numerik TETAP numerik & tak berubah",
           ex["Selisih"].tolist() == [5200.0, 800.0, -5400.0, 0.0]

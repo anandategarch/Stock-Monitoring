@@ -37,13 +37,29 @@ Penguraian (task §3 — nilai absolut, tanda dipertahankan):
 - kemasan 0 → sisa saja dalam satuan dasar;
 - sisa 0 → jangan tampilkan sisa; kemasan & sisa → keduanya;
 - negatif → minus di depan HASIL KESELURUHAN; nol → ``0 <dasar>``;
-- rasio dipilih = KEMASAN TERBESAR yang valid utk barang itu (rasio
-  terbesar > 1 dari peta; rasio ≤ 1 / nol / negatif / NaN dibuang —
-  rasio 1 = satuan sama dengan dasar, bukan kemasan);
+- v3.23.57 — PEMILIHAN KEMASAN PER BARIS BERDASARKAN KUANTITAS
+  (revisi "pemilihan rasio satuan"): daftar kemasan valid barang
+  itu diurutkan rasio TERBESAR → terkecil, lalu baris memakai
+  kemasan TERBESAR yang rasionya masih dapat dipenuhi MINIMAL
+  1 KALI oleh nilai absolut kuantitas; bila kemasan terbesar tak
+  cukup → kemasan berikutnya yang lebih kecil; bila TIDAK ADA
+  kemasan yang terpenuhi → kuantitas ditampilkan dalam satuan
+  terkecil. (KARTON 1.000 / PACK 100 / PCS 1: 1.250 → "1 KARTON
+  250 PCS"; 550 → "5 PACK 50 PCS"; 75 → "75 PCS"; -550 →
+  "-5 PACK 50 PCS".) Kriteria "terpenuhi ≥ 1 kali" memakai inti
+  dekomposisi yang SAMA (``_urai_pack`` — toleransi float identik),
+  jadi kualifikasi selalu konsisten dgn hasil;
+- rasio kandidat yang DIBUANG: rasio ≤ 1 / nol / negatif / NaN /
+  non-finite (rasio 1 = satuan sama dengan dasar, bukan kemasan)
+  + pasangan konflik v3.23.43;
 - higien floating-point: sisa ~±ε relatif rasio dinolkan / dinaikkan
   ke kemasan penuh (anti ``0.00000001``);
 - presisi mengikuti data: sisa bulat ditulis bulat (fmt ribuan
   Indonesia), pecahan 1 desimal (paritas _fmt_num engine);
+- kolom "Rasio Satuan" (v3.23.57): menampilkan rasio kemasan yang
+  BENAR-BENAR DIPILIH baris itu (mengikuti kuantitas — bisa beda
+  antar baris barang yang sama); tak ada kemasan yang terpenuhi
+  (kuantitas 0 / di bawah kemasan terkecil / NaN) → ``-``;
 - RASIO (v3.23.44 fix presisi): rasio datang LANGSUNG dari data
   sumber (bukan hasil hitung) → ditampilkan TANPA pembulatan
   (``500.000,004``); qty/sisa (hasil hitung) tetap 1 desimal.
@@ -72,7 +88,10 @@ __all__ = [
 KOLOM_SATUAN_BESAR = "Selisih IN (Satuan Besar)"
 # v3.23.43 — kolom presentasi "Rasio Satuan" (task §3): rasio kemasan
 # yang BENAR-BENAR dipakai baris itu, format "1 KARTON = 5.200 GR";
-# data konversi tak lengkap / konflik → '-' (task §4).
+# data konversi tak lengkap / konflik → '-' (task §4). v3.23.57 —
+# kemasan dipilih PER BARIS berdasar kuantitas → nilai kolom ini
+# bisa BERBEDA antar baris barang yang sama; tak ada kemasan yang
+# terpenuhi → '-'.
 KOLOM_RASIO_SATUAN = "Rasio Satuan"
 
 # Toleransi floating-point relatif rasio (task §3 poin 10): sisa dalam
@@ -119,21 +138,26 @@ def _fmt_rasio(v: float) -> str:
     return f"{sign}{fmt_int_id(int(int_part))},{frac}"
 
 
-def _pilih_kemasan(kmap: dict | None, b_key: str):
-    """(satuan_kemasan, rasio) kemasan TERBESAR valid utk barang — atau
-    None bila tak ada kemasan > 1 di peta. Rasio ≤ 1 / nol / negatif /
-    NaN / non-finite dibuang (rasio 1 = satuan dok == dasar, bukan
-    kemasan). Beberapa tingkat kemasan → rasio TERBESAR menang (task
-    §3 poin 5); rasio antar barang TIDAK dicampur (kunci (barang,
-    satuan) peta sudah per-barang).
+def _pilih_kemasan(kmap: dict | None, b_key: str) -> list:
+    """[(satuan_kemasan, rasio), ...] kemasan VALID utk barang —
+    TERURUT rasio TERBESAR → TERKECIL, atau [] bila tak ada kemasan
+    > 1 di peta (v3.23.57 — revisi "pemilihan rasio satuan": daftar
+    PENUH disiapkan per barang; kemasan yang DIPAKAI dipilih per
+    baris berdasarkan kuantitas di ``_urai`` — bukan sekali memilih
+    rasio terbesar untuk seluruh barang).
+    Rasio ≤ 1 / nol / negatif / NaN / non-finite dibuang (rasio 1 =
+    satuan dok == dasar, bukan kemasan); beberapa tingkat kemasan
+    SEMUA disiapkan terurut; rasio antar barang TIDAK dicampur
+    (kunci (barang, satuan) peta sudah per-barang).
     v3.23.43 (task §4): pasangan di set "konflik" (rasio BEDA antar
     baris sumber — meragukan) DIBUANG dari pemilihan — jangan menebak
-    / memakai rasio yang diragukan; kemasan valid lain tetap menang."""
+    / memakai rasio yang diragukan; kemasan valid lain tetap masuk
+    daftar. Urutan stabil: rasio sama → urutan sisipan peta."""
     if not kmap:
-        return None
+        return []
     rasio_map = kmap.get("rasio") or {}
     konflik = kmap.get("konflik") or frozenset()
-    best = None
+    out: list[tuple[str, float]] = []
     for (b, s), r in rasio_map.items():
         if b != b_key or not s:
             continue
@@ -145,9 +169,29 @@ def _pilih_kemasan(kmap: dict | None, b_key: str):
             continue
         if not math.isfinite(rf) or rf <= 1.0 + _EPS_REL:
             continue
-        if best is None or rf > best[1]:
-            best = (s, rf)
-    return best
+        out.append((s, rf))
+    out.sort(key=lambda t: t[1], reverse=True)
+    return out
+
+
+def _urai_pack(a: float, rasio: float) -> tuple:
+    """(n_pack, sisa) dekomposisi SATU kemasan — INTI BERSAMA
+    (v3.23.57): dipakai BAIK oleh kualifikasi "kemasan ini dapat
+    dipenuhi ≥ 1 kali" MAUPUN penguraian akhir, sehingga kriteria
+    pemilihan dan hasil SELALU konsisten (toleransi float identik —
+    tidak ada logika duplikat). Persis dekomposisi lama:
+    n = ⌊a/rasio + ε⌋; sisa dalam pita [−ε·rasio, +ε·rasio] dibaca 0;
+    sisa ~ kemasan penuh (a/rasio mendekati n+1 dari bawah) dinaikkan
+    jadi kemasan + sisa 0 (anti residu float 0.00000001)."""
+    n_pack = math.floor(a / rasio + _EPS_REL)
+    sisa = a - n_pack * rasio
+    _tol = _EPS_REL * max(1.0, rasio)
+    if sisa < _tol:            # sisa ~ 0 → hilangkan (anti 0.00000001)
+        sisa = 0.0
+    elif sisa >= rasio - _tol:  # sisa ~ kemasan penuh → naikkan
+        n_pack += 1
+        sisa = 0.0
+    return n_pack, sisa
 
 
 def _fallback(v: float, satuan_norm: str) -> str:
@@ -210,29 +254,14 @@ def uraikan_ke_satuan_besar(selisih, barang, satuan, kmap) -> str:
     # beda dasar → konversi DITOLAK (jangan menebak skala).
     if not terkecil or not s_row or s_row != terkecil:
         return _fallback(v, s_row)
-    pack = _pilih_kemasan(kmap, b_key)
-    if pack is None:
+    # v3.23.57 — daftar kemasan TERURUT (terbesar → terkecil);
+    # kemasan yang dipakai dipilih PER BARIS oleh _urai sesuai
+    # kuantitas (bukan sekali terbesar utk seluruh barang).
+    packs = _pilih_kemasan(kmap, b_key)
+    if not packs:
         return _fallback(v, s_row)
-    s_besar, rasio = pack
-
-    # --- penguraian (absolut → tanda hasil keseluruhan) ---------------
-    if v == 0:
-        return f"0 {terkecil}"
-    a = abs(v)
-    n_pack = math.floor(a / rasio + _EPS_REL)
-    sisa = a - n_pack * rasio
-    _tol = _EPS_REL * max(1.0, rasio)
-    if sisa < _tol:            # sisa ~ 0 → hilangkan (anti 0.00000001)
-        sisa = 0.0
-    elif sisa >= rasio - _tol:  # sisa ~ kemasan penuh → naikkan
-        n_pack += 1
-        sisa = 0.0
-    sign = "-" if v < 0 else ""
-    if n_pack <= 0:
-        return f"{sign}{_fmt_qty(a)} {terkecil}"
-    if sisa == 0:
-        return f"{sign}{int(n_pack)} {s_besar}"
-    return f"{sign}{int(n_pack)} {s_besar} {_fmt_qty(sisa)} {terkecil}"
+    s, _chosen = _urai(v, terkecil, packs)
+    return s
 
 
 def build_satuan_besar_columns(selisih, barang, satuan, kmap) -> tuple:
@@ -242,12 +271,19 @@ def build_satuan_besar_columns(selisih, barang, satuan, kmap) -> tuple:
     Kolom "Rasio Satuan" (task §3): rasio kemasan yang BENAR-BENAR
     dipakai utk baris itu — format "1 KARTON = 5.200 GR" (angka gaya
     Indonesia paritas _fmt_qty; rasio HANYA dari peta, tanpa hardcode).
-    Data konversi tak lengkap / pasangan konflik (task §4) → '-'.
+    v3.23.57 — kemasan dipilih PER BARIS berdasar kuantitas (lihat
+    ``_urai``): nilai kolom ini bisa BERBEDA antar baris barang yang
+    sama (mis. 15.600 GR → KARTON; 200 GR → LUSIN; 8 GR → '-').
+    Data konversi tak lengkap / pasangan konflik (task §4) / tak ada
+    kemasan yang terpenuhi → '-'.
 
     Vektor-aman utk 10^4..10^5 baris (pola build_satuan_besar_column):
     normalisasi barang HANYA atas nilai UNIK (factorize), cache hasil
-    per (b_key, satuan_row), pre-compute terkecil + kemasan per barang
-    unik. ``selisih``/``barang``/``satuan`` = list-like sejajar.
+    per (b_key, satuan_row), pre-compute terkecil + DAFTAR kemasan
+    (terurut terbesar → terkecil) per barang unik — daftar dihitung
+    SEKALI per barang; pemilihan kemasan per baris hanya menyapu
+    daftar pendek itu (biasanya 1-3 kemasan). ``selisih``/``barang``/
+    ``satuan`` = list-like sejajar.
     """
     besar, rasio = [], []
     n = len(selisih)
@@ -264,21 +300,22 @@ def build_satuan_besar_columns(selisih, barang, satuan, kmap) -> tuple:
     _ukeys.append(norm_nama_barang_key(float("nan")))  # kode -1 (NA)
     b_keys = [_ukeys[c] for c in _codes.tolist()]
 
-    # pre-compute terkecil + kemasan per barang unik (sekali per barang)
+    # pre-compute terkecil + daftar kemasan per barang unik (sekali
+    # per barang — v3.23.57: _pilih_kemasan kini DAFTAR terurut desc)
     kmap = kmap or {}
     terkecil_of: dict[str, str] = {}
-    pack_of: dict[str, tuple | None] = {}
+    packs_of: dict[str, list] = {}
     for bk in set(b_keys):
         if not bk:
             terkecil_of[bk] = ""
-            pack_of[bk] = None
+            packs_of[bk] = []
             continue
         try:
             terkecil_of[bk] = _norm_sat(
                 (kmap.get("terkecil") or {}).get(bk))
         except (TypeError, ValueError, AttributeError):
             terkecil_of[bk] = ""
-        pack_of[bk] = _pilih_kemasan(kmap, bk)
+        packs_of[bk] = _pilih_kemasan(kmap, bk)
 
     cache: dict = {}
     for i in range(n):
@@ -288,9 +325,9 @@ def build_satuan_besar_columns(selisih, barang, satuan, kmap) -> tuple:
         state = cache.get(key)
         if state is None:
             terkecil = terkecil_of.get(bk, "")
-            pack = pack_of.get(bk)
-            if terkecil and s_row and s_row == terkecil and pack:
-                state = ("ok", terkecil, pack[0], pack[1])
+            packs = packs_of.get(bk) or []
+            if terkecil and s_row and s_row == terkecil and packs:
+                state = ("ok", terkecil, packs)
             else:
                 state = ("fallback",)
             cache[key] = state
@@ -301,12 +338,20 @@ def build_satuan_besar_columns(selisih, barang, satuan, kmap) -> tuple:
             besar.append(_fallback_val(selisih[i], s_row))
             rasio.append("-")
             continue
-        _, terkecil, s_besar, r = state
-        besar.append(_urai(selisih[i], s_row, terkecil, s_besar, r))
+        _, terkecil, packs = state
+        # v3.23.57 — pemilihan kemasan PER BARIS (kuantitas baris ini);
+        # kualifikasi & penguraian satu inti _urai_pack (tanpa duplikat
+        # toleransi float). Cache hanya menyimpan data validasi +
+        # daftar kemasan — kemasan TERPILIH bisa beda antar baris.
+        s, chosen = _urai(selisih[i], terkecil, packs)
+        besar.append(s)
         # v3.23.44 — presisi penuh utk rasio (fix _fmt_qty 1-desimal:
         # rasio sumber 500000.004 tampil '500.000,004', bukan
         # '500.000,0'); rasio tetap HANYA dari peta — tanpa hardcode.
-        rasio.append(f"1 {s_besar} = {_fmt_rasio(r)} {terkecil}")
+        # v3.23.57 — rasio KEMASAN TERPILIH baris ini; tak ada kemasan
+        # yang terpenuhi → '-' (task §8).
+        rasio.append(f"1 {chosen[0]} = {_fmt_rasio(chosen[1])} {terkecil}"
+                     if chosen else "-")
     return besar, rasio
 
 
@@ -333,30 +378,40 @@ def _fallback_val(selisih, s_row: str) -> str:
     return _fallback(v, s_row)
 
 
-def _urai(selisih, s_row: str, terkecil: str, s_besar: str,
-          rasio: float) -> str:
-    """Penguraian final utk pasangan TERVERVALIDASI (satuan sudah
-    cocok — s_row == terkecil)."""
+def _urai(selisih, terkecil: str, packs: list) -> tuple:
+    """Penguraian utk pasangan TERVERVALIDASI (satuan baris sudah
+    cocok — s_row == terkecil) + daftar kemasan TERURUT terbesar →
+    terkecil (``_pilih_kemasan``).
+
+    v3.23.57 — PEMILIHAN KEMASAN PER BARIS BERDASARKAN KUANTITAS:
+    sapu daftar dari TERBESAR; pakai kemasan PERTAMA yang rasionya
+    masih dapat dipenuhi MINIMAL 1 KALI oleh |kuantitas| (dekomposisi
+    _urai_pack menghasilkan n_pack ≥ 1 — kualifikasi == hasil, satu
+    inti toleransi float). Kemasan terbesar tak cukup → kemasan
+    berikutnya yang lebih kecil; TIDAK ADA yang terpenuhi → kuantitas
+    dalam satuan terkecil. Negatif: pemilihan memakai nilai ABSOLUT,
+    tanda minus tetap di depan hasil keseluruhan.
+
+    Return (teks, kemasan_terpilih): kemasan_terpilih = (satuan,
+    rasio) yang dipakai baris itu, atau None bila tak ada kemasan /
+    nol / NaN (kolom "Rasio Satuan" menampilkan '-')."""
     v = _to_float(selisih)
     if v is None:
-        return "-"
+        return "-", None
     if v == 0:
-        return f"0 {terkecil}"
+        return f"0 {terkecil}", None
     a = abs(v)
-    n_pack = math.floor(a / rasio + _EPS_REL)
-    sisa = a - n_pack * rasio
-    _tol = _EPS_REL * max(1.0, rasio)
-    if sisa < _tol:
-        sisa = 0.0
-    elif sisa >= rasio - _tol:
-        n_pack += 1
-        sisa = 0.0
     sign = "-" if v < 0 else ""
-    if n_pack <= 0:
-        return f"{sign}{_fmt_qty(a)} {terkecil}"
-    if sisa == 0:
-        return f"{sign}{int(n_pack)} {s_besar}"
-    return f"{sign}{int(n_pack)} {s_besar} {_fmt_qty(sisa)} {terkecil}"
+    for s_besar, rasio in packs:      # terbesar → terkecil
+        n_pack, sisa = _urai_pack(a, rasio)
+        if n_pack >= 1:
+            if sisa == 0:
+                return f"{sign}{int(n_pack)} {s_besar}", (s_besar, rasio)
+            return (f"{sign}{int(n_pack)} {s_besar} "
+                    f"{_fmt_qty(sisa)} {terkecil}"), (s_besar, rasio)
+    # tak ada kemasan yang dapat dipenuhi → satuan terkecil (sisa
+    # kuantitas utuh, task §4/§7)
+    return f"{sign}{_fmt_qty(a)} {terkecil}", None
 
 
 def _to_float(v):

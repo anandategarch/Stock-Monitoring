@@ -172,6 +172,7 @@ jobs:
             test_deviasi_popup_po_menunggu_v32352.py \
             test_deep_audit_v32355.py \
             test_filter_sort_v32356.py \
+            test_pilih_kemasan_v32357.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -608,6 +609,28 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           .venv/bin/python -u test_filter_sort_v32356.py
+
+      # v3.23.57 — GERBANGKAN test_pilih_kemasan_v32357.py (pola FIX-F
+      # v3.23.36: revisi WAJIB teruji tiap push): PEMILIHAN RASIO
+      # SATUAN PER BARIS (satuan_besar.py): _pilih_kemasan kini
+      # mengembalikan DAFTAR kemasan valid TERURUT terbesar → terkecil
+      # (konflik/nol/negatif/NaN/inf/≤1 dibuang); _urai memilih per
+      # baris kemasan TERBESAR yang rasionya terpenuhi ≥ 1 kali oleh
+      # |kuantitas| (contoh user: 1.250 → 1 KARTON 250 PCS; 550 →
+      # 5 PACK 50 PCS; 75 → 75 PCS; -550 → -5 PACK 50 PCS); tak ada
+      # yang terpenuhi → satuan terkecil; kualifikasi == dekomposisi
+      # (inti _urai_pack — toleransi float sama, residu pita rasio
+      # TETAP kemasan penuh); kolom 'Rasio Satuan' menampilkan rasio
+      # kemasan TERPILIH baris itu ('-' bila tak ada); kolom numerik
+      # asli / lookup_rasio / PO Menunggu TAK tersentuh. Pandas + Qt
+      # offscreen (§E sel tabel per-baris).
+      - name: 'Regression PEMILIHAN KEMASAN PER BARIS v3.23.57 (rasio satuan mengikuti kuantitas tiap baris — kemasan terbesar terpenuhi ≥1x, fallback tingkat berikut, satuan terkecil bila tak ada; kolom Rasio Satuan per-baris; negatif abs+tanda; konflik/invalid dibuang — offscreen)'
+        timeout-minutes: 10
+        env:
+          PYTHONUNBUFFERED: "1"
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          .venv/bin/python -u test_pilih_kemasan_v32357.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

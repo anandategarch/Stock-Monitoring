@@ -363,11 +363,16 @@ def sec_d_rasio_column() -> None:
     brg = ["GULA PASIR"] * 5
     sat = ["GR"] * 5
     besar, rasio = build_satuan_besar_columns(sel, brg, sat, KMAP_OK)
-    check("D1 format rasio '1 KARTON = 5.200 GR' (gaya Indonesia, "
-          "kemasan terbesar valid — tanpa hardcode)",
-          rasio == ["1 KARTON = 5.200 GR"] * 5, f"got {rasio}")
-    check("D2 kolom besar paritas v3.23.42 (uraian tak berubah)",
-          besar == ["3 KARTON", "1 KARTON 200 GR", "200 GR",
+    # v3.23.57 — rasio PER BARIS mengikuti kuantitas: 15.600/5.400/-5.400
+    # → KARTON; 200 (< KARTON, ≥ LUSIN) → LUSIN; 0 → tak ada kemasan '-'
+    check("D1 format rasio '1 KARTON = 5.200 GR' (gaya Indonesia) — "
+          "kemasan TERPILIH per baris (v3.23.57: 200 → LUSIN, 0 → '-')",
+          rasio == ["1 KARTON = 5.200 GR", "1 KARTON = 5.200 GR",
+                    "1 LUSIN = 12 GR", "1 KARTON = 5.200 GR", "-"],
+          f"got {rasio}")
+    check("D2 kolom besar paritas v3.23.42 (uraian; v3.23.57: 200 → "
+          "'16 LUSIN 8 GR' — kemasan berikutnya yang terpenuhi)",
+          besar == ["3 KARTON", "1 KARTON 200 GR", "16 LUSIN 8 GR",
                     "-1 KARTON 200 GR", "0 GR"], f"got {besar}")
     check("D3 rasio pecahan: '1 KARTON = 25,5 PCS' (1 desimal koma)",
           build_satuan_besar_columns(
@@ -396,21 +401,28 @@ def sec_d_rasio_column() -> None:
               {"rasio": {("GULA PASIR", "GR"): 1.0},
                "terkecil": {"GULA PASIR": "GR"}, "konflik": set()})[1]
           == ["-"])
-    # NaN: besar '-' (rasio konteks pasangan valid tetap tampil —
-    # per (barang, satuan), paritas D1)
+    # NaN: besar '-' + rasio '-' — v3.23.57: tak ada kemasan yang
+    # DIPILIH baris NaN (kolom rasio kini per-baris, bukan konteks
+    # pasangan — baris tanpa kuantitas tak punya kemasan terpenuhi)
     b_nan, r_nan = build_satuan_besar_columns(
         [float("nan")], ["GULA PASIR"], ["GR"], KMAP_OK)
-    check("D8 selisih NaN → besar '-' + rasio konteks pasangan",
-          b_nan == ["-"] and r_nan == ["1 KARTON = 5.200 GR"],
+    check("D8 selisih NaN → besar '-' + rasio '-' (tak ada kemasan "
+          "dipilih baris itu — v3.23.57 per-baris)",
+          b_nan == ["-"] and r_nan == ["-"],
           f"got {b_nan}, {r_nan}")
 
-    # rasio menampilkan KEMASAN TERBESAR VALID (multi-tingkat: KARTON
-    # bukan LUSIN) — "benar-benar dipakai" (task §3)
-    _, r_multi = build_satuan_besar_columns(
-        [24.0], ["GULA PASIR"], ["GR"], KMAP_OK)
-    check("D9 multi-tingkat → rasio kemasan TERBESAR valid "
-          "('1 KARTON = 5.200 GR', bukan LUSIN)",
-          r_multi == ["1 KARTON = 5.200 GR"], f"got {r_multi}")
+    # v3.23.57 — multi-tingkat: kemasan yang DIPILIH mengikuti
+    # kuantitas baris (bukan selalu kemasan terbesar): 24 < KARTON
+    # 5200 → LUSIN 12 (2×); 15.600 ≥ KARTON → KARTON ("benar-benar
+    # dipakai" task §3 + revisi pemilihan rasio satuan)
+    b_multi, r_multi = build_satuan_besar_columns(
+        [24.0, 15600.0], ["GULA PASIR"] * 2, ["GR"] * 2, KMAP_OK)
+    check("D9 multi-tingkat → rasio kemasan TERPILIH per baris: "
+          "24 → '1 LUSIN = 12 GR' (2 LUSIN); 15.600 → "
+          "'1 KARTON = 5.200 GR' (3 KARTON)",
+          b_multi == ["2 LUSIN", "3 KARTON"]
+          and r_multi == ["1 LUSIN = 12 GR", "1 KARTON = 5.200 GR"],
+          f"got {b_multi}, {r_multi}")
 
 
 # ============================================================
@@ -555,11 +567,12 @@ def sec_f_integrasi() -> None:
           KOLOM_SATUAN_BESAR in base.columns
           and KOLOM_RASIO_SATUAN in base.columns)
     check("F3 nilai kolom baru benar ('3 KARTON'/'1 KARTON 200 GR'/"
-          "'200 GR' + rasio konstan per-barang)",
+          "'16 LUSIN 8 GR' + rasio terpilih per-barang — v3.23.57)",
           list(base[KOLOM_SATUAN_BESAR])
-          == ["3 KARTON", "1 KARTON 200 GR", "200 GR"]
+          == ["3 KARTON", "1 KARTON 200 GR", "16 LUSIN 8 GR"]
           and list(base[KOLOM_RASIO_SATUAN])
-          == ["1 KARTON = 5.200 GR"] * 3,
+          == ["1 KARTON = 5.200 GR", "1 KARTON = 5.200 GR",
+              "1 LUSIN = 12 GR"],
           f"got {list(base[KOLOM_RASIO_SATUAN])}")
     check("F4 REGRESI: kolom numerik lama tak berubah (BM/IN/Selisih/SO/COM)",
           list(base["Barang Masuk"]) == [15600.0, 5400.0, 200.0]
@@ -579,15 +592,18 @@ def sec_f_integrasi() -> None:
           all(it[2]["values"][idx_r] is not None
               for it in payload["items"]) and idx_r == 11,
           f"idx={idx_r}")
-    check("F6 payload: nilai terformat kolom benar",
+    check("F6 payload: nilai terformat kolom benar (per-baris — "
+          "v3.23.57: baris 200 → '1 LUSIN = 12 GR')",
           [it[2]["values"][idx_r] for it in payload["items"]]
-          == ["1 KARTON = 5.200 GR"] * 3,
+          == ["1 KARTON = 5.200 GR", "1 KARTON = 5.200 GR",
+              "1 LUSIN = 12 GR"],
           str([it[2]["values"][idx_r] for it in payload["items"]]))
     st2 = {"col_sel": {KOLOM_RASIO_SATUAN: ["1 KARTON = 5.200 GR"]},
            "tgl_start": 1, "tgl_end": 31, "only_selisih": False}
     payload2 = e._prepare_rows(st2)
-    check("F7 filter ⧩ kolom Rasio Satuan jalan (nilai terformat)",
-          len(payload2["items"]) == 3
+    check("F7 filter ⧩ kolom Rasio Satuan jalan (nilai terformat — "
+          "v3.23.57: hanya 2 baris ber-kemasan KARTON)",
+          len(payload2["items"]) == 2
           and all(it[2]["values"][idx_r] == "1 KARTON = 5.200 GR"
                   for it in payload2["items"]),
           f"n={len(payload2['items'])}")
@@ -607,11 +623,13 @@ def sec_f_integrasi() -> None:
     # --- analisa: rows_rasio sejajar + kontrak 5-tuple utuh ------------
     e._cached_base = base
     an = e._compute_analisa_rows(base)
-    check("F9 analisa: rows_rasio SEJAJAR rows_besar/rows; kontrak rows "
-          "5-tuple utuh (Tk legacy)",
+    check("F9 analisa: rows_rasio SEJAJAR rows_besar/rows (per-baris "
+          "v3.23.57); kontrak rows 5-tuple utuh (Tk legacy)",
           len(an["rows_rasio"]) == len(an["rows_besar"]) == len(an["rows"])
           and all(len(r) == 5 for r in an["rows"])
-          and an["rows_rasio"] == ["1 KARTON = 5.200 GR"] * 3,
+          and an["rows_rasio"] == ["1 KARTON = 5.200 GR",
+                                   "1 KARTON = 5.200 GR",
+                                   "1 LUSIN = 12 GR"],
           f"n={len(an['rows'])}/{len(an['rows_besar'])}/"
           f"{len(an['rows_rasio'])}")
 
