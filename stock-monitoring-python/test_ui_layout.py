@@ -472,10 +472,53 @@ def main() -> int:
         not bool(getattr(win.ctx, "_deferred", None))
         and not any(getattr(v, "_busy", False)
                     for v in win._views.values())))
+
+    # v3.23.61 — FIX FLAKY F3 (CI merah run #292 vs hijau #291 pada
+    # commit IDENTIK — sama-sama 23/24 PASS + F3 gantung interleaving):
+    # LAZY TABS (v3.23.38) memang menunda muat view tersembunyi
+    # (_pending_load) sampai tab dibuka — kontrak DESAIN, bukan bug.
+    # Cek lama membaca state internal pivot/dev_gr TANPA membuka
+    # tabnya, jadi hasilnya tergantung siapa menang: drain antrean
+    # defer_heavy (satu view per pass loop + busy-gate 30ms saat ada
+    # worker compute) vs laju loop tab 12ms — di runner cepat kebetulan
+    # termuat di background → PASS; di runner lambat (zombie worker
+    # superseded + GIL penuh) pending belum tertuntaskan → FAIL.
+    # §G sudah lama memakai pola benar (komentarnya: "uji ini membaca
+    # tabel TANPA membuka tab. Buka tab deviasi dulu") — §F kini
+    # konsisten: BUKA tab pivot + dev_gr lewat jalur user (bukan
+    # state internal background), tunggu muat tuntas, lalu ASSERT
+    # dataset TERBARU lewat IDENTITAS OBJEK (engine.data IS ctx.
+    # append1_df) — lebih kuat dari cek lama yang bisa lolos dengan
+    # baris STALE dataset lama.
+    def _open_view(key: str) -> None:
+        # Jalur user: klik tab. Jika tab SUDAH aktif (mis. auto-switch
+        # MainWindow pasca data_ready sudah men-select pivot),
+        # currentChanged TIDAK dipancarkan → on_shown tidak jalan →
+        # _pending_load tak tertuntaskan → panggil on_shown langsung
+        # (parity klik tab aktif yang memaksa muat tertunda).
+        if win._tabs.currentWidget() is win._views[key]:
+            fn = getattr(win._views[key], "on_shown", None)
+            if callable(fn):
+                fn()
+        else:
+            win._go_tab(key)
+
+    _open_view("pivot")
+    ok_pivot = wait_until(app, lambda: (
+        not win._views["pivot"]._busy
+        and not getattr(win._views["pivot"], "_pending_load", False)
+        and win._views["pivot"]._payload is not None
+        and win._views["pivot"].engine.data is win.ctx.append1_df))
+    _open_view("dev_gr")
+    ok_dev = wait_until(app, lambda: (
+        not win._views["dev_gr"]._busy
+        and not getattr(win._views["dev_gr"], "_pending_load", False)
+        and win._views["dev_gr"]._table.model_().rowCount() > 0
+        and win._views["dev_gr"].engine.data is win.ctx.append1_df))
     check("F3: pasca pipeline semua view muat dataset BARU "
           "(tidak ada tabel basi/kosong)",
-          ok_f3 and win._views["pivot"]._payload is not None
-          and win._views["dev_gr"]._table.model_().rowCount() > 0)
+          ok_f3 and ok_pivot and ok_dev,
+          f"settle={ok_f3} pivot={ok_pivot} dev_gr={ok_dev}")
 
     # ============================================================
     print("\n[§G] Stale result — dataset ganti 2× beruntun")
