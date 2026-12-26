@@ -300,3 +300,13 @@
 # opsional best-effort + guard harness Qt utk melaporkan FAIL dgn
 # detail) menangkap Exception lebar.
 "test_keterangan_selisih_v32358.py" = ["BLE001", "S110"]
+
+# test_forecast_2205_v32359.py (regresi FORECAST KUANTITAS 22.05
+# v3.23.59 — estimasi penjualan H+1: rata-rata aktual per pasangan,
+# clip akhir bulan dari tanggal asli, penanda Nomor FORECAST 22.05,
+# saldo akhir/deviasi ikut estimasi, mode actual 100% identik) — gaya
+# sama dengan suite regresi lain: harness defensif (guard crash
+# per-seksi utk melaporkan FAIL dgn detail + traceback) menangkap
+# Exception lebar supaya cek melaporkan FAIL dgn detail, bukan crash
+# di tengah suite.
+"test_forecast_2205_v32359.py" = ["BLE001", "S110"]

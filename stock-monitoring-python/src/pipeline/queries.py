@@ -16,6 +16,7 @@ _sheet_cfg: config lama/mock tanpa key tetap dapat nilai default).
 import pandas as pd
 
 from .fn_2205 import SHEET_2205, fn_2205
+from .fn_2205_forecast import build_forecast_2205, resolve_forecast_mode
 from .fn_3224 import SHEET_3224, fn_3224
 from .fn_4205 import fn_4205
 from .fn_4215 import SHEET_4215, fn_4215
@@ -132,18 +133,25 @@ def query_4217_saldo_sistem(config, protected_barangs: list | set | None = None,
 # TRANSACTION QUERIES
 # =============================================================================
 
-def query_2205(config, stop_event=None) -> pd.DataFrame:
+def query_2205(config, stop_event=None,
+              forecast_ctx: dict | None = None) -> pd.DataFrame:
     """Mirror M: shared #"2205" = fn2205(Config[RootPath] & Config[Folders][Penjualan2205])
 
     v3.9.33 — AUDIT FIX (48-a): sheet dari config Sheets['Penjualan2205']
     (default '#22.05. Rincian Penjualan per B' — perilaku lama).
 
     stop_event: v3.9.72 — diteruskan ke reader (checkpoint ⏹ antar file —
-    audit 1-d). Default None = perilaku lama."""
+    audit 1-d). Default None = perilaku lama.
+
+    forecast_ctx: v3.23.59 — dict opsional, diteruskan ke fn_2205 (diisi
+    periode dari TANGGAL ASLI sumber untuk forecast 22.05 — lihat
+    fn_2205 docstring). None (mode actual / pemanggil lama) = perilaku
+    100% lama tanpa perubahan."""
     return fn_2205(config.folder("Penjualan2205"),
                    sheet_name=_sheet_cfg(config, "Penjualan2205",
                                          SHEET_2205),
-                   stop_event=stop_event)
+                   stop_event=stop_event,
+                   forecast_ctx=forecast_ctx)
 
 
 def query_4215_gudang_kirim(config, stop_event=None) -> pd.DataFrame:
@@ -305,16 +313,41 @@ def query_out(config, stop_event=None) -> pd.DataFrame:
     v3.9.70 "semua kode masuk": Nomor # berawalan "SI." dikecualikan;
     ACR./RETUR./dll. tetap masuk). JENIS = "OUT".
 
+    v3.23.59 — FORECAST 22.05 (config Penjualan2205Mode/ForecastDays,
+    default "actual" = data asli TANPA perubahan hasil; config lama
+    tanpa key baru tetap jalan identik): mode "forecast" menambah
+    baris estimasi ber-tanggal TERAKHIR aktual+1 .. akhir bulan (dari
+    TANGGAL ASLI sumber) per pasangan NAMA RESTO × Nama Barang —
+    rata-rata = total aktual tgl 1..terakhir / jumlah hari kalender
+    aktual (hari tanpa transaksi = 0; hanya data aktual ter-filter,
+    hasil forecast tak pernah jadi historis). Baris forecast masuk
+    pipeline sebagai OUT / 9.ACR supaya SALDO AKHIR + DEVIASI ikut
+    terhitung, dan membawa penanda kolom Nomor "FORECAST 22.05"
+    (terlihat di popup detail + output final — estimasi tidak
+    disamakan dgn transaksi aktual; baris aktual tak tersentuh).
+
     stop_event: v3.9.72 — diteruskan ke reader (checkpoint ⏹ antar file —
     audit 1-d). Default None = perilaku lama.
 
     Previously combined with 4215 Kirim. Split per user request:
     COM formula needs BK = 42.15 Kirim only (separate from sales).
     """
-    q2205 = query_2205(config, stop_event=stop_event)
+    _mode, _days = resolve_forecast_mode(config)
+    _fc_ctx: dict | None = None
+    if _mode == "forecast":
+        _fc_ctx = {}
+    q2205 = query_2205(config, stop_event=stop_event,
+                       forecast_ctx=_fc_ctx)
     if not q2205.empty:
         q2205 = q2205.copy()
         q2205["JENIS"] = "OUT"
+    if _mode == "forecast":
+        fc = build_forecast_2205(q2205, _days, _fc_ctx)
+        if not fc.empty:
+            fc = fc.copy()
+            fc["JENIS"] = "OUT"
+            q2205 = pd.concat([q2205, fc], ignore_index=True,
+                              sort=False)
     return q2205 if not q2205.empty else pd.DataFrame(columns=["Tanggal", "NAMA RESTO", "Nama Barang", "Value", "JENIS"])
 
 

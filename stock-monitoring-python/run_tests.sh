@@ -308,6 +308,14 @@ QT_QPA_PLATFORM=offscreen "$PY" test_pilih_kemasan_v32357.py || _rc=$?
 # export semua kolom numerik format pemisah ribuan #,##0/#,##0.0)
 echo "[test] menjalankan: $PY test_keterangan_selisih_v32358.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_keterangan_selisih_v32358.py || _rc=$?
+# v3.23.59 — suite FORECAST KUANTITAS 22.05 (estimasi penjualan H+1:
+# config Penjualan2205Mode actual/forecast + ForecastDays; rata-rata
+# aktual tgl 1..terakhir / jumlah hari kalender per pasangan Resto ×
+# Barang; hari tanpa transaksi = 0; clip s.d. akhir bulan dari TANGGAL
+# ASLI; masuk OUT/9.ACR dgn saldo akhir+deviasi ikut; penanda Nomor
+# FORECAST 22.05; tanpa duplikasi re-run; murni pandas)
+echo "[test] menjalankan: $PY test_forecast_2205_v32359.py (murni pandas)"
+"$PY" test_forecast_2205_v32359.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi
