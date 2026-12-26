@@ -175,6 +175,35 @@ def query_4215_gudang_kirim(config, stop_event=None) -> pd.DataFrame:
     return result
 
 
+def query_4215_gudang_terima(config, stop_event=None) -> pd.DataFrame:
+    """v3.23.60 — sisi TERIMA pemindahan 42.15 (task §3: "Apakah
+    Gudang Pengirim dan Gudang Tujuan dapat dipakai untuk memastikan
+    hubungan antar-resto?").
+
+    Mirror query_4215_gudang_kirim — SAMA folder & sheet
+    (config.folder("Kirim4215") / Sheets['Pemindahan4215']), beda
+    hanya side="terima": NAMA RESTO diekstrak dari Gudang TUJUAN
+    (resto penerima pemindahan antar-resto), bukan Gudang Pengirim.
+
+    Dipakai EKSKLUSIF utk bukti diagnosis keterangan "Kemungkinan GIS
+    dari Resto Lain" (peta gis_terima_map main.py → engine →
+    keterangan_selisih) — TIDAK masuk append1/pivot/audit angka
+    (skema pipeline existing tak tersentuh; tanpa folder → frame
+    kosong → peta kosong → diagnosis GIS tidak pernah salah tuduh).
+
+    stop_event: diteruskan ke reader (checkpoint ⏹ antar file —
+    audit 1-d). Default None = perilaku lama.
+    """
+    result = fn_4215(config.folder("Kirim4215"), "terima",
+                     sheet_name=_sheet_cfg(config, "Pemindahan4215",
+                                           SHEET_4215),
+                     stop_event=stop_event)
+    if not result.empty and "NAMA RESTO" in result.columns:
+        mask = result["NAMA RESTO"].notna() & (result["NAMA RESTO"].astype(str).str.strip() != "")
+        result = result[mask].reset_index(drop=True)
+    return result
+
+
 def query_3224(config, stop_event=None) -> pd.DataFrame:
     """
     Mirror M: shared #"3224" = let
