@@ -26,15 +26,23 @@ from .helpers import (
     fn_combine_folder,
     safe_to_numeric,
     safe_to_str,
+    to_datetime_robust,
     vec_text_between_delimiters,
 )
 
 # Nama sheet standar 22.05 (export Accurate) — v3.9.33 default param
 SHEET_2205 = "#22.05. Rincian Penjualan per B"
 
+# v3.23.59 — kolom TEMP tanggal asli (datetime penuh, BUKAN day-of-month)
+# utk forecast 22.05: penentuan bulan + akhir bulan WAJIB memakai tanggal
+# ASLI sumber sebelum diubah date_to_day (lihat forecast_ctx di fn_2205).
+# Kolom ini HIDUP HANYA saat forecast_ctx diberikan (mode forecast) dan
+# DIBUANG sebelum return — output fn_2205 tetap 4 kolom schema standar.
+_TGL_ASLI_COL = "__TGL_ASLI_2205"
+
 
 def fn_2205(folder_path: str, sheet_name: str = SHEET_2205,
-            stop_event=None) -> pd.DataFrame:
+            stop_event=None, forecast_ctx: dict | None = None) -> pd.DataFrame:
     """
     Mirror M: fn2205(folderPath).
 
@@ -43,6 +51,24 @@ def fn_2205(folder_path: str, sheet_name: str = SHEET_2205,
 
     stop_event: v3.9.72 — diteruskan ke fn_combine_folder (checkpoint ⏹
     antar file — audit 1-d). Default None = perilaku lama.
+
+    forecast_ctx: v3.23.59 — dict opsional (dipakai query_out saat config
+    Penjualan2205Mode == "forecast"). Bila diberikan, diisi info periode
+    dari TANGGAL ASLI sumber (sebelum diubah date_to_day — penentuan
+    bulan/akhir-bulan forecast WAJIB dari tanggal asli, bukan tebakan
+    dari day-of-month):
+      ctx["period"]         = (tahun, bulan) tanggal asli TERAKHIR baris
+                               valid (bulan referensi forecast)
+      ctx["days_in_month"]  = jumlah hari kalender bulan referensi
+                               (batas akhir forecast — calendar.monthrange)
+      ctx["in_bulan"]       = pd.Series boolean SEJAJAR INDEX output fn_2205
+                               (baris yang tanggal ASLInya di bulan
+                               referensi; baris bulan lain di folder
+                               dikecualikan dari perhitungan rata-rata)
+      ctx["last_actual_date"] = Timestamp tanggal asli terakhir
+    Kolom temp __TGL_ASLI_2205 hidup HANYA di jalur ini dan dibuang
+    sebelum return — pemanggil tanpa forecast_ctx TIDAK tersentuh
+    (output + perilaku identik versi sebelumnya).
 
     Output columns: Tanggal, NAMA RESTO, Nama Barang, Value
     """
@@ -115,6 +141,21 @@ def fn_2205(folder_path: str, sheet_name: str = SHEET_2205,
     if "Kuantitas" in fil.columns:
         fil["Kuantitas"] = safe_to_numeric(fil["Kuantitas"])
 
+    # v3.23.59 — FORECAST: simpan TANGGAL ASLI (datetime penuh) SEBELUM
+    # date_to_day mengubahnya jadi day-of-month — penentuan bulan +
+    # akhir bulan forecast mesti dari tanggal asli sumber (28/29/30/31
+    # hari per bulan tak bisa dideduksi dari day-of-month saja; file
+    # campuran dua bulan di folder juga tercegah via ctx["in_bulan"]).
+    # Hanya aktif saat forecast_ctx diberikan (mode forecast) — jalur
+    # actual TIDAK memikul biaya/apapun perubahan.
+    if forecast_ctx is not None:
+        if "Tanggal" in fil.columns:
+            fil[_TGL_ASLI_COL] = to_datetime_robust(fil["Tanggal"])
+        else:
+            fil[_TGL_ASLI_COL] = pd.Series(
+                [pd.NaT] * len(fil), index=fil.index,
+                dtype="datetime64[ns]")
+
     # ext: Tanggal → Date.Day (Int64), Nama Pelanggan → BetweenDelimiters("(", ")")
     # Vectorized: .str.extract for between delimiters
     if "Tanggal" in fil.columns:
@@ -141,7 +182,12 @@ def fn_2205(folder_path: str, sheet_name: str = SHEET_2205,
         fil["Value"] = pd.Series([float("nan")] * len(fil), index=fil.index)
 
     # fin = Table.SelectColumns(ren, {"Tanggal", "NAMA RESTO", "Nama Barang", "Value"})
-    fin = fil[["Tanggal", "NAMA RESTO", "Nama Barang", "Value"]].copy()
+    _fin_cols = ["Tanggal", "NAMA RESTO", "Nama Barang", "Value"]
+    # v3.23.59 — kolom temp tanggal asli ikut SELEKSI ini HANYA saat
+    # mode forecast (ctx aktif); dibuang sebelum return.
+    if forecast_ctx is not None and _TGL_ASLI_COL in fil.columns:
+        _fin_cols.append(_TGL_ASLI_COL)
+    fin = fil[_fin_cols].copy()
 
     # Drop rows dengan NAMA RESTO null
     # v3.11.59 — FIX (task 3-e bug 1): string KOSONG "" / whitespace-only
@@ -154,5 +200,33 @@ def fn_2205(folder_path: str, sheet_name: str = SHEET_2205,
     _resto = fin["NAMA RESTO"]
     _valid = _resto.notna() & (_resto.astype(str).str.strip() != "")
     fin = fin[_valid].reset_index(drop=True)
+
+    # v3.23.59 — FORECAST: isi ctx dari tanggal ASLI (sekarang, SETELAH
+    # reset_index — index fin final 0..n-1, mask in_bulan sejajar output)
+    # lalu BUANG kolom temp — output tetap schema 4 kolom standar.
+    # Bulan referensi = bulan tanggal asli TERAKHIR (tanggal aktual
+    # terbaru di sumber — hari forecast menyusul tepat setelahnya).
+    if forecast_ctx is not None and _TGL_ASLI_COL in fin.columns:
+        _ta = fin[_TGL_ASLI_COL]
+        _ok_tgl = _ta.notna()
+        if bool(_ok_tgl.any()):
+            import calendar as _calendar
+            _mx = _ta[_ok_tgl].max()
+            _yr, _mo = int(_mx.year), int(_mx.month)
+            forecast_ctx["period"] = (_yr, _mo)
+            forecast_ctx["days_in_month"] = _calendar.monthrange(
+                _yr, _mo)[1]
+            forecast_ctx["last_actual_date"] = _mx
+            # baris yang tanggal ASLInya di bulan referensi — baris
+            # bulan lain (folder bercampur) dikecualikan dari
+            # rata-rata + pencarian tanggal terakhir.
+            forecast_ctx["in_bulan"] = (
+                _ok_tgl & (_ta.dt.year == _yr) & (_ta.dt.month == _mo))
+        else:
+            # seluruh baris tanpa tanggal asli valid → periode tak
+            # bisa ditentukan; forecast dilewati (builder cek ctx).
+            forecast_ctx["period"] = None
+            forecast_ctx["days_in_month"] = None
+        fin = fin.drop(columns=[_TGL_ASLI_COL])
 
     return fin

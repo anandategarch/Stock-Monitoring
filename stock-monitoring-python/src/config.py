@@ -283,6 +283,44 @@ class Config:
             _fnr = {}
         self.FollowUpNarasi = _fnr
 
+        # v3.23.59 — FORECAST KUANTITAS 22.05 (laporan Accurate H+1
+        # telat: tanggal 26, data 22.05 baru s.d. tanggal 25 → program
+        # bisa menghasilkan kuantitas ESTIMASI tanggal 26 dst. dari
+        # rata-rata aktual tanggal 1..tanggal terakhir aktual, per
+        # pasangan NAMA RESTO × Nama Barang; masuk pipeline sebagai OUT
+        # / 9.ACR supaya SALDO AKHIR + DEVIASI ikut terhitung, dengan
+        # penanda Nomor "FORECAST 22.05" — jangan tercampur dgn
+        # transaksi aktual).
+        #   "Penjualan2205Mode": "actual" (DEFAULT — data asli 22.05
+        #       TANPA perubahan hasil; config lama pra-v3.23.59 tanpa
+        #       key tetap jalan persis perilaku lama)
+        #     | "forecast" (aktual + baris estimasi tanggal terakhir
+        #       aktual+1 .. akhir bulan)
+        #   "Penjualan2205ForecastDays": jumlah hari tambahan setelah
+        #       tanggal aktual terakhir (default 1; dibatasi sampai
+        #       akhir bulan; 0 = tanpa hari forecast).
+        # Tipe/nilai salah → PERINGATAN jelas + default (pola
+        # SaldoSOSourceMode/DeviasiBulananJumlah audit 61-a).
+        _pm = data.get("Penjualan2205Mode", "actual")
+        if isinstance(_pm, str) \
+                and _pm.strip().lower() in ("actual", "forecast"):
+            _pm = _pm.strip().lower()
+        else:
+            if _pm not in (None, ""):
+                print("[PERINGATAN] config 'Penjualan2205Mode' harus "
+                      "\"actual\" atau \"forecast\" — memakai default "
+                      "\"actual\" (data 22.05 tanpa forecast)")
+            _pm = "actual"
+        self.Penjualan2205Mode = _pm
+        _pd_ = data.get("Penjualan2205ForecastDays", 1)
+        if isinstance(_pd_, bool) or not isinstance(_pd_, int) \
+                or not (0 <= _pd_ <= 31):
+            print("[PERINGATAN] config 'Penjualan2205ForecastDays' harus "
+                  "angka bulat 0–31 (jumlah hari forecast setelah tanggal "
+                  "aktual terakhir) — memakai default 1")
+            _pd_ = 1
+        self.Penjualan2205ForecastDays = _pd_
+
     # --- Helper: gabungkan RootPath + subfolder ---
     def folder(self, key: str) -> str:
         """Return full path untuk folder key (e.g., 'RekapBerjalan')."""
