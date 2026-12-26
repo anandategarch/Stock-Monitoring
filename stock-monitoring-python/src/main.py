@@ -38,6 +38,7 @@ from src.pipeline.helpers import (
     norm_nama_barang_key_series,
     norm_nama_resto_key_series,
 )
+from src.pipeline.queries import query_4215_gudang_terima
 from src.pipeline.rincian_po import build_rincian_po
 
 
@@ -141,6 +142,51 @@ def _extract_append1_maps(append1_df: "pd.DataFrame | None") -> "tuple[dict, dic
 
 class PipelineStopped(Exception):
     """Raised when user requests stop via UI Stop button."""
+
+
+def _extract_gis_terima_map(gis_terima_df: "pd.DataFrame | None") -> dict:
+    """v3.23.60 — peta PENERIMAAN PEMINDAHAN 42.15 sisi TERIMA
+    (Gudang Tujuan → NAMA RESTO) utk bukti diagnosis keterangan
+    "Kemungkinan GIS dari Resto Lain" (task §3):
+    {(resto_norm, barang_norm, tgl): Σqty} dari frame
+    query_4215_gudang_terima (kolom Tanggal · NAMA RESTO · Nama Barang
+    · Value).
+
+    - Kunci DINORMALISASI kanonik (paritas _extract_append1_maps
+      v3.11.59 / lookup engine — drift ejaan tak bikin miss senyap);
+    - baris Value == 0 dibuang (nol bukan bukti — mirror artifact
+      filter bk_map v3.10.1);
+    - transaksi 42.15 ganda utk pasangan+tanggal sama DIJUMLAHKAN
+      (mirror bk_map — agregasi task §1);
+    - frame kosong/tanpa kolom → peta kosong (folder Kirim4215 tak
+      ada / sheet tak terbaca → diagnosis GIS tidak pernah salah
+      tuduh — tanpa bukti).
+
+    HANYA utk keterangan (audit_result['gis_terima_map'] → engine →
+    build_keterangan_column) — TIDAK menyentuh angka append1/audit
+    (skema pipeline existing utuh)."""
+    gis: dict = {}
+    if gis_terima_df is None or getattr(gis_terima_df, "empty", True):
+        return gis
+    cols = set(getattr(gis_terima_df, "columns", []))
+    if not {"NAMA RESTO", "Nama Barang", "Tanggal", "Value"} <= cols:
+        return gis
+    _t = pd.to_numeric(gis_terima_df["Tanggal"], errors="coerce")
+    _vals = pd.to_numeric(gis_terima_df["Value"], errors="coerce")
+    _keep = (_vals.fillna(0.0) != 0.0) & _t.notna()
+    _rows = gis_terima_df[_keep]
+    _t = _t[_keep]
+    _vals = _vals[_keep]
+    # v3.23.15 — PERF: twin series (paritas per-elemen .map skalar)
+    for r, b, t, v in zip(
+            norm_nama_resto_key_series(_rows["NAMA RESTO"].astype(str)),
+            norm_nama_barang_key_series(_rows["Nama Barang"].astype(str)),
+            _t, _vals):
+        if not r or not b:
+            continue
+        key = (r, b, int(t))
+        gis[key] = gis.get(key, 0.0) + float(v)
+    return gis
 
 
 def run_pipeline(config_path: str = None, verbose: bool = True, stop_event=None):
@@ -340,7 +386,41 @@ def run_pipeline(config_path: str = None, verbose: bool = True, stop_event=None)
                   getattr(_rk, "columns", []) else [])
         if b.strip() and b.strip().lower() not in ("nan", "none")
     })
+    # v3.23.60 — BUKTI GIS 42.15 SISI TERIMA (Gudang Tujuan → resto
+    # penerima pemindahan antar-resto) utk diagnosis keterangan
+    # "Kemungkinan GIS dari Resto Lain" (task §3). Dibaca SETELAH audit
+    # — TIDAK menyentuh angka append1/audit/komponen IN (bukan sumber
+    # IN; hanya bukti keterangan). Folder/sheet tak ada → frame kosong
+    # → peta kosong (diagnosis GIS tanpa bukti tidak pernah aktif).
+    # Degradasi aman: kegagalan baca (header export berubah?) HANYA
+    # memperingatkan + peta kosong — pipeline utuh (bukti opsional).
+    gis_terima_map: dict = {}
+    try:
+        _gis_df = query_4215_gudang_terima(config, stop_event=stop_event)
+        gis_terima_map = _extract_gis_terima_map(_gis_df)
+    except PipelineStopped:
+        raise
+    except Exception as exc:   # degradasi aman — bukti opsional
+        # tag [fn_4215] WARNING — kontrak pola _PIPELINE_WARN_RE
+        # (test_ui_redesign §82b-1: pesan TENTANG pembacaan fn_4215
+        # sisi terima; format baru wajib tertangkap pola).
+        print(f"  [fn_4215] WARNING: baca sisi TERIMA 42.15 gagal "
+              f"({exc}) — diagnosis 'Kemungkinan GIS dari Resto Lain' "
+              f"jalan tanpa bukti peta ini")
+        gis_terima_map = {}
+    if verbose:
+        print(f"  GIS 42.15 Terima (bukti keterangan): "
+              f"{_fmt_int_id(len(gis_terima_map))} pasangan-tanggal")
     audit_result = {"df": audit_df, "kpi": audit_kpi, "desc": audit_desc,
+                    # v3.23.60 — peta {(resto, barang, tgl): Σqty}
+                    # PENERIMAAN pemindahan 42.15 sisi TERIMA (Gudang
+                    # Tujuan → NAMA RESTO) — BUKTI diagnosis keterangan
+                    # "Kemungkinan GIS dari Resto Lain" (task §3). Peta
+                    # keterangan MURNI: TIDAK masuk append1/pivot/audit
+                    # (angka tak tersentuh); audit_result lama/file tanpa
+                    # key → engine .get() {} → diagnosis GIS nonaktif
+                    # (jangan menuduh tanpa bukti).
+                    "gis_terima_map": gis_terima_map,
                     # v3.23.52 — peta {(resto, barang): [nomor PO, ...]}
                     # PO ber-Status 'Menunggu diproses' (Rincian PO 32.43,
                     # SATU mekanisme dgn tab Rekap Selisih IN —

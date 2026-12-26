@@ -21,7 +21,13 @@ from ..pipeline.helpers import (
     norm_nama_resto_key,
     norm_nama_resto_key_series,
 )
-from .doc_codes import _doc_code_str, _doc_period, _ri_balancing, duplicated_doc_numbers
+from .doc_codes import (
+    _doc_code_str,
+    _doc_period,
+    _ri_balancing,
+    doc_prefix_pairs,
+    duplicated_doc_numbers,
+)
 from .export_sheets import tgl_label, tgl_range_mask
 from .keterangan_selisih import (
     KOLOM_KETERANGAN,
@@ -510,9 +516,32 @@ class InSelisihEngineMixin:
         # dihitung ulang; kolom numerik tak tersentuh). Guard BM-tak-
         # diketahui parity B4/S-20 (kolom BM ALL-NaN → jangan tuduh
         # "belum input"). Lihat src/business/keterangan_selisih.py.
+        # v3.23.60 — bukti per baris (task §1–§4): Qty BK 42.15 Kirim
+        # (Retur: ABS(Selisih IN) == ABS(Qty BK)) · bukti dokumen RI./
+        # IT. pasangan dari detail IN ("Belum Terima Gis" HANYA dengan
+        # bukti RI. — task §2; dokumen IT. → diagnosis "Selisih
+        # Kiriman", bukan tuduhan otomatis — task §3) · peta
+        # penerimaan pemindahan 42.15 sisi TERIMA (audit_result
+        # 'gis_terima_map' → "Kemungkinan GIS dari Resto Lain").
+        # Angka sumber BM/IN/Selisih/BK TIDAK dihitung ulang.
+        _ri_pairs = doc_prefix_pairs(in_detail, "RI.")
+        _it_pairs = doc_prefix_pairs(in_detail, "IT.")
+        _gis_map = ((getattr(self, "audit_result", None) or {})
+                    .get("gis_terima_map") or {})
+        _rk = norm_nama_resto_key_series(out["Resto"].astype(str))
+        _bk_key = norm_nama_barang_key_series(out["Nama Barang"].astype(str))
+        _tgl_num = pd.to_numeric(out["Tanggal"], errors="coerce")
+        _ri_flags, _it_flags, _gis_qty = [], [], []
+        for _r, _b, _t in zip(_rk, _bk_key, _tgl_num):
+            _ri_flags.append((_b, _r) in _ri_pairs)
+            _it_flags.append((_b, _r) in _it_pairs)
+            _g = _gis_map.get((_r, _b, int(_t))) if pd.notna(_t) else None
+            _gis_qty.append(float(_g) if _g is not None else 0.0)
         out[KOLOM_KETERANGAN] = build_keterangan_column(
             out["Barang Masuk"], out["42.05"], out["32.24"],
-            out["99.01"], out["Selisih IN"])
+            out["99.01"], out["Selisih IN"],
+            qty_bk=(out["Qty BK"] if "Qty BK" in out.columns else None),
+            ri_ctx=_ri_flags, it_ctx=_it_flags, gis_ctx=_gis_qty)
         # v3.9.23 (poin B) — CATATAN AUDIT OTOMATIS: catatan app
         # (RI Balancing · Nomor Dobel · Selisih IN · BM kosong)
         # di-APPEND ke catatan engine VBA (" | "); catatan VBA asli

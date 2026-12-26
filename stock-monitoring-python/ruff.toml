@@ -310,3 +310,13 @@
 # Exception lebar supaya cek melaporkan FAIL dgn detail, bukan crash
 # di tengah suite.
 "test_forecast_2205_v32359.py" = ["BLE001", "S110"]
+
+# test_selisih_retur_it_ri_v32360.py (regresi REKAP SELISIH IN RETUR
+# 42.15/RI/IT v3.23.60 — Retur ABS(Selisih IN)==ABS(Qty BK) prioritas #1,
+# 'Belum Terima Gis' hanya dgn bukti dokumen RI., dokumen IT → Selisih
+# Kiriman / Kemungkinan GIS dari Resto Lain dgn bukti 42.15 Terima,
+# angka sumber utuh, UI==Analisa==Export) — gaya sama dengan suite
+# regresi lain: harness defensif (bootstrap glvnd opsional best-effort
+# + guard import harness Qt utk melaporkan FAIL dgn detail) menangkap
+# Exception lebar; guard senyap best-effort.
+"test_selisih_retur_it_ri_v32360.py" = ["BLE001", "S110"]

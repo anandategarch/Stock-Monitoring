@@ -1,8 +1,18 @@
 """test_keterangan_selisih_v32358.py — KOLOM KETERANGAN BM vs IN (v3.23.58)
 + EXPORT PEMISAH RIBUAN — regresi penuh (pola test_pilih_kemasan_v32357).
 
+v3.23.60 — DIPERBARUI utk aturan bukti Retur 42.15 / RI / IT (task
+§2: "Belum Terima GIS" hanya bila ada bukti konteks dokumen RI.):
+fixture _base() kini membawa detail IN ber-dokumen RI. utk pasangan
+(MLGPAR, GULA PASIR) — ekspektasi lama "Belum Terima Gis" (r1/r8)
+TETAP sah, hanya kini lewat JALUR BUKTI; §A unit di-update: tanpa
+bukti RI kondisi BM>0 & IN==0 jatuh ke "Selisih" (jangan menuduh
+tanpa bukti) + kasus baru Retur/Selisih Kiriman/GIS Resto Lain
+diuji lengkap di test_selisih_retur_it_ri_v32360.py.
+
 §A  UNIT build_keterangan_column — aturan 1-4 + prioritas + guard
-    BM-tak-diketahui (parity S-20) + NaN komponen dibaca 0
+    BM-tak-diketahui (parity S-20) + NaN komponen dibaca 0 +
+    v3.23.60 bukti RI/IT/GIS/Qty BK (retur & diagnosis baru)
 §B  ENGINE _compute_base — kolom hadir, posisi COLUMNS (kanan Rasio
     Satuan), nilai per 10 skenario, kolom numerik tak tersentuh
 §C  PAYLOAD _prepare_rows — values indeks-12 == base; defensif base
@@ -149,15 +159,33 @@ def _data() -> pd.DataFrame:
     })
 
 
+def _ri_detail() -> pd.DataFrame:
+    """v3.23.60 — detail IN ber-dokumen RI. (bukti konteks task §2) utk
+    pasangan (GULA PASIR, MLGPAR) — kolom minimal doc_prefix_pairs
+    (tanpa 'Nomor PO' → catatan RI Balancing/B1 tidak terpicu —
+    kolom Catatan Audit fixture tak berubah)."""
+    return pd.DataFrame({
+        "NAMA RESTO": ["MLGPAR"],
+        "Nama Barang": ["GULA PASIR"],
+        "Tanggal": [3],
+        "Value": [10.0],
+        "Nomor": ["RI.2026.12.100"],
+        "SOURCE IN": ["32.24"],
+        "JENIS": ["IN"],
+    })
+
+
 def _base():
     e = _eng()
     data = _data()
     adf = _ket_audit_df()
+    det = _ri_detail()
     e.data = data
     e.audit_df = adf
+    e.in_detail = det
     e.audit_result = {"df": adf, "konversi_map": None}
     e._ensure_maps(data)
-    return e, e._compute_base(data, adf, None)
+    return e, e._compute_base(data, adf, det)
 
 
 def sec_a_unit() -> None:
@@ -168,8 +196,14 @@ def sec_a_unit() -> None:
     check("A2 BM 0 + jumlah 3 sumber (3+4+5) → 'Belum input BM'",
           build_keterangan_column([0.0], [3.0], [4.0], [5.0], [-12.0])
           == [KETERANGAN_BELUM_INPUT_BM])
-    check("A3 BM 10 + semua sumber 0 → 'Belum Terima Gis'",
+    # v3.23.60 — task §2: "Belum Terima GIS" BUTUH bukti konteks
+    # dokumen RI. (param ri_ctx); tanpa bukti → 'Selisih'.
+    check("A3 BM 10 + sumber 0 TANPA bukti RI → 'Selisih' (task §2)",
           build_keterangan_column([10.0], [0.0], [0.0], [0.0], [10.0])
+          == [KETERANGAN_SELISIH])
+    check("A3b BM 10 + sumber 0 + bukti RI (ri_ctx) → 'Belum Terima Gis'",
+          build_keterangan_column([10.0], [0.0], [0.0], [0.0], [10.0],
+                                  ri_ctx=[True])
           == [KETERANGAN_BELUM_TERIMA_GIS])
     check("A4 BM 10 vs IN 3 → 'Selisih'",
           build_keterangan_column([10.0], [3.0], [0.0], [0.0], [7.0])
@@ -180,11 +214,12 @@ def sec_a_unit() -> None:
     check("A6 semua 0 → sel kosong",
           build_keterangan_column([0.0], [0.0], [0.0], [0.0], [0.0])
           == [""])
-    check("A7 prioritas 1 > 3: BM 0 + IN 10 (sel −10 ≠ 0) → belum input",
+    check("A7 prioritas P2 > P4: BM 0 + IN 10 (sel −10 ≠ 0) → belum input",
           build_keterangan_column([0.0], [10.0], [0.0], [0.0], [-10.0])
           == [KETERANGAN_BELUM_INPUT_BM])
-    check("A8 prioritas 2 > 3: BM 10 + IN 0 (sel 10 ≠ 0) → belum terima",
-          build_keterangan_column([10.0], [0.0], [0.0], [0.0], [10.0])
+    check("A8 prioritas P3a: BM 10 + IN 0 + bukti RI → belum terima",
+          build_keterangan_column([10.0], [0.0], [0.0], [0.0], [10.0],
+                                  ri_ctx=[True])
           == [KETERANGAN_BELUM_TERIMA_GIS])
     check("A9 BM 0 + sumber −4 (retur, jumlah ≤ 0) → 'Selisih'",
           build_keterangan_column([0.0], [-4.0], [0.0], [0.0], [4.0])
@@ -192,8 +227,9 @@ def sec_a_unit() -> None:
     check("A10 BM −5 + sumber 0 → 'Selisih' (bukan 'Belum Terima Gis')",
           build_keterangan_column([-5.0], [0.0], [0.0], [0.0], [-5.0])
           == [KETERANGAN_SELISIH])
-    check("A11 BM 2.5 (desimal) + sumber 0 → 'Belum Terima Gis'",
-          build_keterangan_column([2.5], [0.0], [0.0], [0.0], [2.5])
+    check("A11 BM 2.5 (desimal) + sumber 0 + bukti RI → 'Belum Terima Gis'",
+          build_keterangan_column([2.5], [0.0], [0.0], [0.0], [2.5],
+                                 ri_ctx=[True])
           == [KETERANGAN_BELUM_TERIMA_GIS])
     check("A12 guard S-20: BM kolom ALL-NaN + IN 6 → 'Selisih' "
           "(bukan tuduhan 'belum input')",
@@ -201,18 +237,69 @@ def sec_a_unit() -> None:
                                  [0.0, 0.0], [-6.0, 0.0])
           == [KETERANGAN_SELISIH, ""])
     check("A13 BM NaN per-baris (kolom punya ≥1 nilai) + IN 2 → "
-          "belum input; baris BM 5 → belum terima",
+          "belum input; baris BM 5 + bukti RI → belum terima",
           build_keterangan_column([0.0, None, 5.0], [1.0, 2.0, 0.0],
                                  [0.0, 0.0, 0.0], [0.0, 0.0, 0.0],
-                                 [-1.0, -2.0, 5.0])
+                                 [-1.0, -2.0, 5.0],
+                                 ri_ctx=[False, False, True])
           == [KETERANGAN_BELUM_INPUT_BM, KETERANGAN_BELUM_INPUT_BM,
               KETERANGAN_BELUM_TERIMA_GIS])
     check("A14 input kosong → []",
           build_keterangan_column([], [], [], [], []) == [])
-    check("A15 sumber teks/None dibaca 0 (defensif): BM 10 → "
+    check("A15 sumber teks/None dibaca 0 (defensif): BM 10 + bukti RI → "
           "'Belum Terima Gis'",
-          build_keterangan_column([10.0], ["x"], [None], [0.0], [10.0])
+          build_keterangan_column([10.0], ["x"], [None], [0.0], [10.0],
+                                 ri_ctx=[True])
           == [KETERANGAN_BELUM_TERIMA_GIS])
+    # --- v3.23.60 — RETUR 42.15 / IT / GIS (task §1/§3/§4) ----------
+    from src.business.keterangan_selisih import (
+        KETERANGAN_GIS_RESTO_LAIN,
+        KETERANGAN_RETUR,
+        KETERANGAN_SELISIH_KIRIMAN,
+    )
+    check("A16 RETUR: Selisih +20 & Qty BK −20 → 'Retur' (ABS cocok)",
+          build_keterangan_column([0.0], [0.0], [0.0], [0.0], [20.0],
+                                 qty_bk=[-20.0]) == [KETERANGAN_RETUR])
+    check("A17 RETUR: Selisih −20 & Qty BK +20 → 'Retur'",
+          build_keterangan_column([0.0], [20.0], [0.0], [0.0], [-20.0],
+                                 qty_bk=[20.0]) == [KETERANGAN_RETUR])
+    check("A18 ABS tak sama (sel 7 vs BK 3) → BUKAN Retur → "
+          "'Belum input BM' (P2)",
+          build_keterangan_column([0.0], [3.0], [0.0], [0.0], [-7.0],
+                                 qty_bk=[3.0])
+          == [KETERANGAN_BELUM_INPUT_BM])
+    check("A19 nol bukan retur: sel 0 & BK 0 → sel kosong; "
+          "sel 0 & BK 5 (cocok BM) → sel kosong",
+          build_keterangan_column([0.0, 5.0], [0.0, 5.0], [0.0, 0.0],
+                                 [0.0, 0.0], [0.0, 0.0], qty_bk=[0.0, 5.0])
+          == ["", ""])
+    check("A20 P1 > P2: BM 0 + IN 10 + BK 10 → 'Retur' (prioritas §4.1)",
+          build_keterangan_column([0.0], [10.0], [0.0], [0.0], [-10.0],
+                                 qty_bk=[10.0]) == [KETERANGAN_RETUR])
+    check("A21 IT ctx (tanpa RI): BM 10 + IN 0 → 'Selisih Kiriman' "
+          "(bukan tuduhan 'Belum Terima Gis' — task §3)",
+          build_keterangan_column([10.0], [0.0], [0.0], [0.0], [10.0],
+                                 it_ctx=[True])
+          == [KETERANGAN_SELISIH_KIRIMAN])
+    check("A22 GIS 42.15 Terima (qty ≠ 0): BM 10 + IN 0 → 'Kemungkinan "
+          "GIS dari Resto Lain'",
+          build_keterangan_column([10.0], [0.0], [0.0], [0.0], [10.0],
+                                 gis_ctx=[10.0])
+          == [KETERANGAN_GIS_RESTO_LAIN])
+    check("A23 BK ≠ 0 (bukan retur) di baris BM>0 & IN==0 → 'Selisih "
+          "Kiriman' (aktivitas kiriman 42.15)",
+          build_keterangan_column([10.0], [0.0], [0.0], [0.0], [10.0],
+                                 qty_bk=[3.0])
+          == [KETERANGAN_SELISIH_KIRIMAN])
+    check("A24 prioritas RI > GIS > IT: bukti RI dominan atas GIS/IT",
+          build_keterangan_column([10.0], [0.0], [0.0], [0.0], [10.0],
+                                 ri_ctx=[True], it_ctx=[True],
+                                 gis_ctx=[10.0])
+          == [KETERANGAN_BELUM_TERIMA_GIS])
+    check("A25 prioritas GIS > IT: tanpa RI, GIS dominan atas IT",
+          build_keterangan_column([10.0], [0.0], [0.0], [0.0], [10.0],
+                                 it_ctx=[True], gis_ctx=[10.0])
+          == [KETERANGAN_GIS_RESTO_LAIN])
 
 
 def sec_b_engine() -> None:

@@ -316,6 +316,15 @@ QT_QPA_PLATFORM=offscreen "$PY" test_keterangan_selisih_v32358.py || _rc=$?
 # FORECAST 22.05; tanpa duplikasi re-run; murni pandas)
 echo "[test] menjalankan: $PY test_forecast_2205_v32359.py (murni pandas)"
 "$PY" test_forecast_2205_v32359.py || _rc=$?
+# v3.23.60 — suite REKAP SELISIH IN: RETUR 42.15 + RI + IT (task §1-§5:
+# ABS(Selisih IN) == ABS(Qty BK) ≠ 0 → 'Retur' prioritas #1; 'Belum
+# Terima Gis' HANYA dgn bukti dokumen RI. (doc_prefix_pairs); dokumen
+# IT → 'Selisih Kiriman' / 'Kemungkinan GIS dari Resto Lain' (bukti
+# 42.15 Terima Gudang Tujuan — gis_terima_map); tanpa bukti → 'Selisih'
+# (jangan tuduh); angka sumber BM/IN/Selisih/BK utuh; UI == Analisa ==
+# Export; 42.15 multi-baris tgl sama dijumlahkan; resto beda tak cocok)
+echo "[test] menjalankan: $PY test_selisih_retur_it_ri_v32360.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_selisih_retur_it_ri_v32360.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

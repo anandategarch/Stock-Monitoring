@@ -347,7 +347,8 @@ def write_selisih_sheet(writer, df: pd.DataFrame,
         "Hasil Audit": 22, "Saldo": 12, "Catatan Audit": 40,
         "PO Menunggu": 14,   # v3.9.30
         "Kode IT/RI": 26,    # v3.12.4 — IT.2026.10.24306 (+gabungan)
-        "Keterangan": 26,  # v3.23.58 — 'Belum input Barang Masuk'
+        "Keterangan": 32,  # v3.23.60 — 26→32: 'Kemungkinan GIS dari
+                           # Resto Lain' (29 char) tak terpotong
     }
     for j, col in enumerate(df.columns, start=1):
         ws.column_dimensions[get_column_letter(j)].width = \

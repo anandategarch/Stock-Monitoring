@@ -162,6 +162,40 @@ def _ri_balancing(nomor, nomor_po, tanggal=None) -> str:
         else ""
 
 
+def doc_prefix_pairs(in_detail: "pd.DataFrame | None",
+                     prefix: str) -> set:
+    """v3.23.60 — BUKTI KONTEKS DOKUMEN per pasangan (task §2/§3):
+    set {(barang_norm, resto_norm)} pasangan yang punya ≥1 dokumen
+    Nomor ber-awalan ``prefix`` (mis. "RI." / "IT.") di frame detail
+    IN per-dokumen (seluruh sumber 42.05/32.24/99.01 — bulan berjalan
+    LALU bulan lalu; bukti pasangan, TIDAK terikat tanggal baris).
+
+    Dipakai keterangan_selisih: "Belum Terima Gis" hanya bila pasangan
+    punya bukti dokumen RI. (task §2); dokumen IT. tidak otomatis
+    dituduh "Belum Terima GIS" → diagnosis "Selisih Kiriman" (task
+    §3). Kunci NORMALIZED kanonik (paritas ri_balancing_docs v3.16.0
+    — drift ejaan lintas-file tak bikin lookup miss). Frame kosong /
+    tanpa kolom Nomor → set kosong (tanpa bukti — jangan menuduh)."""
+    out: set = set()
+    if in_detail is None or getattr(in_detail, "empty", True):
+        return out
+    cols = set(getattr(in_detail, "columns", []))
+    if not {"Nomor", "Nama Barang", "NAMA RESTO"} <= cols:
+        return out
+    pref = str(prefix).upper()
+    d = in_detail[in_detail["Nomor"].notna()]
+    if d.empty:
+        return out
+    for nomor, b, r in zip(d["Nomor"], d["Nama Barang"],
+                           d["NAMA RESTO"]):
+        n = _doc_code_str(nomor)
+        if not n or not n.upper().startswith(pref):
+            continue
+        out.add((norm_nama_barang_key(str(b)),
+                 norm_nama_resto_key(str(r))))
+    return out
+
+
 def ri_balancing_docs(in_detail: pd.DataFrame | None):
     """v3.9.23 — daftar dokumen IN "RI Balancing" per pasangan
     (Nama Barang, NAMA RESTO) dari frame detail IN per-dokumen.
