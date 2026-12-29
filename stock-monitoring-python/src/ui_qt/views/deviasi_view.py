@@ -1853,6 +1853,19 @@ class DeviasiViewQt(QWidget):
         # meninggalkan Radar & tab satuan tetap terfilter).
         if self._shared_kategori is not None:
             self._shared_kategori.set("Semua")
+        # v3.23.62 — FIX KONSISTENSI STATE↔TABEL (deep reset audit):
+        # selesaikan kategori ke DEFAULT kontrak (gabungan →
+        # 'Deviasi' → Semua) SEBELUM refresh — parity urutan load_data
+        # (repopulate dulu → compute kemudian). Dulu _refresh
+        # menghitung dgn kategori None = SEMUA baris (termasuk
+        # non-gabungan), lalu _repopulate_kategori_combo pasca render
+        # memasang gabungan → TABEL ≠ combo/state sampai refresh
+        # berikutnya (desync senyap; probe v32362: tabel 12 baris vs
+        # filter engine default 6 baris). Urutan PENTING: broadcast
+        # DULU (listener sendiri no-op karena _kategori_sel sudah
+        # None), repopulate KEMUDIAN — dibalik akan men-trigger
+        # refresh ganda lewat listener.
+        self._repopulate_kategori_combo()
         self._refresh()
 
     def _sync_controls(self) -> None:
@@ -1925,6 +1938,20 @@ class DeviasiViewQt(QWidget):
         if self._kategori_sel == norm:
             return
         self._kategori_sel = norm
+        if norm is None:
+            # v3.23.62 — FIX KONSISTENSI STATE↔TABEL (deep reset audit):
+            # 'Semua' dari tab lain (✕ Reset Filter Radar / pilih
+            # 'Semua' di Radar) semantiknya "lepas seleksi kategori" →
+            # selesaikan ke DEFAULT kontrak aplikasi (gabungan →
+            # 'Deviasi' → Semua) SEBELUM refresh — parity urutan
+            # load_data/_reset_filter (repopulate dulu → compute dgn
+            # kategori default). Dulu: combo diset 'Semua' + compute
+            # kategori None = SEMUA baris, lalu repopulate pasca render
+            # memasang gabungan → TABEL ≠ combo/state (desync senyap
+            # sampai refresh berikutnya).
+            self._repopulate_kategori_combo()
+            self._mark_dirty_or_refresh()
+            return
         i = self._cb_kategori.findData(norm)
         if i < 0 and norm is None:
             i = 0          # item 'Semua' (data None) — findData(None) -1

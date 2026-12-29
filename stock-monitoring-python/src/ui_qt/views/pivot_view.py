@@ -636,7 +636,18 @@ class PivotViewQt(QWidget):
     def _reset(self) -> None:
         self._ed_from.setText("-25")
         self._ed_to.setText("31")
+        # v3.23.62 — FIX B.3 (refresh ganda): checkbox 'Sembunyikan
+        # baris kosong' terhubung LANGSUNG ke _refresh (stateChanged).
+        # Dulu setChecked(True) TANPA blockSignals saat sebelumnya OFF
+        # memicu refresh PERTAMA dgn state setengah-reset (worker mulai
+        # compute), lalu _refresh() di akhir reset jalan LAGI (busy →
+        # antre _pending → flush pasca done → komputasi + render
+        # duplikat + flicker). Pola blockSignals-nya sama dgn deviasi
+        # _reset_filter tombol ★ Resto Highlight (v3.23.26): SATU
+        # _refresh() di akhir menjalankan semuanya sekali.
+        self._chk_empty.blockSignals(True)
         self._chk_empty.setChecked(True)
+        self._chk_empty.blockSignals(False)
         # v3.23.21 — basis growth kembali ke default (tanpa memicu
         # refresh ganda — _refresh() di bawah yang berjalan);
         # v3.23.23 — default combo kini 'tgl1' (index 1 — user).
@@ -644,6 +655,23 @@ class PivotViewQt(QWidget):
         self._cb_growth.setCurrentIndex(1)
         self._cb_growth.blockSignals(False)
         self._populate_filters()
+        # v3.23.62 — FIX B.2: _populate_filters sengaja MEMPERTAHANKAN
+        # seleksi Resto/Source yang masih valid (kontrak reload
+        # v3.23.46 "seleksi valid TIDAK dilepas saat reload" — itu
+        # perilaku YANG BENAR utk re-run pipeline / kategori manual,
+        # BUKAN utk tombol ✕ Reset Filter). Reset kini melepas keduanya
+        # EKSPLISIT kembali ke '(All)' (index 0). blockSignals wajib:
+        # kedua combo terhubung langsung ke _refresh
+        # (currentIndexChanged) — tanpa blok, perubahan index memicu
+        # refresh tambahan di tengah proses reset.
+        # (KATEGORI sudah dikembalikan ke default kontrak aplikasi oleh
+        # _populate_filters — gabungan → 'Deviasi' → Semua; MODE tampilan
+        # Resto/Tanggal sengaja TIDAK disentuh: preferensi tampilan,
+        # bukan filter data.)
+        for _cb in (self._cb_resto, self._cb_source):
+            _cb.blockSignals(True)
+            _cb.setCurrentIndex(0)
+            _cb.blockSignals(False)
         self._refresh()
 
     # ------------------------------------------------------------

@@ -930,14 +930,45 @@ def main() -> int:
         check("R3: broadcast kategori 'DEVIASI' diterima deviasi",
               ok_kat, f"sel={dev_gr._kategori_sel!r}")
         win.ctx.shared_kategori.set("Semua")
+        # v3.23.62 — KONTRAK DIPERBARUI (deep reset audit, perubahan
+        # yang DIMINTA — bukan pelemahan): 'Semua' dari tab lain =
+        # "lepas seleksi kategori" → deviasi menyelesaikan diri ke
+        # DEFAULT kontrak aplikasi (gabungan → 'Deviasi' → Semua,
+        # PERSIS rantai _repopulate_kategori_combo) SEBELUM refresh —
+        # tabel = baris default. Mekanisme lama (`_kategori_sel is
+        # None` + compute kategori-None = SEMUA baris) meninggalkan
+        # TABEL ≠ combo/state pasca repopulate (desync senyap; probe
+        # v32362: tabel 12 baris vs filter engine default 6). Asersi
+        # baru LEBIH KUAT: state == combo == default kontrak DAN tabel
+        # == hasil filter engine dgn kategori default (bukan sekadar
+        # "tidak kosong").
         ok_semua = wait_until(
-            lambda: dev_gr._kategori_sel is None, timeout=10.0)
+            lambda: (dev_gr._kategori_sel is not None
+                     and dev_gr._kategori_sel
+                     == dev_gr._cb_kategori.currentData()),
+            timeout=10.0)
         spin(120)
+        # tuntaskan render bila tertunda (tab tersembunyi → _dirty)
+        if getattr(dev_gr, "_dirty", False):
+            dev_gr._dirty = False
+            dev_gr._refresh()
+        wait_until(lambda: (not dev_gr._busy
+                            and not getattr(dev_gr, "_pending", False)),
+                   timeout=30.0)
+        spin(60)
         n_rows = dev_gr._table.model_().rowCount()
-        check("R4: broadcast 'Semua' → dinormalisasi None + tabel "
-              "TIDAK kosong (dulu 0 baris + combo basi)",
-              ok_semua and n_rows > 0,
-              f"sel={dev_gr._kategori_sel!r} rows={n_rows}")
+        try:
+            _fp_r4 = dev_gr.engine._filtered_pivot_st(
+                dev_gr._filter_state())
+            n_exp_r4 = len(_fp_r4)
+        except Exception:
+            n_exp_r4 = -1
+        check("R4: broadcast 'Semua' → seleksi diselesaikan ke DEFAULT "
+              "kontrak + tabel == engine-default (dulu 0 baris + combo "
+              "basi; v3.23.61 kebawah: tabel SEMUA baris ≠ combo)",
+              ok_semua and n_rows > 0 and n_rows == n_exp_r4,
+              f"sel={dev_gr._kategori_sel!r} rows={n_rows} "
+              f"engine_default={n_exp_r4}")
 
         # --- R5: sort TUNGGAL + klik pertama kolom baru = DESC -------
         # v3.23.25 — kontrak BARU: klik header NETRAL (tidak sort);

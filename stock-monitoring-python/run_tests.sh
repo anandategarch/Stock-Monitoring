@@ -325,6 +325,15 @@ echo "[test] menjalankan: $PY test_forecast_2205_v32359.py (murni pandas)"
 # Export; 42.15 multi-baris tgl sama dijumlahkan; resto beda tak cocok)
 echo "[test] menjalankan: $PY test_selisih_retur_it_ri_v32360.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_selisih_retur_it_ri_v32360.py || _rc=$?
+# v3.23.62 — suite DEEP RESET FILTER AUDIT & CROSS-TAB CONSISTENCY
+# (reset 10 tabel: Deviasi GR/PCS · Radar broadcast kategori 'Semua' +
+# normalisasi 'Semua'→None · Pivot Resto/Source '(All)'/tanggal/growth ·
+# Rekap IN MODE HITUNG bulan_ini + audit_df df_bulan_ini + default
+# kategori · Follow Up tanpa sentuh store · Nominal 3 sub-tab terisolasi
+# fast-path · Rincian PO; satu-refresh spy; reset saat worker jalan +
+# dataset baru; multi-kolom AND pasca reset; idempoten)
+echo "[test] menjalankan: $PY test_reset_filter_all_tabs_v32362.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_reset_filter_all_tabs_v32362.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

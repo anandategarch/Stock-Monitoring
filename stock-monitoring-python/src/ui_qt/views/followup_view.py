@@ -117,6 +117,20 @@ class FollowUpViewQt(QWidget):
         self._btn_clear.setObjectName("danger")
         self._btn_clear.clicked.connect(self._on_clear)
         row.addWidget(self._btn_clear)
+        # v3.23.62 — PEMERATAAN FITUR RESET (task C): tombol ✕ Reset
+        # Filter utk tab Follow Up (dulu hanya filter header ⧩ + _col_sel
+        # TANPA cara membersihkannya sekali klik). SEMANTIK KERAS: hanya
+        # melepas filter header + render ulang — TIDAK menyentuh
+        # FollowUpStore/followup.json/status centang ✓ (penghapusan data
+        # adalah tombol 'Kosongkan' — dua kontrak tetap terpisah).
+        self._btn_reset_filter = QPushButton("✕ Reset Filter")
+        self._btn_reset_filter.setToolTip(
+            "Bersihkan seluruh filter header ⧩ (semua kolom) dan "
+            "tampilkan kembali SELURUH baris follow up.\n"
+            "TIDAK menghapus data follow up, status centang ✓, atau "
+            "isi followup.json — utk itu ada tombol 'Kosongkan'.")
+        self._btn_reset_filter.clicked.connect(self._reset_filter)
+        row.addWidget(self._btn_reset_filter)
         row.addWidget(make_column_menu_button(lambda: self._table))
         # v3.23.25 — tombol urut EKSPLISIT (klik header JANGAN sort)
         # + tombol cari (konsistensi SEMUA tab — dulu hanya Deviasi/Radar).
@@ -417,6 +431,19 @@ class FollowUpViewQt(QWidget):
 
     def _on_header_filter(self, col: str, values) -> None:
         self._col_sel[col] = values
+        self._refresh()
+
+    def _reset_filter(self) -> None:
+        """v3.23.62 — RESET FILTER header ⧩ Follow Up (pemerataan task C).
+
+        Bersihkan SELURUH ``_col_sel`` + render ulang SATU kali → data
+        Follow Up kembali ditampilkan keseluruhan (label jumlah baris
+        'N tampil … total M baris' kembali N == M). Follow Up
+        dirender SINKRON dari store (tanpa worker compute) — satu
+        panggilan _refresh cukup, tanpa mekanisme _busy/_pending.
+        Data/store/followup.json/centang ✓ TIDAK tersentuh (hanya
+        lapisan filter tampilan)."""
+        self._col_sel = {}
         self._refresh()
 
     def _hf_values(self, col: str) -> list | None:
