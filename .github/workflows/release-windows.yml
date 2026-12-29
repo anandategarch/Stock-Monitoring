@@ -176,6 +176,7 @@ jobs:
             test_keterangan_selisih_v32358.py \
             test_forecast_2205_v32359.py \
             test_selisih_retur_it_ri_v32360.py \
+            test_reset_filter_all_tabs_v32362.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -695,6 +696,29 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           .venv/bin/python -u test_selisih_retur_it_ri_v32360.py
+
+      # v3.23.62 — GERBANGKAN test_reset_filter_all_tabs_v32362.py (pola
+      # FIX-F v3.23.36: fitur/fix baru WAJIB teruji tiap push): DEEP
+      # RESET FILTER AUDIT & CROSS-TAB CONSISTENCY — reset 10 tabel
+      # (Deviasi GR/PCS · Radar · Pivot · Rekap Selisih IN ×2 mode awal ·
+      # Follow Up · Nominal t1/t2/t3 · Rincian PO); Radar broadcast
+      # kategori 'Semua' + normalisasi 'Semua'→None (dulu tabel radar 0
+      # baris tiap tab lain reset + desync antar-tab); Pivot reset
+      # Resto/Source '(All)' + tanggal −25..31 + hide-empty + growth
+      # tgl1; Rekap IN reset MODE HITUNG bulan_ini + audit_df
+      # df_bulan_ini + default kategori; SATU komputasi efektif per
+      # reset (spy counter FunctionWorker; kondisi checkbox awal ON dan
+      # OFF); reset saat worker berjalan (last-request-wins) + saat
+      # dataset baru dimuat; multi-kolom AND pasca reset via popup
+      # nyata; reset berulang idempoten; data Follow Up + followup.json
+      # + centang ✓ tak terhapus; combo UI ↔ state internal konsisten.
+      - name: 'Tes Reset Filter Semua Tab v3.23.62 (deep reset audit: 10 tabel + sinkron kategori antar-tab + satu-refresh + reset saat worker jalan/dataset baru + multi-kolom AND + idempoten + Follow Up utuh; offscreen)'
+        timeout-minutes: 12
+        env:
+          PYTHONUNBUFFERED: "1"
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          .venv/bin/python -u test_reset_filter_all_tabs_v32362.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

@@ -417,10 +417,22 @@ class AnomaliRadarViewQt(QWidget):
             # dari tab deviasi; exception ditelan suppress listener →
             # filter kategori radar TIDAK ikut berubah (link 2-arah
             # v3.18.6 mati satu arah) sejak era v3.21 tanpa terdeteksi.
+            # v3.23.62 — FIX B.1 (deep reset audit): normalisasi
+            # 'Semua' → None (mirror deviasi _on_shared_kategori_changed
+            # v3.23.5 2-a#1). Dulu string 'Semua' dari broadcast tab
+            # lain (memilih 'Semua' / ✕ Reset Filter) disimpan MENTAH ke
+            # _kategori_sel → _apply_filters/_hf_values memfilter
+            # exact-match 'SEMUA' = 0 baris (tabel radar KOSONG tiap
+            # tab lain reset) + combo tak pernah menunjuk 'Semua'
+            # (item 'Semua' ber-data None; findData('Semua') = -1) —
+            # tampilan ≠ state sebenarnya.
             val = self.ctx.shared_kategori.value
-            if val != self._kategori_sel:
-                self._kategori_sel = val
-                i = self._cb_kategori.findData(val)
+            norm = None if (not val or val == "Semua") else val
+            if norm != self._kategori_sel:
+                self._kategori_sel = norm
+                i = self._cb_kategori.findData(norm)
+                if i < 0 and norm is None:
+                    i = 0          # item 'Semua' (data None) — parity deviasi
                 if i >= 0:
                     self._cb_kategori.blockSignals(True)
                     self._cb_kategori.setCurrentIndex(i)
@@ -531,6 +543,21 @@ class AnomaliRadarViewQt(QWidget):
         self._col_sel = {}
         self._kategori_sel = None
         self._populate_kategori()
+        # v3.23.62 — FIX B.1 (deep reset audit): RESET Radar kini ikut
+        # men-broadcast kategori 'Semua' ke shared state (mirror deviasi
+        # _reset_filter v3.23.5 2-a#8). Dulu reset hanya membersihkan
+        # state LOKAL (_col_sel/_kategori_sel) → Deviasi GR/PCS tetap
+        # memakai kategori lama = desync antar-tab setelah reset Radar.
+        # Normalisasi 'Semua'→None di _on_shared_changed membuat
+        # broadcast ini kembali ke view ini sebagai no-op (norm None ==
+        # _kategori_sel None → early-return) — TANPA refresh ganda /
+        # event loop sinkronisasi dua arah; set() sendiri sudah
+        # same-value-guard (tidak men-broadcast bila shared memang
+        # sudah 'Semua').
+        try:
+            self.ctx.shared_kategori.set("Semua")
+        except Exception:
+            pass
         self._apply_filters()
 
     # ------------------------------------------------------------

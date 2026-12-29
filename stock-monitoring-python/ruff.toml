@@ -320,3 +320,9 @@
 # + guard import harness Qt utk melaporkan FAIL dgn detail) menangkap
 # Exception lebar; guard senyap best-effort.
 "test_selisih_retur_it_ri_v32360.py" = ["BLE001", "S110"]
+
+# test_reset_filter_all_tabs_v32362.py (regresi DEEP RESET FILTER AUDIT
+# v3.23.62) — gaya sama dengan suite UI lain: harness defensif
+# melaporkan cek FAIL dgn detail; guard best-effort (bootstrap glvnd /
+# cleanup worker & window) senyap.
+"test_reset_filter_all_tabs_v32362.py" = ["BLE001", "S110"]

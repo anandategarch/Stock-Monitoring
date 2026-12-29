@@ -198,6 +198,19 @@ class NominalViewQt(QWidget):
         btn_kat_reset = QPushButton("✕ Reset Kategori")
         btn_kat_reset.clicked.connect(self._reset_kategori)
         r1.addWidget(btn_kat_reset)
+        # v3.23.62 — PEMERATAAN FITUR RESET (task C): tombol ✕ Reset
+        # Filter PER SUB-TAB. Per Resto: membersihkan HANYA filter
+        # header ⧩ tabel Per Resto (_col_sel1) — kategori (combo +
+        # tombol Reset Kategori) adalah filter TERPISAH yang tetap
+        # berfungsi. _refresh() memakai FAST-PATH v3.23.40 (sig input
+        # engine tak berubah → hanya _prepare_rows di-render ulang,
+        # engine TIDAK dihitung ulang).
+        self._btn_reset1 = QPushButton("✕ Reset Filter")
+        self._btn_reset1.setToolTip(
+            "Bersihkan seluruh filter header ⧩ tabel Per Resto "
+            "(kategori tidak disentuh — pakai ✕ Reset Kategori).")
+        self._btn_reset1.clicked.connect(self._reset_filter1)
+        r1.addWidget(self._btn_reset1)
         r1.addStretch(1)
         r1.addWidget(make_column_menu_button(lambda: self._tbl1))
         btn1 = QPushButton("↔ Auto-Fit")
@@ -247,6 +260,15 @@ class NominalViewQt(QWidget):
         # v3.23.7 — task §3: toolbar kecil utk tabel tanpa-harga
         # (menu Kolom + Auto-Fit — konsisten dgn kartu Per Resto).
         r2 = FlowLayout()
+        # v3.23.62 — ✕ Reset Filter sub-tab Tanpa Harga: bersihkan
+        # HANYA _col_sel2 lalu re-render LOKAL dari snapshot _noharga_df
+        # (parity jalur _on_hf2 — TANPA worker / TANPA menghitung ulang
+        # engine; sub-tab lain tidak dirender ulang).
+        self._btn_reset2 = QPushButton("✕ Reset Filter")
+        self._btn_reset2.setToolTip(
+            "Bersihkan seluruh filter header ⧩ tabel Tanpa Harga.")
+        self._btn_reset2.clicked.connect(self._reset_filter2)
+        r2.addWidget(self._btn_reset2)
         r2.addStretch(1)
         r2.addWidget(make_column_menu_button(lambda: self._tbl2))
         btn2 = QPushButton("↔ Auto-Fit")
@@ -285,6 +307,15 @@ class NominalViewQt(QWidget):
         self._kpi_minus.setWordWrap(True)
         cl3.addWidget(self._kpi_minus)
         r3 = FlowLayout()
+        # v3.23.62 — ✕ Reset Filter sub-tab Saldo Sistem Minus:
+        # bersihkan HANYA _col_sel3 lalu re-render LOKAL dari payload
+        # minus tersimpan (parity jalur _on_hf3 — TANPA worker).
+        self._btn_reset3 = QPushButton("✕ Reset Filter")
+        self._btn_reset3.setToolTip(
+            "Bersihkan seluruh filter header ⧩ tabel Saldo Sistem "
+            "Minus.")
+        self._btn_reset3.clicked.connect(self._reset_filter3)
+        r3.addWidget(self._btn_reset3)
         r3.addStretch(1)
         r3.addWidget(make_column_menu_button(lambda: self._tbl3))
         btn3 = QPushButton("↔ Auto-Fit")
@@ -773,6 +804,44 @@ class NominalViewQt(QWidget):
     def _on_hf1(self, col: str, values) -> None:
         self._col_sel1[col] = values
         self._refresh()
+
+    def _reset_filter1(self) -> None:
+        """v3.23.62 — RESET FILTER ⧩ sub-tab Per Resto (pemerataan C).
+
+        Membersihkan HANYA ``_col_sel1`` (filter header tabel Per
+        Resto); ``_col_sel2``/``_col_sel3`` sub-tab lain TIDAK
+        tersentuh. Satu ``_refresh()`` — fast-path v3.23.40 membuat
+        sig input engine identik (H/kategori/mode/identitas dataset
+        tak berubah) → worker menjalankan ulang HANYA _prepare_rows
+        dari ``result_raw`` cache: TIDAK ada penghitungan engine
+        ulang (agregasi 300k-900k baris) demi sekadar melepas
+        filter. Guard _busy/_pending/_gen jalur penuh tetap berlaku
+        (reset saat worker jalan → antre _pending, flush di done())."""
+        self._col_sel1 = {}
+        self._refresh()
+
+    def _reset_filter2(self) -> None:
+        """v3.23.62 — RESET FILTER ⧩ sub-tab Tanpa Harga (pemerataan C).
+
+        Membersihkan HANYA ``_col_sel2`` lalu re-render LOKAL dari
+        snapshot ``_eng._noharga_df`` — jalur PERSIS ``_on_hf2``:
+        TANPA worker, TANPA menghitung ulang engine, sub-tab lain
+        tak dirender ulang. Data sumber & hasil perhitungan engine
+        tak tersentuh."""
+        self._col_sel2 = {}
+        eng = getattr(self, "_eng", None)
+        self._render_noharga(
+            getattr(eng, "_noharga_df", None) if eng is not None
+            else None)
+
+    def _reset_filter3(self) -> None:
+        """v3.23.62 — RESET FILTER ⧩ sub-tab Saldo Sistem Minus.
+
+        Membersihkan HANYA ``_col_sel3`` lalu re-render LOKAL dari
+        payload minus terakhir (``_last_minus``) — jalur PERSIS
+        ``_on_hf3``: TANPA worker, TANPA menghitung ulang engine."""
+        self._col_sel3 = {}
+        self._render_minus(getattr(self, "_last_minus", {"items": []}))
 
     def _on_hf2(self, col: str, values) -> None:
         self._col_sel2[col] = values

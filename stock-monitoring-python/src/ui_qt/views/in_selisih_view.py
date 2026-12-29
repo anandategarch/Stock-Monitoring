@@ -541,10 +541,41 @@ class InSelisihViewQt(QWidget):
         return out
 
     def _reset(self) -> None:
+        # v3.23.62 — FIX B.4 (deep reset audit): reset kini MENCERMINKAN
+        # penuh mekanisme reset load_data (parity Tk _reset_filter_states
+        # + _apply_audit_mode + _apply_default_kategori), bukan hanya
+        # rentang tanggal:
+        #  - MODE HITUNG kembali ke 'bulan_ini' (dulu reset membiarkan
+        #    '📆 Lalu + Ini' aktif → rentang 1..N di-render dgn varian
+        #    audit bulan-lalu+ini ≠ kondisi default; combo juga tak
+        #    sinkron dgn audit_df yang dipakai engine);
+        #  - audit_df kembali df_bulan_ini + cache base diinvalidasi
+        #    (identitas cache _cached_base_audit berganti varian);
+        #  - filter header kembali BERSIH lalu KATEGORI dipasang ke
+        #    default rekap-deviasi (kontrak aplikasi _apply_default_
+        #    kategori — sama dgn load_data; dulu _col_sel={} MENGHAPUS
+        #    default kategori → hasil reset ≠ hasil muat awal);
+        #  - checkbox 'Hanya Selisih ≠ 0' kembali ON.
+        # Mode tampilan Tabel/Analisa sengaja TIDAK disentuh (preferensi
+        # tampilan, bukan filter data).
         self._col_sel = {}
+        self._mode_hitung = "bulan_ini"
+        self._cb_hitung.blockSignals(True)
+        self._cb_hitung.setCurrentIndex(0)
+        self._cb_hitung.blockSignals(False)
+        self._apply_audit_mode()        # audit_df → df_bulan_ini + reset cache
+        self._apply_default_kategori()  # default KATEGORI rekap-deviasi
         self._ed_from.setText("1")
         self._ed_to.setText(str(getattr(self, "_month_len", 31)))
+        # v3.23.62 — FIX B.3 (refresh ganda): checkbox terhubung LANGSUNG
+        # ke _refresh (stateChanged); setChecked(True) saat sebelumnya
+        # OFF memicu refresh pertama dgn state setengah-reset, lalu
+        # _refresh() di akhir jalan lagi (worker duplikat lewat antrean
+        # _pending). blockSignals selama reset; SATU _refresh di akhir
+        # menjalankan semuanya (pola deviasi _reset_filter v3.23.26).
+        self._chk.blockSignals(True)
         self._chk.setChecked(True)
+        self._chk.blockSignals(False)
         self._refresh()
 
     # ------------------------------------------------------------
