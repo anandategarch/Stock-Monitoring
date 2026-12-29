@@ -326,3 +326,9 @@
 # melaporkan cek FAIL dgn detail; guard best-effort (bootstrap glvnd /
 # cleanup worker & window) senyap.
 "test_reset_filter_all_tabs_v32362.py" = ["BLE001", "S110"]
+
+# test_popup_grouped_header_radar_v32363.py (regresi GROUPED HEADER
+# POPUP + RADAR NO-TOOLTIP v3.23.63) — gaya sama dengan suite UI lain:
+# harness defensif melaporkan cek FAIL dgn detail; guard best-effort
+# (bootstrap glvnd / screenshot / cleanup) senyap.
+"test_popup_grouped_header_radar_v32363.py" = ["BLE001", "S110"]

@@ -334,6 +334,13 @@ QT_QPA_PLATFORM=offscreen "$PY" test_selisih_retur_it_ri_v32360.py || _rc=$?
 # dataset baru; multi-kolom AND pasca reset; idempoten)
 echo "[test] menjalankan: $PY test_reset_filter_all_tabs_v32362.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_reset_filter_all_tabs_v32362.py || _rc=$?
+# v3.23.63 — suite GROUPED HEADER POPUP COM/ACR + RADAR NO-TOOLTIP
+# (induk COM membentang COM+Avg COM · ACR membentang ACR+Avg ACR;
+# 12 kolom data utuh; parity popup df == build_popup_rows murni;
+# Avg hanya baris H; resize/scroll/zoom; radar: QHelpEvent nyata →
+# QToolTip kosong, footer tanpa hover, fungsi interaksi tetap)
+echo "[test] menjalankan: $PY test_popup_grouped_header_radar_v32363.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_popup_grouped_header_radar_v32363.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi

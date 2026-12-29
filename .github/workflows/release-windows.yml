@@ -177,6 +177,7 @@ jobs:
             test_forecast_2205_v32359.py \
             test_selisih_retur_it_ri_v32360.py \
             test_reset_filter_all_tabs_v32362.py \
+            test_popup_grouped_header_radar_v32363.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -719,6 +720,27 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           .venv/bin/python -u test_reset_filter_all_tabs_v32362.py
+
+      # v3.23.63 — GERBANGKAN test_popup_grouped_header_radar_v32363.py
+      # (pola FIX-F v3.23.36: fitur/fix baru WAJIB teruji tiap push):
+      # UI: (1) POPUP DETAIL DEVIASI GR/PCS — header DUA TINGKAT
+      # _PopupGroupedHeader: induk COM membentang [COM, Avg COM], ACR
+      # membentang [ACR, Avg ACR] — kolom data TETAP 12, nilai harian &
+      # rata-rata tetap sel terpisah, engine build_popup_rows /
+      # _com_acr_avg TIDAK tersentuh (parity popup df == engine murni
+      # terkunci); span sinkron resize/scroll/zoom; anak kontigu sesuai
+      # mockup; (2) RADAR ANOMALI tanpa tooltip: judul/viewport/header
+      # kosong + QHelpEvent nyata → QToolTip kosong + footer tanpa
+      # 'hover' + install_iid_tooltip dibongkar dari modul radar;
+      # double-click/context menu/kategori/⧩/FollowUp ✓/warna/heatmap
+      # tetap utuh; screenshot + verifikasi pixel deterministik.
+      - name: 'Tes Grouped Header Popup + Radar No-Tooltip v3.23.63 (COM induk COM+Avg COM · ACR induk ACR+Avg ACR · 12 kolom utuh · engine utuh · radar tanpa tooltip: QHelpEvent → kosong; offscreen)'
+        timeout-minutes: 12
+        env:
+          PYTHONUNBUFFERED: "1"
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          .venv/bin/python -u test_popup_grouped_header_radar_v32363.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15

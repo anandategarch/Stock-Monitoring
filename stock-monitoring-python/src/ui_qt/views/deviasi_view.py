@@ -30,13 +30,15 @@ from collections.abc import Callable
 from typing import ClassVar
 
 import pandas as pd
-from PySide6.QtCore import QObject, Qt
+from PySide6.QtCore import QObject, QRect, Qt
+from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
     QDoubleSpinBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -60,7 +62,15 @@ from src.business.nominal_common import dev_lalu_qty_map
 
 from ..models import StockDataFrameModel
 from ..shared import fmt_id
-from ..theme import HIGHLIGHT_BG, NEG_FG, ZERO_FG
+from ..theme import (
+    C_BORDER,
+    C_HEADER,
+    HIGHLIGHT_BG,
+    NEG_FG,
+    UI_FONT_PX,
+    ZERO_FG,
+    current_font_px,
+)
 from ..widgets import (
     Card,
     DataTable,
@@ -68,6 +78,7 @@ from ..widgets import (
     FlowLayout,
     TableFullscreenHost,
     WLabel,
+    _header_font,
     icon_header,
     make_find_button,
     make_sort_menu_button,
@@ -227,6 +238,176 @@ class DeviasiEngine:
 # ============================================================
 # Popup detail deviasi (Qt) — data dari build_popup_rows (murni)
 # ============================================================
+class _PopupGroupedHeader(QHeaderView):
+    """v3.23.63 — header DUA TINGKAT khusus popup Detail Deviasi
+    (GR & PCS — dialog SHARED `win._dev_popup`, berlaku otomatis utk
+    SEMUA entry point: Deviasi GR/PCS · Nominal · Follow Up · Radar).
+
+    Permintaan user: kelompokkan Avg COM di bawah COM dan Avg ACR di
+    bawah ACR via grouped/multi-level header TANPA menambah kolom
+    data dan TANPA menggabungkan nilai (harian & rata-rata tetap sel
+    terpisah):
+
+        |      COM       |      |      ACR       |      |
+        | COM  | Avg COM | ACR  | Avg ACR        |  ← tingkat ATAS (induk)
+
+    - Tingkat atas: label induk 'COM' membentang seksi [COM, Avg
+      COM]; 'ACR' membentang [ACR, Avg ACR].
+    - Tingkat bawah: label anak per kolom (label lama utuh).
+    - Kolom di luar grup: label satu-tingkat vertikal-center (paritas
+      seksi QSS lama).
+
+    Pendekatan: QHeaderView custom YANG MELUKIS SENDIRI seluruh
+    seksi (paintEvent penuh) — komponen KHUSUS popup, dipasang di
+    DeviasiDetailDialog saja; DataTable global, FilterHeader ⧩,
+      indikator sort, dan header tabel lain TIDAK tersentuh (popup
+      memang tanpa funnel/sort — klik netral).
+
+    Sinkron otomatis (by design QHeaderView = bagian dari QTableView):
+    - Horizontal scroll: koordinat seksi = sectionViewportPosition
+      (koordinat VIEWPORT) → span grup ikut bergeser saat scroll.
+    - Resize kolom (drag tepi / auto-fit / dialog resize): geometri
+      dibaca ulang tiap paint.
+    - Zoom/DPI: tinggi tiap tingkat + padding font diskalakan
+      current_font_px (re-eval tiap paint — setFixedHeight sama-nilai
+      = no-op, tak ada loop repaint).
+    - Kolom anak disembunyikan auto-fit (narrow_hide popup hanya
+      'Nomor'/'Nomor PO'): span menyesuaikan anak yang TAMPAK; kedua
+      anak hidden → grup tidak dilukis.
+    """
+
+    # (label induk, (kolom anak…)) — urutan kolom data TIDAK berubah.
+    _GROUPS: ClassVar[tuple[tuple[str, tuple[str, ...]], ...]] = (
+        ("COM", ("COM", "Avg COM")),
+        ("ACR", ("ACR", "Avg ACR")),
+    )
+
+    def __init__(self, table) -> None:
+        super().__init__(Qt.Orientation.Horizontal, table)
+        self._table = table
+        self.setSectionsMovable(False)
+        # popup tanpa sort/funnel — klik header netral total
+        self.setSectionsClickable(False)
+        self.setSortIndicatorShown(False)
+        self.setStretchLastSection(True)
+        self.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+
+    # ------------------------------------------------------------
+    # Geometri (dipakai paint + regression test v3.23.63)
+    # ------------------------------------------------------------
+    def _band_px(self) -> int:
+        """Tinggi SATU tingkat header (px, skala zoom font)."""
+        fm = QFontMetrics(_header_font())
+        k = current_font_px() / UI_FONT_PX
+        return max(22, round(fm.height() + 10 * k))
+
+    def _col_names(self) -> list[str]:
+        m = self.model()
+        if m is None:
+            return []
+        return [str(m.headerData(i, Qt.Orientation.Horizontal,
+                                 Qt.ItemDataRole.DisplayRole) or "")
+                for i in range(self.count())]
+
+    def group_span(self, name: str) -> tuple[int, int, int] | None:
+        """(x1, x2, tinggi_band) span induk ``name`` di koordinat VIEWPORT.
+
+        None bila grup tidak ada / seluruh anak tersembunyi. Koordinat
+        viewport → otomatis ikut scroll horizontal."""
+        kids = next((k for _p, k in self._GROUPS if _p == name), None)
+        if kids is None:
+            return None
+        first = last = -1
+        for i, cname in enumerate(self._col_names()):
+            if cname in kids and not self.isSectionHidden(i):
+                if first < 0:
+                    first = i
+                last = i
+        if first < 0:
+            return None
+        x1 = self.sectionViewportPosition(first)
+        x2 = (self.sectionViewportPosition(last)
+              + self.sectionSize(last))
+        return (x1, x2, self._band_px())
+
+    # ------------------------------------------------------------
+    # Painting
+    # ------------------------------------------------------------
+    def paintEvent(self, _event) -> None:
+        band = self._band_px()
+        # v3.23.63 — tinggi header mengikuti zoom font; set nilai sama
+        # = no-op (stabil, tanpa loop repaint).
+        if self.height() != band * 2:
+            self.setFixedHeight(band * 2)
+        painter = QPainter(self.viewport())
+        painter.setClipRect(self.viewport().rect())
+        f = _header_font()
+        painter.setFont(f)
+        fm = QFontMetrics(f)
+        k = current_font_px() / UI_FONT_PX
+        pad = max(4, round(8 * k))
+        h = self.height()
+        border = QPen(QColor(C_BORDER))
+        border.setWidth(1)
+        names = self._col_names()
+
+        def _draw(text: str, rect: QRect, align) -> None:
+            if rect.width() <= 2 * pad:
+                return
+            avail = rect.width() - 2 * pad
+            txt = fm.elidedText(
+                text, Qt.TextElideMode.ElideRight, max(8, avail))
+            painter.drawText(rect.adjusted(pad, 0, -pad, 0),
+                              int(align), txt)
+
+        # 1) tiap seksi: bg + border + label (anak grup → band bawah)
+        for i, name in enumerate(names):
+            if self.isSectionHidden(i):
+                continue
+            x = self.sectionViewportPosition(i)
+            w = self.sectionSize(i)
+            rect = QRect(x, 0, w, h)
+            painter.fillRect(rect, QColor("#f8fafc"))
+            painter.setPen(border)
+            painter.drawLine(rect.topRight(), rect.bottomRight())
+            painter.drawLine(rect.bottomLeft(), rect.bottomRight())
+            painter.setPen(QColor(C_HEADER))
+            in_group = any(name in kids for _p, kids in self._GROUPS)
+            if in_group:
+                child = QRect(x, band, w, h - band)
+                _draw(name, child,
+                      Qt.AlignmentFlag.AlignLeft
+                      | Qt.AlignmentFlag.AlignVCenter)
+            else:
+                _draw(name, rect,
+                      Qt.AlignmentFlag.AlignLeft
+                      | Qt.AlignmentFlag.AlignVCenter)
+
+        # 2) tingkat ATAS: label induk + garis pemisah tingkat + border
+        #    bawah span (dilukis SETELAH seksi supaya span menimpa bg
+        #    anak dengan rapi; teks induk center).
+        for parent, kids in self._GROUPS:
+            first = last = -1
+            for i, cname in enumerate(names):
+                if cname in kids and not self.isSectionHidden(i):
+                    if first < 0:
+                        first = i
+                    last = i
+            if first < 0:
+                continue
+            x1 = self.sectionViewportPosition(first)
+            x2 = (self.sectionViewportPosition(last)
+                  + self.sectionSize(last))
+            span = QRect(x1, 0, x2 - x1, band)
+            painter.setPen(QColor(C_HEADER))
+            _draw(parent, span,
+                  Qt.AlignmentFlag.AlignHCenter
+                  | Qt.AlignmentFlag.AlignVCenter)
+            # garis pemisah tingkat atas↔bawah + penutup span
+            painter.setPen(border)
+            painter.drawLine(span.bottomLeft(), span.bottomRight())
+
+
 class DeviasiDetailDialog(QDialog):
     """Popup detail pasangan per Tanggal (parity DeviasiPopup Tk).
 
@@ -235,9 +416,18 @@ class DeviasiDetailDialog(QDialog):
     - Baris H amber; ⚑ tanggal shift (mark_tgl) amber kuat.
     """
 
-    _POPUP_COLS: ClassVar[list[str]] = ["Tanggal", "SO", "Saldo Akhir", "Deviasi", "COM",
-                   "ACR", "Avg COM", "Avg ACR", "IN", "Barang Masuk",
-                   "Nomor", "Nomor PO"]
+    # v3.23.63 — URUTAN GRUP KONTIGU (grouped header): anak COM &
+    # Avg COM bersebelahan, lalu ACR & Avg ACR — sesuai mockup user
+    # (| COM | | ACR | | / | COM | Avg COM | ACR | Avg ACR |).
+    # Jumlah kolom TETAP 12; kolom lain posisinya tetap (Tanggal · SO ·
+    # Saldo Akhir · Deviasi di depan; IN · Barang Masuk · Nomor · Nomor
+    # PO di belakang) — hanya intra-grup ACR↔Avg COM yang bertukar
+    # tempat agar tiap induk membentang dua anak YANG BERSEBELAHAN.
+    # Engine build_popup_rows TIDAK disentuh (reorder hanya lapisan
+    # display df[_POPUP_COLS]).
+    _POPUP_COLS: ClassVar[list[str]] = [
+        "Tanggal", "SO", "Saldo Akhir", "Deviasi", "COM", "Avg COM",
+        "ACR", "Avg ACR", "IN", "Barang Masuk", "Nomor", "Nomor PO"]
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -256,6 +446,16 @@ class DeviasiDetailDialog(QDialog):
         self._cek_card.hide()
         from ..widgets import DataTable as _DT
         self._table = _DT()
+        # v3.23.63 — GROUPED HEADER COM/ACR (permintaan user: kelompokkan
+        # Avg COM di bawah COM, Avg ACR di bawah ACR — tanpa menambah
+        # kolom data & tanpa menggabungkan nilai): header khusus popup
+        # dipasang menggantikan FilterHeader bawaan DataTable (popup
+        # memang TANPA funnel ⧩ & sort — FilterHeader idle; tabel lain
+        # di seluruh aplikasi tidak tersentuh). QTableView.setHorizontal-
+        # Header mengambil ownership header baru + membuang header lama
+        # (Qt) — tanpa deleteLater manual (double-free RuntimeError).
+        self._gheader = _PopupGroupedHeader(self._table)
+        self._table.setHorizontalHeader(self._gheader)
         lay.addWidget(self._table, 1)
         foot = QHBoxLayout()
         self._foot = QLabel("")

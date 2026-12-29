@@ -46,7 +46,6 @@ from ..widgets import (
     TableFullscreenHost,
     WLabel,
     icon_header,
-    install_iid_tooltip,
     make_busy_indicator,
     make_column_menu_button,
     make_find_button,
@@ -170,11 +169,7 @@ class AnomaliRadarViewQt(QWidget):
         card = Card()
         cl = card._lay
         cl.addWidget(icon_header(
-            "Radar Anomali — Shift Deviasi", "radar",
-            tooltip="Deteksi pergeseran level deviasi (≥2 hari di level "
-                    "baru, lompatan mendadak ≥50% Δ, masih aktif di H, "
-                    "aman ≥×2 baseline & Δ≥5; ramp bertahap < 50% Δ "
-                    "dilewati)"))
+            "Radar Anomali — Shift Deviasi", "radar"))
         desc = WLabel(
             "Baris = pasangan (barang × resto) yang deviasinya bergeser "
             "ke level baru dan masih aktif di tanggal H. Rasio = level "
@@ -728,13 +723,16 @@ class AnomaliRadarViewQt(QWidget):
                            "Tanggal Kejadian"])
         self._footer.setText(
             f"{len(rows)} anomali · dobel-klik baris = detail pasangan "
-            "(⚑ tanggal kejadian ditandai) · hover = bukti lengkap")
+            "(⚑ tanggal kejadian ditandai)")
         self._rows_shown = rows
-        # tooltip bukti lengkap per baris (parity CellTooltip v3.18.3)
-        tip_of = {iid: str(r.get("tip", ""))
-                  for iid, r in row_of_iid.items()}
-        install_iid_tooltip(
-            self._table, lambda iid: tip_of.get(iid, ""))
+        # v3.23.63 — tooltip hover baris DIHAPUS dari Radar atas permintaan
+        # user ("hapus tooltip/hover information yang muncul ketika mouse
+        # diarahkan ke elemen Radar") — dulu memasang bukti lengkap per
+        # baris via install_iid_tooltip (mapping tip_of + event filter
+        # viewport). Mekanisme pemasangan & mapping dibongkar TOTAL;
+        # key 'tip' engine tetap dihitung (tidak menyentuh engine
+        # deteksi) tapi tidak lagi ditampilkan di tab ini. Tab lain
+        # (⧩ Config memakai install_iid_tooltip) tidak tersentuh.
 
     # ------------------------------------------------------------
     def _on_context_menu(self, pos) -> None:
