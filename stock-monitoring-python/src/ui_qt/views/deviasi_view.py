@@ -1336,7 +1336,12 @@ class DeviasiViewQt(QWidget):
         self._aktif_sel = None
         self._cek_sel = None
         self._col_sel = {}
-        self._repopulate_kategori_combo()
+        # v3.23.64 — force_default: muat data baru menyelesaikan kategori
+        # None ke DEFAULT kontrak (B.1b) — bukan mempertahankan 'Semua'
+        # eksplisit pra-re-run (restore_filter_state di bawah tetap bisa
+        # memasang kategori tersimpan; snapshot kategori None = ambigu
+        # dgn belum-diselokan → default — parity Tk restore).
+        self._repopulate_kategori_combo(force_default=True)
         self._sync_controls()
         # v3.23.29 — pulihkan filter pra-load (no-op saat load pertama:
         # state default semua-None; ★ kini konsisten ikut snapshot)
@@ -1890,12 +1895,29 @@ class DeviasiViewQt(QWidget):
             self.engine.tanggal_h = self._shared_h.h
             self._refresh()
 
-    def _repopulate_kategori_combo(self) -> None:
+    def _repopulate_kategori_combo(self, force_default: bool = False) -> None:
         """AUDIT FIX: values dibangun dari DATA (difilter satuan mode —
         parity Tk _repopulate_kategori_combo), BUKAN dari
         engine._kategori_lookup (lookup hanya terisi di jalur compute —
         pasca cache-HIT saudara (GR↔PCS berbagi SharedPivotCache)
-        lookup TETAP kosong → combo PCS dulu hanya 'Semua')."""
+        lookup TETAP kosong → combo PCS dulu hanya 'Semua').
+
+        v3.23.64 — DEEP AUDIT FIX (bug-B focus_pair): kontrak resolusi
+        kategori kini DUA moda:
+        * ``force_default=True`` (✕ Reset Filter · load_data ·
+          broadcast 'Semua' antar-tab) — perilaku v3.23.62 B.1b utuh:
+          ``_kategori_sel`` None diselesaikan ke DEFAULT kontrak
+          (gabungan → 'Deviasi' → Semua).
+        * ``force_default=False`` (default) — bila ``_kategori_sel``
+          None DAN combo LAGI menunjuk item 'Semua' (idx-0, data None)
+          = pilihan EKSPLISIT user / deep-link focus_pair (parity Tk:
+          "pasangan TERLIHAT, apapun kategorinya") → 'Semua'
+          DIPERTAHANKAN (combo + state None + compute tanpa filter
+          kategori = TIGA-nya konsisten; tanpa flip senyap ke
+          gabungan yang membuat tabel ≠ combo/state — probe v32364:
+          tabel 30 baris vs filter engine 20). Pemanggil pasca-render
+          (_render_rows) memakai moda ini — deep-link tetap stabil
+          lintas refresh berikutnya."""
         from src.pipeline.helpers import (
             KATEGORI_BLANK_LABEL,
             KATEGORI_DEFAULT_LABEL,
@@ -1940,6 +1962,15 @@ class DeviasiViewQt(QWidget):
             self._kat_cache_mode = self.satuan_mode
             self._kat_cache_vals = (kategori_vals, has_default)
         self._cb_kategori.blockSignals(True)
+        # v3.23.64 — baca pilihan 'Semua' eksplisit SEBELUM clear()
+        # (setelah clear() currentData tidak valid): state None + combo
+        # menunjuk item idx-0 'Semua' (data None) = pilihan SAH user /
+        # deep-link — JANGAN di-flip ke default (lihat docstring).
+        _keep_semua = (not force_default
+                       and self._kategori_sel is None
+                       and self._cb_kategori.count() > 0
+                       and self._cb_kategori.currentIndex() == 0
+                       and self._cb_kategori.itemData(0) is None)
         self._cb_kategori.clear()
         self._cb_kategori.addItem("Semua", None)
         if has_default:
@@ -1959,14 +1990,18 @@ class DeviasiViewQt(QWidget):
                 i_dev = i
                 break
         sel = i_def if i_def >= 0 else (max(i_dev, 0))
-        if self._kategori_sel is not None:
+        if _keep_semua:
+            sel = 0          # pertahankan 'Semua' eksplisit (data None)
+        elif self._kategori_sel is not None:
             i = self._cb_kategori.findData(self._kategori_sel)
             if i >= 0:
                 sel = i
         self._cb_kategori.setCurrentIndex(sel)
         self._cb_kategori.blockSignals(False)
         # parity Tk _reset_kategori: seleksi AKTIF mengikuti default
-        # combo (bukan cuma tampilan — filter engine membaca _kategori_sel)
+        # combo (bukan cuma tampilan — filter engine membaca _kategori_sel).
+        # 'Semua' eksplisit: currentData() None → _kategori_sel tetap None
+        # (compute tanpa filter kategori = konsisten dgn combo).
         if self._kategori_sel is None:
             self._kategori_sel = self._cb_kategori.currentData()
 
@@ -2065,7 +2100,10 @@ class DeviasiViewQt(QWidget):
         # DULU (listener sendiri no-op karena _kategori_sel sudah
         # None), repopulate KEMUDIAN — dibalik akan men-trigger
         # refresh ganda lewat listener.
-        self._repopulate_kategori_combo()
+        # v3.23.64 — force_default=True: ✕ Reset Filter WAJIB kembali
+        # DEFAULT KONTRAK (gabungan) meski combo sedang menunjuk
+        # 'Semua' eksplisit (pilihan user bukan hasil reset).
+        self._repopulate_kategori_combo(force_default=True)
         self._refresh()
 
     def _sync_controls(self) -> None:
@@ -2149,7 +2187,10 @@ class DeviasiViewQt(QWidget):
             # kategori None = SEMUA baris, lalu repopulate pasca render
             # memasang gabungan → TABEL ≠ combo/state (desync senyap
             # sampai refresh berikutnya).
-            self._repopulate_kategori_combo()
+            # v3.23.64 — force_default=True: broadcast antar-tab tetap
+            # resolve DEFAULT KONTRAK (B.1b utuh) — berbeda dgn pilihan
+            # 'Semua' EKSPLISIT user di combo deviasi/focus_pair.
+            self._repopulate_kategori_combo(force_default=True)
             self._mark_dirty_or_refresh()
             return
         i = self._cb_kategori.findData(norm)
@@ -2485,13 +2526,55 @@ class DeviasiViewQt(QWidget):
 
     def focus_pair(self, resto: str | None = None,
                    barang: str | None = None) -> None:
-        """Deep-link dari tab lain (context menu 'Buka di Deviasi GR')."""
+        """Deep-link dari tab lain (context menu 'Buka di Deviasi GR').
+
+        v3.23.64 — DEEP AUDIT FIX 3-in-1 (probe v32364 — dua bug
+        TERBUKTI dinamis + 1 temuan statis pada jalur yang sama):
+        (A) ★ Resto Highlight ikut DILEPAS — dulu ★ ON utk resto LAIN
+            membuat pasangan target TERSEMBUNYI oleh filter highlight
+            → _consume_pending_focus no-op SENYAP (deep-link "tidak
+            bekerja": tab pindah, baris tak terpilih, pasangan tak
+            terlihat).
+        (B) KATEGORI 'Semua' EKSPLISIT — parity Tk focus_pair
+            ("KATEGORI → 'Semua' … tujuan deep-link = pasangan
+            TERLIHAT, apapun kategorinya") + konsistensi B.1b: dulu
+            `_kategori_sel=None` → compute SEMUA baris → repopulate
+            pasca render memasang default gabungan → TABEL ≠
+            combo/state (desync senyap — baris menyusut DIAM-DIAM di
+            refresh berikutnya; probe: 30 → 20). Kini combo idx-0
+            'Semua' + state None + broadcast 'Semua' (tab lain ikut;
+            listener sendiri no-op — _kategori_sel sudah None) dan
+            repopulate moda keep-Semua menjaga konsistensi lintas
+            refresh.
+        (C) tombol CEK ▾ ikut dibersihkan — dulu `_cek_sel=None` tapi
+            `_cek_btn._sel` + label 'CEK ▾ (n)' basi tertinggal
+            (state engine bersih, tombol mengklaim filter aktif).
+        H BERSAMA tetap TIDAK disentuh (jendela analisa tak bergeser
+        demi deep-link — kontrak lama utuh)."""
         self._pending_focus = (resto, barang)
-        # lepas filter yang bisa menyembunyikan pasangan (parity Tk)
+        # lepas filter yang bisa menyembunyikan pasangan
         self._col_sel = {}
         self._kategori_sel = None
         self._aktif_sel = None
         self._cek_sel = None
+        # (C) tombol CEK ▾ — state + label bersih bersamaan
+        self._cek_btn._sel = None
+        self._cek_btn.setText("CEK ▾")
+        # (A) ★ Resto Highlight — blockSignals supaya toggled tidak
+        # memicu _refresh ganda (satu _refresh di akhir; pola
+        # _reset_filter v3.23.26).
+        self._hl_only = False
+        self._btn_hl.blockSignals(True)
+        self._btn_hl.setChecked(False)
+        self._btn_hl.blockSignals(False)
+        # (B) combo → 'Semua' (idx-0) TANPA _on_kategori (blockSignals —
+        # broadcast + _refresh di bawah yang berjalan sekali)
+        if self._cb_kategori.count() > 0:
+            self._cb_kategori.blockSignals(True)
+            self._cb_kategori.setCurrentIndex(0)
+            self._cb_kategori.blockSignals(False)
+        if self._shared_kategori is not None:
+            self._shared_kategori.set("Semua")
         self._sync_controls()
         self._refresh()
         # scroll ke baris setelah render

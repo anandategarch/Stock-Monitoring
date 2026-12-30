@@ -332,3 +332,9 @@
 # harness defensif melaporkan cek FAIL dgn detail; guard best-effort
 # (bootstrap glvnd / screenshot / cleanup) senyap.
 "test_popup_grouped_header_radar_v32363.py" = ["BLE001", "S110"]
+
+# test_deep_audit_v32364.py (regresi DEEP AUDIT FOCUS_PAIR v3.23.64) —
+# gaya sama dengan suite UI lain: harness defensif melaporkan cek FAIL
+# dgn detail; guard best-effort (bootstrap / kategori-manual jalur
+# best-effort / cleanup) senyap.
+"test_deep_audit_v32364.py" = ["BLE001", "S110"]

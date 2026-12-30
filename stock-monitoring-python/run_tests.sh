@@ -341,6 +341,12 @@ QT_QPA_PLATFORM=offscreen "$PY" test_reset_filter_all_tabs_v32362.py || _rc=$?
 # QToolTip kosong, footer tanpa hover, fungsi interaksi tetap)
 echo "[test] menjalankan: $PY test_popup_grouped_header_radar_v32363.py (offscreen)"
 QT_QPA_PLATFORM=offscreen "$PY" test_popup_grouped_header_radar_v32363.py || _rc=$?
+# v3.23.64 — suite DEEP AUDIT FOCUS_PAIR DEEP-LINK (★ highlight
+# dilepas supaya target terlihat; kategori Semua eksplisit konsisten
+# combo==state==compute tanpa desync; CEK ▾ bersih; broadcast sinkron;
+# kontrak reset default utuh; H utuh)
+echo "[test] menjalankan: $PY test_deep_audit_v32364.py (offscreen)"
+QT_QPA_PLATFORM=offscreen "$PY" test_deep_audit_v32364.py || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   echo "[test] GAGAL — exit code $_rc (lihat output blok yang gagal di atas)" >&2
 fi
