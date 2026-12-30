@@ -178,6 +178,7 @@ jobs:
             test_selisih_retur_it_ri_v32360.py \
             test_reset_filter_all_tabs_v32362.py \
             test_popup_grouped_header_radar_v32363.py \
+            test_deep_audit_v32364.py \
             tools/probe_hf_menu_v32312.py tools/shot_hf_v32312.py \
             test_engine_parity.py test_calc_audit.py \
             test_perf_parity.py \
@@ -741,6 +742,24 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           .venv/bin/python -u test_popup_grouped_header_radar_v32363.py
+
+      # v3.23.64 — GERBANGKAN test_deep_audit_v32364.py (pola FIX-F
+      # v3.23.36: fix baru WAJIB teruji tiap push): DEEP AUDIT
+      # FOCUS_PAIR DEEP-LINK — 3 bug fix jalur "Buka di Deviasi GR":
+      # ★ Resto Highlight dilepas (target tak tersembunyi; dulu fokus
+      # no-op senyap) · kategori 'Semua' EKSPLISIT konsisten (combo ==
+      # state == compute; dulu desync — baris menyusut diam-diam) ·
+      # tombol CEK ▾ bersih (state + label) · broadcast 'Semua'
+      # lintas-tab combo sinkron · kontrak B.1b reset/broadcast tetap
+      # default kontrak · H bersama utuh · deep-link tetap select+
+      # scroll.
+      - name: 'Tes Deep Audit focus_pair v3.23.64 (deep-link: ★ dilepas + kategori Semua konsisten tanpa desync + CEK ▾ bersih + broadcast sinkron + kontrak reset utuh; offscreen)'
+        timeout-minutes: 12
+        env:
+          PYTHONUNBUFFERED: "1"
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          .venv/bin/python -u test_deep_audit_v32364.py
 
       - name: Screenshot audit UI 10 tab (bukti visual — 3 resolusi × 4 zoom (70/80/100/120) × kosong/termuat + dataset besar)
         timeout-minutes: 15
